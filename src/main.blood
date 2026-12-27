@@ -1,0 +1,142 @@
+/// Opens the window and connects the pure app (`update`, `draw`) to `gh`, the clipboard and disk.
+///
+/// `bloody` opens the inbox and `bloody owner/repo#12` (or a link) that pull request too.
+/// `bloody --shots DIR owner/repo#12` draws a few screens off screen into PNG files and quits.
+/// It never writes to GitHub or to your saved drafts.
+namespace bloody.main
+
+priv fn now_s() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000_000 }
+
+/// Runs jobs until the window closes the channel.
+priv fn work(gh: str, jobs: std.sync.Channel<bloody.Job>, answers: std.sync.Channel<bloody.Answer>) needs { std.sys.Process } {
+    loop {
+        let job = jobs.recv() ?? return
+        let _ = answers.send(bloody.run_job(gh, job))
+    }
+}
+
+/// The off-screen tour `--shots` takes: what to do, then the file to draw.
+priv fn tour(step: u64) -> Option<(Vec<bloody.Msg>, str)> {
+    match step {
+        0 => .Some(([], "overview"))
+        1 => .Some(([.Tab(1)], "files"))
+        2 => .Some(([.Press { row: 2, extend: false }, .Release, .Type(.Insert("Could this be a `const`?\nIt never changes."))], "comment"))
+        3 => .Some(([.SaveComment], "draft"))
+        4 => .Some(([.StartReview, .Type(.Insert("Nice work. One small question inline."))], "review"))
+        5 => .Some(([.CancelReview, .StepFile { down: true }, .Page { down: true }], "next"))
+        _ => .None
+    }
+}
+
+/// One message: the parts of it that touch the clock, clipboard, `gh` or disk happen here, and the
+/// rest is `bloody.update`. `path` is where drafts are kept, or empty to keep none.
+priv fn step(
+    mut s: bloody.State, move msg: bloody.Msg, mut cmds: ui.Cmds<bloody.Msg>, host: u64
+    jobs: std.sync.Channel<bloody.Job>, answers: std.sync.Channel<bloody.Answer>, path: str
+) needs { std.sys.Clock, std.sys.Fs, ui.WindowHost } {
+    match move msg {
+        .Tick => {
+            s.now = now_s()
+            loop {
+                let .Ok(a) = answers.try_recv() else { break }
+                bloody.answer(mut s, a, mut cmds)
+            }
+            if s.now - s.refreshed >= 120 { bloody.update(mut s, .Refresh, mut cmds) }
+        }
+        .Paste => {
+            if ui.engine.host_clipboard_read(host) is .Some(t) { bloody.update(mut s, .Type(.Insert(t.replace("\r\n", "\n"))), mut cmds) }
+        }
+        .Copy { cut } => {
+            let picked = if s.reviewing { s.summary.selected() } else { s.box.selected() }
+            if !picked.is_empty() && ui.engine.host_clipboard_write(host, picked) && cut { bloody.update(mut s, .Type(.Insert("")), mut cmds) }
+        }
+        other => bloody.update(mut s, move other, mut cmds)
+    }
+    for j in s.outbox {
+        s.waiting += 1
+        let _ = jobs.send(j.clone())
+    }
+    s.outbox.clear()
+    if s.save {
+        s.save = false
+        if !path.is_empty() && !bloody.save_drafts(path, s.book) { s.notice = "Couldn't save your drafts to disk" }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, std.tasks.Tasks = std.tasks.PoolTasks } {
+        let args = std.os.args()
+        let shots = if args.len() > 1 && args[0] == "--shots" { args[1].clone() } else { "" }
+        let start: str = if !shots.is_empty() { if args.len() > 2 { args[2].clone() } else { "" } } else if args.len() > 0 { args[0].clone() } else { "" }
+
+        let gh = bloody.find_gh()
+        let path = if shots.is_empty() { bloody.drafts_path() } else { "" }
+        let s = bloody.State { now: now_s() }
+        if !path.is_empty() { s.book = bloody.load_drafts(path) }
+        let first: Vec<bloody.Msg> = [.Refresh]
+        if bloody.parse_ref(start) is .Some(p) { first.push(.OpenPr(p.clone())) }
+
+        let jobs = std.sync.Channel.unbounded<bloody.Job>()
+        let answers = std.sync.Channel.unbounded<bloody.Answer>()
+        scope {
+            let w1 = fork { work(gh, jobs, answers) }
+            let w2 = fork { work(gh, jobs, answers) }
+            let w3 = fork { work(gh, jobs, answers) }
+            let w4 = fork { work(gh, jobs, answers) }
+            let r = if shots.is_empty() { ui.app.Runner.open<ui.app.Main, bloody.Msg>() } else { ui.app.Runner.open_headless<ui.app.Main, bloody.Msg>() }
+            let host: u64 = 0
+            let at: u64 = 0
+            let settled: u64 = 0
+            let shot: str = ""
+            let caret: Option<(f32, f32)> = .None
+            while r.next(
+                mut s,
+                { s, mut sh =>
+                    let title: str = if s.pr is .Some(p) { "${p.label()} — BloodyReview" } else { "BloodyReview" }
+                    sh.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: 1360.0, h: 860.0 }, min: .Some(ui.app.Size { w: 980.0, h: 600.0 }) } })
+                    sh.on_change { info => .Resize { w: info.w, h: info.h } }
+                    if s.waiting > 0 || !shots.is_empty() { sh.every("poll", std.time.millis(50), .Tick) } else { sh.every("idle", std.time.seconds(30), .Tick) }
+                },
+                { _w, s, mut v => bloody.draw(s, mut v) },
+                { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path) },
+            ) {
+                host = r.window_handle(ui.app.MAIN)
+                if !r.is_open(ui.app.MAIN) { continue }
+                for m in first { let _ = r.send(mut s, ui.app.MAIN, m.clone(), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path) }) }
+                first.clear()
+                // Accents and input methods need to know where our own text boxes have their caret.
+                let next = s.caret_at()
+                if next != caret {
+                    let _ = r.with_window(ui.app.MAIN) { mut w =>
+                        let _ = w.set_ime_cursor(if next is .Some(c) { ui.ImeCursor.at(ui.Rect.new(c.0, c.1, 2.0, 16.0), 0, 0) } else { ui.ImeCursor.inactive() })
+                    }
+                    caret = next
+                }
+                if shots.is_empty() || s.waiting > 0 { continue }
+                // Two turns after the last change, everything it caused has been drawn.
+                settled += 1
+                if settled < 3 { continue }
+                settled = 0
+                if !shot.is_empty() {
+                    let file = "$shots/$shot.png"
+                    let _ = r.with_window(ui.app.MAIN) { mut w => if !w.screenshot(file) { std.sys.Stdio.eprintln("couldn't write $file") } }
+                }
+                let (msgs, name) = tour(at) ?? break
+                at += 1
+                shot = name.clone()
+                for m in msgs { let _ = r.send(mut s, ui.app.MAIN, m.clone(), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path) }) }
+            }
+            r.close()
+            jobs.close()
+            // A slow `gh` call must not hold the app open after its window is gone.
+            std.sys.Process.exit(0)
+            let _ = std.tasks.Task.join(move w1)
+            let _ = std.tasks.Task.join(move w2)
+            let _ = std.tasks.Task.join(move w3)
+            let _ = std.tasks.Task.join(move w4)
+        }
+        std.sync.Channel.release(move jobs)
+        std.sync.Channel.release(move answers)
+        0
+    }
+}

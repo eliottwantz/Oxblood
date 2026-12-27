@@ -1,0 +1,281 @@
+/// The Files tab: the file list, the diff with its conversations, and the comment box.
+namespace bloody
+
+priv fn tone_color(t: syntax.Tone) -> u32 {
+    match t {
+        .Keyword | .Operator => 0xE58FA6
+        .StringLit => 0xA8D08D
+        .Comment => 0x857B88
+        .Number | .Constant => 0xE0B070
+        .Type => 0x8FC7E8
+        .Function => 0xC3A6FF
+        .Property | .Parameter => 0xD9CFE0
+        _ => TEXT
+    }
+}
+
+priv fn status_mark(f: File) -> (str, u32) {
+    match f.status { "added" => ("A", GREEN), "removed" => ("D", RED), "renamed" => ("R", VIOLET), _ => ("M", AMBER) }
+}
+
+priv fn split_path(p: str) -> (str, str) {
+    let cut: u64 = 0
+    for i in 0..p.len() { if p.byte(i) == '/' { cut = i + 1 } }
+    (p[cut..].clone(), p[0..cut].clone())
+}
+
+priv fn file_list(s: State, mut v: ui.View<Msg>) {
+    let quiet = v.style(ui.Style { hover_bg: .Some(rgb(RAISED)), bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(12.0, 6.0) })
+    let on = v.style(ui.Style { bg: .Some(rgb(BLOOD).with_alpha(0.22)), pad: ui.Insets.xy(12.0, 6.0) })
+    v.col("files", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)) }) }) { mut v =>
+        v.row("sum", ui.Box { h: .Fixed(BAR_H), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+            say(mut v, "n", plural(s.files.len(), "file"), 12.0, ui.FACE_MEDIUM, MUTED)
+            v.space()
+            say(mut v, "seen", "${s.viewed_count()} viewed", 12.0, ui.FACE_REGULAR, FAINT)
+        }
+        rule(mut v, "r")
+        v.scroll("list", ui.Box { h: .Fill }) { mut v =>
+            for i in 0..s.files.len() {
+                let (name, dir) = split_path(s.files[i].path)
+                let (mark, color) = status_mark(s.files[i])
+                let notes: u64 = 0
+                if s.detail is .Some(d) { for t in d.threads.nodes { if !t.is_resolved && t.path == s.files[i].path { notes += 1 } } }
+                if s.draft_set() is .Some(k) { for c in s.book.sets[k].comments { if c.path == s.files[i].path { notes += 1 } } }
+                v.row_ix(i, ui.Box { h: .Fixed(44.0), align: .Center, gap: 9.0, style: if i == s.file { on } else { quiet } }) { mut v =>
+                    v.on_click(.PickFile(i))
+                    if s.files[i].viewed { say(mut v, "m", "✓", 12.0, ui.FACE_BOLD, FAINT) } else { say(mut v, "m", mark, 11.0, ui.FACE_BOLD, color) }
+                    v.col("p", ui.Box { gap: 1.0 }) { mut v =>
+                        clipped(mut v, "name", name, FILES_W - 80.0, 12.5, ui.FACE_MEDIUM, if s.files[i].viewed { FAINT } else { TEXT })
+                        if !dir.is_empty() { clipped(mut v, "dir", dir, FILES_W - 80.0, 11.0, ui.FACE_REGULAR, FAINT) }
+                    }
+                    if notes > 0 { pill(mut v, "notes", "$notes", RED) }
+                }
+            }
+        }
+    }
+}
+
+/// One wrapped piece of a line, on the fixed grid of the monospaced font.
+priv fn code_text(l: Line, from: u64, to: u64, cw: f32, mark: u32, mut v: ui.View<Msg>) {
+    let at = from
+    let ix: u64 = 0
+    let k: u64 = 0
+    while at < to {
+        while k < l.spans.len() && l.spans[k].end <= at { k += 1 }
+        let end = to
+        let color: u32 = TEXT
+        if k < l.spans.len() {
+            if l.spans[k].start > at { end = std.num.min(end, l.spans[k].start) } else {
+                color = tone_color(l.spans[k].tone)
+                end = std.num.min(end, l.spans[k].end)
+                // Neighbors that look the same are drawn as one.
+                let j = k + 1
+                while j < l.spans.len() && l.spans[j].start == end && end < to
+                    && (l.spans[j].tone is .Space || tone_color(l.spans[j].tone) == color) { end = std.num.min(to, l.spans[j].end); j += 1 }
+            }
+        }
+        let marked = at >= l.mark_from && at < l.mark_to
+        if at < l.mark_from { end = std.num.min(end, l.mark_from) } else if marked { end = std.num.min(end, l.mark_to) }
+        // Drawn slices must start and end on whole characters.
+        end = std.num.max(l.text.floor_char_boundary(end), at + std.text.decode_char(l.text, at).len)
+        let cols: u64 = 0
+        let i = at
+        while i < end { let d = std.text.decode_char(l.text, i); cols += char_cols(d.c); i += d.len }
+        let st = ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(rgb(color)), skip_text_measure: true, text_trim: .Cap }
+        let style = v.style(if marked { ui.Style { bg: .Some(rgb(mark)), ..st } } else { st })
+        v.text_box("s$ix", l.text[at..end], .Fixed(cols.to_f32() * cw), .Fixed(ROW_H), style)
+        ix += 1
+        at = end
+    }
+}
+
+priv fn code_row(s: State, r: u64, line: u64, from: u64, to: u64, first: bool, cw: f32, mut v: ui.View<Msg>) {
+    let l = s.files[s.file].lines[line]
+    if l.kind is .Hunk {
+        v.row_ix(r, ui.Box { h: .Fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(rgb(0x1B1822)), clip_children: true }) }) { mut v =>
+            clipped(mut v, "h", l.text, s.diff_w() - 30.0, 11.5, ui.FACE_MONO, FAINT)
+        }
+        return
+    }
+    let picked = if s.drag is .Some(d) { line >= std.num.min(d.0, d.1) && line <= std.num.max(d.0, d.1) } else { false }
+    let hot = s.hover == .Some(r) && s.is_open()
+    let (bg, mark, sign, ink): (u32, u32, str, u32) = match l.kind {
+        .Add => (0x12281F, 0x1F5A3E, "+", GREEN)
+        .Delete => (0x33161C, 0x74283A, "−", RED)
+        _ => (BG, BG, "", FAINT)
+    }
+    let fill = if picked { ui.Color.over_srgb(rgb(bg), rgb(AMBER), 0.2) } else if hot { ui.Color.over_srgb(rgb(bg), rgb(0xFFFFFF), 0.06) } else { rgb(bg) }
+    v.row_ix(r, ui.Box { h: .Fixed(ROW_H), style: v.style(ui.Style { bg: .Some(fill), clip_children: true }) }) { mut v =>
+        let num = v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_MONO, .Right), color: .Some(rgb(if picked || hot { MUTED } else { 0x625A65 })) })
+        v.text_box("o", if first && l.old > 0 { "${l.old}" } else { "" }, .Fixed(42.0), .Fixed(ROW_H), num)
+        v.text_box("n", if first && l.new > 0 { "${l.new}" } else { "" }, .Fixed(42.0), .Fixed(ROW_H), num)
+        let sg = v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_MONO, .Center), color: .Some(rgb(ink)) })
+        v.text_box("g", if first { sign } else { "" }, .Fixed(28.0), .Fixed(ROW_H), sg)
+        if l.kind is .Meta { say(mut v, "meta", l.text, 11.5, ui.FACE_REGULAR, FAINT) } else { code_text(l, from, to, cw, mark, mut v) }
+    }
+}
+
+/// Body lines at the fixed height `thread_h` and `draft_h` count on.
+priv fn note_lines(s: State, body: str, mut v: ui.View<Msg>) {
+    let st = v.style(type_style(13.0, ui.FACE_REGULAR, TEXT))
+    v.col("body", ui.Box {}) { mut v =>
+        let i: u64 = 0
+        for l in wrap_words(body, s.note_w() - 24.0, 13.0) {
+            v.text_box("$i", l, .Fill, .Fixed(NOTE_LINE_H), st)
+            i += 1
+        }
+    }
+}
+
+priv fn note_card(edge: u32) -> ui.Style {
+    ui.Style { bg: .Some(rgb(RAISED)), border_w: 1.0, border: .Some(rgb(edge)), radius: 9.0, pad: ui.Insets.xy(12.0, 8.0), clip_children: true }
+}
+
+priv fn thread_row(s: State, r: u64, t: Thread, mut v: ui.View<Msg>) {
+    let open = thread_open(s, t)
+    let h = thread_h(s, t)
+    v.col_ix(r, ui.Box { h: .Fixed(h), pad: ui.Insets { left: 56.0, top: 4.0, right: 16.0, bottom: 4.0 } }) { mut v =>
+        v.col("card", ui.Box { w: .Fixed(s.note_w()), h: .Fixed(h - 8.0), style: v.style(note_card(if t.is_resolved { LINE } else { 0x4A4150 })) }) { mut v =>
+            if open {
+                for i in 0..t.comments.nodes.len() {
+                    let c = t.comments.nodes[i]
+                    v.col_ix(i, ui.Box { pad: ui.Insets { bottom: 10.0 } }) { mut v =>
+                        v.row("who", ui.Box { h: .Fixed(20.0), gap: 7.0, align: .Center }) { mut v =>
+                            face(mut v, "f", login_of(c.author), 16.0)
+                            say(mut v, "n", login_of(c.author), 12.0, ui.FACE_SEMIBOLD, TEXT)
+                            say(mut v, "t", ago(s.now, c.created_at), 11.0, ui.FACE_REGULAR, FAINT)
+                            if i == 0 && t.is_outdated { pill(mut v, "old", "Outdated", AMBER) }
+                        }
+                        note_lines(s, plain_body(c.body), mut v)
+                    }
+                }
+            }
+            v.row("act", ui.Box { h: .Fixed(28.0), gap: 6.0, align: .Center }) { mut v =>
+                if t.is_resolved {
+                    say(mut v, "ok", "✓ Resolved", 12.0, ui.FACE_MEDIUM, GREEN)
+                    if t.comments.nodes.len() > 0 { say(mut v, "by", "started by ${login_of(t.comments.nodes[0].author)}", 12.0, ui.FACE_REGULAR, FAINT) }
+                    v.space()
+                    push(mut v, "tog", if open { "Hide" } else { "Show" }, .Quiet, true, .ToggleThread(t.id.clone()))
+                    if open { push(mut v, "un", "Unresolve", .Quiet, true, .Resolve { thread: t.id.clone(), resolved: false }) }
+                } else {
+                    push(mut v, "re", "Reply", .Soft, true, .ReplyTo(t.id.clone()))
+                    push(mut v, "res", "Resolve", .Quiet, true, .Resolve { thread: t.id.clone(), resolved: true })
+                }
+            }
+        }
+    }
+}
+
+priv fn draft_row(s: State, r: u64, ix: u64, d: Draft, mut v: ui.View<Msg>) {
+    let h = draft_h(s, d)
+    v.col_ix(r, ui.Box { h: .Fixed(h), pad: ui.Insets { left: 56.0, top: 4.0, right: 16.0, bottom: 4.0 } }) { mut v =>
+        v.col("card", ui.Box { w: .Fixed(s.note_w()), h: .Fixed(h - 8.0), style: v.style(note_card(BLOOD)) }) { mut v =>
+            v.row("who", ui.Box { h: .Fixed(20.0), gap: 8.0, align: .Center }) { mut v =>
+                say(mut v, "n", "Not sent yet", 12.0, ui.FACE_SEMIBOLD, RED)
+                if d.start > 0 { say(mut v, "rng", "lines ${d.start}–${d.line}", 11.0, ui.FACE_REGULAR, FAINT) }
+            }
+            note_lines(s, d.body, mut v)
+            v.space()
+            v.row("act", ui.Box { h: .Fixed(28.0), gap: 6.0, align: .Center }) { mut v =>
+                push(mut v, "ed", "Edit", .Soft, true, .EditDraft(ix))
+                push(mut v, "del", "Delete", .Quiet, true, .DeleteDraft(ix))
+            }
+        }
+    }
+}
+
+priv fn diff_list(s: State, mut v: ui.View<Msg>) {
+    let cw = v.measure_text("0000000000", ui.Font.sized(12.0, ui.FACE_MONO)) / 10.0
+    let at = s.list.shown()
+    v.col("diff", ui.Box { h: .Fixed(s.diff_h()), style: v.style(ui.Style { bg: .Some(rgb(BG)), clip_children: true }) }) { mut v =>
+        v.list("rows", ui.Box { h: .Fill }, at) { mut v =>
+            for r in at.first..std.num.min(at.end, s.rows.len()) {
+                match s.rows[r] {
+                    .Code { line, from, to, first } => code_row(s, r, line, from, to, first, cw, mut v)
+                    .Thread(t) => if s.detail is .Some(d) { if t < d.threads.nodes.len() { thread_row(s, r, d.threads.nodes[t], mut v) } }
+                    .Draft(k) => if s.draft_set() is .Some(i) { if k < s.book.sets[i].comments.len() { draft_row(s, r, k, s.book.sets[i].comments[k], mut v) } }
+                }
+            }
+        }
+    }
+    v.on_input { move ev =>
+        match ev.kind {
+            .Wheel { dy, .. } => .Send(.Wheel(dy))
+            .Down { button: .Left, .. } => match s.row_at(ev.y) {
+                .Some(r) => if s.rows[r] is .Code { .. } { .Send(.Press { row: r, extend: ev.mods.shift }) } else { .Pass }
+                .None => .Pass
+            }
+            .Move => {
+                let r = s.row_at(ev.y)
+                if s.pressing { if r is .Some(row) { return .Send(.Drag { row }) } }
+                if r == s.hover { return .Pass }
+                .Send(.Hover(r))
+            }
+            .Up { .. } | .Cancel => .Send(.Release)
+            .Leave => if s.hover is .None { .Pass } else { .Send(.Hover(.None)) }
+            _ => .Pass
+        }
+    }
+}
+
+priv fn dock_title(s: State) -> str {
+    match s.target {
+        .Some(.New { path, side, line, start }) => {
+            let what: str = if start > 0 { "lines $start–$line" } else { "line $line" }
+            let old: str = if side is .Left { " (old version)" } else { "" }
+            "Comment on ${split_path(path).0}, $what$old"
+        }
+        .Some(.Edit { .. }) => "Edit your comment"
+        .Some(.Reply { .. }) => "Reply"
+        .None => ""
+    }
+}
+
+priv fn dock(s: State, mut v: ui.View<Msg>) {
+    let reply = s.target is .Some(.Reply { .. })
+    v.col("dock", ui.Box { h: .Fixed(DOCK_H), gap: 8.0, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(16.0, 10.0) }) }) { mut v =>
+        v.key(.Enter, ui.Mods { cmd: true }, .SaveComment)
+        v.key(.Escape, ui.Mods {}, .CancelComment)
+        v.row("top", ui.Box { h: .Fixed(18.0), align: .Center }) { mut v =>
+            say(mut v, "t", dock_title(s), 12.5, ui.FACE_SEMIBOLD, TEXT)
+        }
+        text_box(mut v, "box", "Comment", "Markdown works here", s.box, s.box_cols(), DOCK_ROWS)
+        v.row("act", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            let label: str = if s.sending { "Sending…" } else if reply { "Send reply" } else { "Add to review" }
+            push(mut v, "save", label, .Strong, !s.box.is_blank() && !s.sending, .SaveComment)
+            push(mut v, "cancel", "Cancel", .Quiet, !s.sending, .CancelComment)
+            v.space()
+            say(mut v, "tip", if reply { "⌘↩ to send" } else { "⌘↩ to add" }, 11.0, ui.FACE_REGULAR, FAINT)
+        }
+    }
+}
+
+pub fn files_tab(s: State, mut v: ui.View<Msg>) {
+    v.row("body", ui.Box { h: .Fill }) { mut v =>
+        file_list(s, mut v)
+        v.col("pane", ui.Box { h: .Fill }) { mut v =>
+            if s.file >= s.files.len() {
+                v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    say(mut v, "t", if s.files_busy { "Loading the diff…" } else { "No files changed" }, 13.0, ui.FACE_REGULAR, FAINT)
+                }
+                return
+            }
+            let f = s.files[s.file]
+            v.row("bar", ui.Box { h: .Fixed(BAR_H), gap: 10.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(16.0, 0.0) }) }) { mut v =>
+                let name: str = if f.old_path.is_empty() { f.path.clone() } else { "${f.old_path} → ${f.path}" }
+                clipped(mut v, "p", name, s.diff_w() - 260.0, 12.5, ui.FACE_MEDIUM, TEXT)
+                say(mut v, "a", "+${f.additions}", 12.0, ui.FACE_MEDIUM, GREEN)
+                say(mut v, "d", "−${f.deletions}", 12.0, ui.FACE_MEDIUM, RED)
+                v.space()
+                push(mut v, "seen", if f.viewed { "✓ Viewed" } else { "Mark viewed" }, if f.viewed { .Quiet } else { .Soft }, s.detail is .Some(_), .ToggleViewed)
+            }
+            if f.patch is .None && s.rows.is_empty() {
+                v.col("nopatch", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
+                    say(mut v, "t", if f.additions + f.deletions > 0 { "This diff is too large for GitHub to send" } else { "Nothing to show: binary, renamed or empty" }, 13.0, ui.FACE_REGULAR, MUTED)
+                    push(mut v, "web", "Open on GitHub", .Soft, true, .OpenInBrowser)
+                }
+            } else { diff_list(s, mut v) }
+            if s.target is .Some(_) { dock(s, mut v) }
+        }
+    }
+}

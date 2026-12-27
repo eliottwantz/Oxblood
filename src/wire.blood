@@ -1,0 +1,155 @@
+/// The JSON GitHub sends and takes. GraphQL fields are aliased to snake_case in the queries
+/// (`gh.blood`), so these structs need no renames; unknown fields are skipped.
+namespace bloody
+
+@derive(std.Json) pub struct Actor { pub login: str = "ghost" }
+@derive(std.Json) pub struct RepoRef { pub name: str = "" }
+@derive(std.Json) pub struct Rollup { pub state: str = "" }
+@derive(std.Json) pub struct Total { pub total: u64 = 0 }
+
+@derive(std.Json) pub struct BriefCommit { pub rollup: Option<Rollup> = .None }
+@derive(std.Json) pub struct BriefCommitNode { pub commit: BriefCommit }
+@derive(std.Json) pub struct BriefCommits { pub nodes: Vec<BriefCommitNode> = [] }
+
+/// One pull request in a list.
+@derive(std.Json) pub struct Brief {
+    pub number: u64 = 0
+    pub title: str = ""
+    pub is_draft: bool = false
+    pub updated_at: str = ""
+    pub additions: u64 = 0
+    pub deletions: u64 = 0
+    pub review_decision: Option<str> = .None
+    pub author: Option<Actor> = .None
+    pub repo: RepoRef = RepoRef {}
+    pub commits: BriefCommits = BriefCommits {}
+}
+
+@derive(std.Json) pub struct BriefList { pub nodes: Vec<Option<Brief>> = [] }
+
+@derive(std.Json) pub struct InboxData {
+    pub viewer: Actor
+    pub requested: BriefList
+    pub mine: BriefList
+    pub reviewed: BriefList
+}
+@derive(std.Json) pub struct InboxReply { pub data: Option<InboxData> = .None }
+
+@derive(std.Json) pub struct SearchData { pub found: BriefList }
+@derive(std.Json) pub struct SearchReply { pub data: Option<SearchData> = .None }
+
+/// A check run has `name`, `status` and `conclusion`; an old-style status has `context` and `state`.
+@derive(std.Json) pub struct Check {
+    pub name: str = ""
+    pub status: str = ""
+    pub conclusion: Option<str> = .None
+    pub context: str = ""
+    pub state: str = ""
+}
+@derive(std.Json) pub struct Checks { pub total: u64 = 0, pub nodes: Vec<Check> = [] }
+@derive(std.Json) pub struct HeadRollup { pub state: str = "", pub contexts: Checks = Checks {} }
+@derive(std.Json) pub struct HeadCommit { pub rollup: Option<HeadRollup> = .None }
+@derive(std.Json) pub struct HeadCommitNode { pub commit: HeadCommit }
+@derive(std.Json) pub struct HeadCommits { pub nodes: Vec<HeadCommitNode> = [] }
+
+@derive(std.Json) pub struct Comment {
+    pub author: Option<Actor> = .None
+    pub body: str = ""
+    pub created_at: str = ""
+}
+@derive(std.Json) pub struct Comments { pub nodes: Vec<Comment> = [] }
+
+@derive(std.Json) pub struct Review {
+    pub author: Option<Actor> = .None
+    pub state: str = ""
+    pub body: str = ""
+    pub created_at: str = ""
+}
+@derive(std.Json) pub struct Reviews { pub nodes: Vec<Review> = [] }
+
+/// A review conversation anchored to a line. `line` is null once the line is gone (outdated).
+@derive(std.Json) pub struct Thread {
+    pub id: str = ""
+    pub is_resolved: bool = false
+    pub is_outdated: bool = false
+    pub path: str = ""
+    pub line: Option<u64> = .None
+    pub side: str = "RIGHT"
+    pub comments: Comments = Comments {}
+}
+@derive(std.Json) pub struct Threads { pub nodes: Vec<Thread> = [] }
+
+@derive(std.Json) pub struct SeenFile { pub path: str = "", pub viewed: str = "" }
+@derive(std.Json) pub struct SeenFiles { pub nodes: Vec<SeenFile> = [] }
+
+@derive(std.Json) pub struct Detail {
+    pub id: str = ""
+    pub number: u64 = 0
+    pub title: str = ""
+    pub body: str = ""
+    pub url: str = ""
+    pub state: str = ""
+    pub is_draft: bool = false
+    pub mergeable: str = ""
+    pub created_at: str = ""
+    pub additions: u64 = 0
+    pub deletions: u64 = 0
+    pub changed_files: u64 = 0
+    pub head: str = ""
+    pub base_ref: str = ""
+    pub head_ref: str = ""
+    pub review_decision: Option<str> = .None
+    pub author: Option<Actor> = .None
+    pub commits: HeadCommits = HeadCommits {}
+    pub reviews: Reviews = Reviews {}
+    pub comments: Comments = Comments {}
+    pub threads: Threads = Threads {}
+    pub files: SeenFiles = SeenFiles {}
+}
+@derive(std.Json) pub struct DetailRepo { pub pr: Option<Detail> = .None }
+@derive(std.Json) pub struct DetailData { pub repo: Option<DetailRepo> = .None }
+@derive(std.Json) pub struct DetailReply { pub data: Option<DetailData> = .None }
+
+/// One changed file from the REST API. `patch` is missing for binary and very large files.
+@derive(std.Json) pub struct FileWire {
+    pub filename: str
+    pub status: str = ""
+    pub additions: u64 = 0
+    pub deletions: u64 = 0
+    pub patch: Option<str> = .None
+    pub previous_filename: Option<str> = .None
+}
+
+@derive(std.Json) pub struct GqlError { pub message: str = "" }
+/// Reads only the errors of any GraphQL or REST reply.
+@derive(std.Json) pub struct ErrorReply {
+    pub message: str = ""
+    pub errors: Vec<GqlError> = []
+}
+
+@derive(std.Json) pub struct Vars {
+    @std.Json(omit_empty: true) pub q: str = ""
+    @std.Json(omit_empty: true) pub owner: str = ""
+    @std.Json(omit_empty: true) pub name: str = ""
+    @std.Json(omit_empty: true) pub number: Option<u64> = .None
+    @std.Json(omit_empty: true) pub id: str = ""
+    @std.Json(omit_empty: true) pub path: str = ""
+    @std.Json(omit_empty: true) pub body: str = ""
+}
+@derive(std.Json) pub struct GqlRequest { pub query: str, pub variables: Vars }
+
+/// A comment of a new review. `start_line` is set only for a range.
+@derive(std.Json) pub struct NewComment {
+    pub path: str
+    pub line: u64
+    pub side: str
+    @std.Json(omit_empty: true) pub start_line: Option<u64> = .None
+    @std.Json(omit_empty: true) pub start_side: Option<str> = .None
+    pub body: str
+}
+@derive(std.Json) pub struct NewReview {
+    pub commit_id: str
+    pub event: str
+    pub body: str
+    pub comments: Vec<NewComment>
+}

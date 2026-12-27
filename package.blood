@@ -1,0 +1,14 @@
+/// BloodyReview: a native macOS app for reviewing GitHub pull requests.
+Package {
+    name: "bloody"
+    version: "0.1.0"
+    src: "src"
+    entry: "bloody.main.main"
+    caps: [.Fs, .Process, .Env, .Stdio, .Clock, .Scheduler]
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "syntax", source: .Blood }
+    ]
+}

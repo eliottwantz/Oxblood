@@ -1,0 +1,326 @@
+/// The window: the pull request list, the open pull request, and the review panel.
+namespace bloody
+
+priv fn brief_row(s: State, i: u64, b: Brief, mut v: ui.View<Msg>) {
+    let on = s.pr is .Some(p) && p.number == b.number && p.repo == b.repo.name
+    let st = ui.Style { pad: ui.Insets.xy(16.0, 8.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.28) } else { rgb(RAISED) }) }
+    v.col_ix(i, ui.Box { gap: 4.0, style: v.style(st) }) { mut v =>
+        v.on_click(.OpenPr(PrRef { repo: b.repo.name.clone(), number: b.number }))
+        clipped(mut v, "t", b.title, SIDE_W - 34.0, 13.0, ui.FACE_MEDIUM, TEXT)
+        v.row("m", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            let state: str = if b.commits.nodes.len() > 0 && b.commits.nodes[0].commit.rollup is .Some(r) { r.state.clone() } else { "" }
+            if !state.is_empty() { dot(mut v, "ci", check_color(state)) }
+            clipped(mut v, "r", "${b.repo.name}#${b.number}", 170.0, 11.5, ui.FACE_REGULAR, MUTED)
+            v.space()
+            if b.is_draft { say(mut v, "dr", "Draft", 11.0, ui.FACE_MEDIUM, FAINT) } else if b.review_decision == .Some("APPROVED") {
+                say(mut v, "ap", "✓", 11.0, ui.FACE_BOLD, GREEN)
+            } else if b.review_decision == .Some("CHANGES_REQUESTED") { say(mut v, "cr", "±", 12.0, ui.FACE_BOLD, RED) }
+            say(mut v, "w", ago(s.now, b.updated_at), 11.0, ui.FACE_REGULAR, FAINT)
+        }
+    }
+}
+
+priv fn section(s: State, ix: u64, sec: Section, mut v: ui.View<Msg>) {
+    v.col_ix(ix, ui.Box { pad: ui.Insets { bottom: 14.0 } }) { mut v =>
+        v.row("h", ui.Box { h: .Fixed(28.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+            say(mut v, "t", sec.title, 11.5, ui.FACE_SEMIBOLD, MUTED)
+            v.describe_heading()
+            if sec.items.len() > 0 { say(mut v, "n", "${sec.items.len()}", 11.5, ui.FACE_REGULAR, FAINT) }
+        }
+        if sec.items.is_empty() {
+            v.row("e", ui.Box { pad: ui.Insets.xy(16.0, 2.0) }) { mut v => say(mut v, "t", sec.empty, 12.0, ui.FACE_REGULAR, FAINT) }
+        }
+        v.col("items", ui.Box {}) { mut v => for i in 0..sec.items.len() { brief_row(s, i, sec.items[i], mut v) } }
+    }
+}
+
+priv fn sidebar(s: State, mut v: ui.View<Msg>) {
+    v.col("side", ui.Box { w: .Fixed(SIDE_W - 1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)) }) }) { mut v =>
+        v.row("top", ui.Box { h: .Fixed(44.0), align: .Center, pad: ui.Insets { left: 16.0, right: 8.0 } }) { mut v =>
+            say(mut v, "t", "Pull requests", 15.0, ui.FACE_SEMIBOLD, TEXT)
+            v.space()
+            push(mut v, "re", if s.inbox_busy { "Loading…" } else { "Refresh" }, .Quiet, !s.inbox_busy, .Refresh)
+        }
+        v.col("find", ui.Box { pad: ui.Insets { left: 12.0, right: 12.0, bottom: 10.0 } }) { mut v =>
+            let fs = v.style(ui.Style { bg: .Some(rgb(BG)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 7.0, color: .Some(rgb(TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
+            v.field("q", "Search, owner/repo or link", s.query, ui.FieldSpec { h: .Fixed(32.0), style: fs }) { move q => .Query(move q) }
+            v.on_key(.Enter, ui.Mods {}, .Search)
+            v.on_key(.Escape, ui.Mods {}, .ClearSearch)
+        }
+        v.scroll("list", ui.Box { h: .Fill }) { mut v =>
+            if !s.inbox_error.is_empty() {
+                v.col("err", ui.Box { gap: 8.0, pad: ui.Insets.xy(16.0, 8.0) }) { mut v =>
+                    para(mut v, "t", s.inbox_error, 12.0, ui.FACE_REGULAR, RED)
+                    push(mut v, "again", "Try again", .Soft, !s.inbox_busy, .Refresh)
+                }
+            }
+            if s.search_busy { v.row("sb", ui.Box { pad: ui.Insets.xy(16.0, 6.0) }) { mut v => say(mut v, "t", "Searching…", 12.0, ui.FACE_REGULAR, FAINT) } }
+            if s.found is .Some(f) { section(s, 99, f, mut v) } else {
+                if s.sections.is_empty() && s.inbox_busy { v.row("wait", ui.Box { pad: ui.Insets.xy(16.0, 6.0) }) { mut v => say(mut v, "t", "Asking GitHub…", 12.0, ui.FACE_REGULAR, FAINT) } }
+                for i in 0..s.sections.len() { section(s, i, s.sections[i], mut v) }
+            }
+        }
+    }
+}
+
+priv fn state_pill(d: Detail, mut v: ui.View<Msg>) {
+    if d.state == "MERGED" { pill(mut v, "st", "Merged", VIOLET) } else if d.state == "CLOSED" { pill(mut v, "st", "Closed", RED) } else if d.is_draft { pill(mut v, "st", "Draft", MUTED) } else { pill(mut v, "st", "Open", GREEN) }
+    if d.review_decision is .Some(r) {
+        match r {
+            "APPROVED" => pill(mut v, "rd", "Approved", GREEN)
+            "CHANGES_REQUESTED" => pill(mut v, "rd", "Changes requested", RED)
+            "REVIEW_REQUIRED" => pill(mut v, "rd", "Review required", AMBER)
+            _ => {}
+        }
+    }
+    if d.mergeable == "CONFLICTING" { pill(mut v, "mc", "Has conflicts", RED) }
+}
+
+priv fn header(s: State, d: Detail, mut v: ui.View<Msg>) {
+    let mw = s.w - SIDE_W
+    v.col("head", ui.Box { h: .Fixed(HEAD_H), style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 20.0, top: 12.0, right: 16.0 } }) }) { mut v =>
+        v.row("a", ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0 }) { mut v =>
+            clipped(mut v, "t", d.title, mw - 330.0, 17.0, ui.FACE_SEMIBOLD, TEXT)
+            v.describe_heading()
+            v.space()
+            push(mut v, "web", "Open on GitHub", .Quiet, true, .OpenInBrowser)
+            let n = s.draft_count()
+            push(mut v, "rev", if n > 0 { "Review ($n)" } else { "Review" }, .Strong, s.is_open(), .StartReview)
+        }
+        v.row("b", ui.Box { h: .Fixed(26.0), align: .Center, gap: 8.0 }) { mut v =>
+            state_pill(d, mut v)
+            clipped(mut v, "who", "${login_of(d.author)} wants to merge ${d.head_ref} into ${d.base_ref}", mw - 420.0, 12.0, ui.FACE_REGULAR, MUTED)
+        }
+        v.space()
+        v.row("tabs", ui.Box { gap: 4.0 }) { mut v =>
+            tab(s, 0, "Overview", mut v)
+            tab(s, 1, "Files  ${d.changed_files}", mut v)
+        }
+    }
+}
+
+priv fn tab(s: State, ix: u64, label: str, mut v: ui.View<Msg>) {
+    let on = s.tab == ix
+    v.col_ix(ix, ui.Box { w: .Hug }) { mut v =>
+        let st = ui.Style { font: ui.Font.sized(13.0, ui.FACE_MEDIUM), pad: ui.Insets.xy(10.0, 6.0), bg: .Some(ui.Color.clear()), hover_color: .Some(rgb(TEXT)), color: .Some(rgb(if on { TEXT } else { MUTED })) }
+        v.button_styled("b", label, v.style(st), .Tab(ix))
+        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        v.rect("u", ui.Box { h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(if on { rgb(BLOOD) } else { ui.Color.clear() }) }) })
+    }
+}
+
+priv fn check_state(c: Check) -> str {
+    if !c.context.is_empty() { return c.state.clone() }
+    if c.conclusion is .Some(x) {
+        return match x { "SUCCESS" => "SUCCESS", "NEUTRAL" | "SKIPPED" => "SKIPPED", _ => "FAILURE" }
+    }
+    "PENDING"
+}
+
+priv struct Event { at: str, who: str, what: str, color: u32, body: str }
+
+/// Reviews and comments as one conversation, oldest first.
+priv fn timeline(d: Detail) -> Vec<Event> {
+    let out: Vec<Event> = []
+    for r in d.reviews.nodes {
+        let (what, color): (str, u32) = match r.state {
+            "APPROVED" => ("approved", GREEN)
+            "CHANGES_REQUESTED" => ("requested changes", RED)
+            "DISMISSED" => ("had a review dismissed", FAINT)
+            _ => ("reviewed", MUTED)
+        }
+        // A plain review with no summary is only its line comments, which the Files tab shows.
+        if r.state == "PENDING" || (r.state == "COMMENTED" && r.body.trim().is_empty()) { continue }
+        out.push(Event { at: r.created_at.clone(), who: login_of(r.author), what: what.clone(), color, body: r.body.clone() })
+    }
+    for c in d.comments.nodes { out.push(Event { at: c.created_at.clone(), who: login_of(c.author), what: "commented", color: MUTED, body: c.body.clone() }) }
+    // RFC 3339 times in UTC sort as text.
+    out.sort_by { a, b => a.at.cmp(b.at) }
+    out
+}
+
+priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
+    let card = v.style(ui.Style { bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 10.0, pad: ui.Insets.xy(16.0, 14.0) })
+    v.scroll("over", ui.Box { h: .Fill, pad: ui.Insets.xy(20.0, 18.0), gap: 14.0 }) { mut v =>
+        v.col("desc", ui.Box { max_w: 860.0, gap: 10.0, style: card }) { mut v =>
+            v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                face(mut v, "f", login_of(d.author), 20.0)
+                say(mut v, "n", login_of(d.author), 13.0, ui.FACE_SEMIBOLD, TEXT)
+                say(mut v, "t", "opened this ${ago(s.now, d.created_at)}", 12.0, ui.FACE_REGULAR, FAINT)
+                v.space()
+                say(mut v, "a", "+${d.additions}", 12.0, ui.FACE_MEDIUM, GREEN)
+                say(mut v, "d", "−${d.deletions}", 12.0, ui.FACE_MEDIUM, RED)
+            }
+            if plain_body(d.body).is_empty() { say(mut v, "no", "No description", 13.0, ui.FACE_REGULAR, FAINT) } else { markdown(mut v, "md", d.body) }
+        }
+        checks(d, card, mut v)
+        let open: u64 = 0
+        for t in d.threads.nodes { if !t.is_resolved { open += 1 } }
+        if open > 0 {
+            v.col("threads", ui.Box { max_w: 860.0, gap: 4.0, style: card }) { mut v =>
+                say(mut v, "h", plural(open, "open conversation"), 13.0, ui.FACE_SEMIBOLD, TEXT)
+                for i in 0..d.threads.nodes.len() {
+                    let t = d.threads.nodes[i]
+                    if t.is_resolved || t.comments.nodes.is_empty() { continue }
+                    let row = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)), radius: 7.0, pad: ui.Insets.xy(8.0, 7.0) })
+                    v.col_ix(i, ui.Box { gap: 2.0, style: row }) { mut v =>
+                        v.on_click(.GoToThread(i))
+                        let place: str = if t.line is .Some(n) { "${t.path}:$n" } else { "${t.path} (outdated)" }
+                        clipped(mut v, "p", place, std.num.min<f32>(s.w - SIDE_W - 100.0, 790.0), 11.5, ui.FACE_MONO, MUTED)
+                        let gist = plain_body(t.comments.nodes[0].body).replace("\n", " ")
+                        clipped(mut v, "c", "${login_of(t.comments.nodes[0].author)}: $gist", std.num.min<f32>(s.w - SIDE_W - 100.0, 790.0), 13.0, ui.FACE_REGULAR, TEXT)
+                    }
+                }
+            }
+        }
+        let events = timeline(d)
+        for i in 0..events.len() {
+            v.col_ix(i, ui.Box { max_w: 860.0, gap: 8.0, style: card }) { mut v =>
+                v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    face(mut v, "f", events[i].who, 20.0)
+                    say(mut v, "n", events[i].who, 13.0, ui.FACE_SEMIBOLD, TEXT)
+                    say(mut v, "w", events[i].what, 12.0, ui.FACE_MEDIUM, events[i].color)
+                    say(mut v, "t", ago(s.now, events[i].at), 12.0, ui.FACE_REGULAR, FAINT)
+                }
+                if !plain_body(events[i].body).is_empty() { markdown(mut v, "md", events[i].body) }
+            }
+        }
+    }
+}
+
+priv fn checks(d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
+    if d.commits.nodes.is_empty() { return }
+    let .Some(r) = d.commits.nodes[0].commit.rollup else { return }
+    let bad: Vec<str> = []
+    let running: Vec<str> = []
+    let good: u64 = 0
+    for c in r.contexts.nodes {
+        let name: str = if c.context.is_empty() { c.name.clone() } else { c.context.clone() }
+        match check_state(c) { "SUCCESS" | "SKIPPED" => good += 1, "FAILURE" | "ERROR" => bad.push(name), _ => running.push(name) }
+    }
+    v.col("checks", ui.Box { max_w: 860.0, gap: 7.0, style: card }) { mut v =>
+        v.row("h", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            dot(mut v, "d", check_color(r.state))
+            say(mut v, "t", if bad.len() > 0 { "${plural(bad.len(), "check")} failed" } else if running.len() > 0 { "${plural(running.len(), "check")} running" } else { "All checks passed" }, 13.0, ui.FACE_SEMIBOLD, TEXT)
+            say(mut v, "n", "$good of ${r.contexts.total} passed", 12.0, ui.FACE_REGULAR, FAINT)
+        }
+        for i in 0..std.num.min<u64>(bad.len(), 8) { say(mut v, "b$i", "✗ ${bad[i]}", 12.0, ui.FACE_REGULAR, RED) }
+        for i in 0..std.num.min<u64>(running.len(), 4) { say(mut v, "r$i", "• ${running[i]}", 12.0, ui.FACE_REGULAR, AMBER) }
+    }
+}
+
+priv fn choice(s: State, key: str, label: str, detail: str, verdict: Verdict, mut v: ui.View<Msg>) {
+    let on = s.verdict == verdict
+    let st = ui.Style { radius: 8.0, border_w: 1.0, pad: ui.Insets.xy(12.0, 8.0), border: .Some(rgb(if on { BLOOD } else { LINE })), bg: .Some(if on { rgb(BLOOD).with_alpha(0.16) } else { rgb(PANEL) }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.2) } else { rgb(RAISED) }) }
+    v.col(key, ui.Box { gap: 2.0, style: v.style(st) }) { mut v =>
+        v.on_click(.PickVerdict(verdict))
+        v.describe_radio(on)
+        say(mut v, "l", label, 13.0, ui.FACE_SEMIBOLD, TEXT)
+        say(mut v, "d", detail, 11.0, ui.FACE_REGULAR, MUTED)
+    }
+}
+
+priv fn review_panel(s: State, mut v: ui.View<Msg>) {
+    v.col("review", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.srgb(0, 0, 0, 0.6)) }) }) { mut v =>
+        let st = v.style(ui.Style { overlay: true, bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(0x3A3440)), radius: 12.0, pad: ui.Insets.all(20.0), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 })
+        v.col("panel", ui.Box { w: .Fixed(560.0), gap: 12.0, style: st }) { mut v =>
+            v.describe_dialog()
+            v.key(.Escape, ui.Mods {}, .CancelReview)
+            v.key(.Enter, ui.Mods { cmd: true }, .SubmitReview)
+            say(mut v, "t", "Finish your review", 16.0, ui.FACE_SEMIBOLD, TEXT)
+            text_box(mut v, "box", "Review summary", "Summary (Markdown works here)", s.summary, SUMMARY_COLS, SUMMARY_ROWS)
+            v.row("pick", ui.Box { gap: 8.0 }) { mut v =>
+                choice(s, "c", "Comment", "No verdict", .Comment, mut v)
+                choice(s, "a", "Approve", "Ready to merge", .Approve, mut v)
+                choice(s, "r", "Request changes", "Blocks merging", .RequestChanges, mut v)
+            }
+            if s.drafts_stale() { para(mut v, "stale", "New commits arrived after you wrote these comments. Check that they still sit on the right lines.", 12.0, ui.FACE_REGULAR, AMBER) }
+            if s.draft_set() is .Some(k) {
+                if s.book.sets[k].comments.len() > 0 {
+                    say(mut v, "dh", "${plural(s.draft_count(), "line comment")} will be sent", 12.0, ui.FACE_MEDIUM, MUTED)
+                    v.scroll("drafts", ui.Box { h: .Fixed(std.num.min<f32>(s.draft_count().to_f32() * 32.0, 128.0)) }) { mut v =>
+                        for i in 0..s.book.sets[k].comments.len() {
+                            let d = s.book.sets[k].comments[i]
+                            v.row_ix(i, ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center }) { mut v =>
+                                clipped(mut v, "p", "${split_path(d.path).0}:${d.line}", 170.0, 11.5, ui.FACE_MONO, MUTED)
+                                clipped(mut v, "b", d.body.replace("\n", " "), 250.0, 12.0, ui.FACE_REGULAR, TEXT)
+                                v.space()
+                                push(mut v, "x", "Delete", .Quiet, !s.submitting, .DeleteDraft(i))
+                            }
+                        }
+                    }
+                }
+            }
+            if !s.review_error.is_empty() { para(mut v, "err", s.review_error, 12.0, ui.FACE_REGULAR, RED) }
+            v.row("act", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                let why = s.submit_block()
+                push(mut v, "send", if s.submitting { "Sending…" } else { "Submit review" }, .Strong, why.is_empty() && !s.submitting, .SubmitReview)
+                push(mut v, "cancel", "Cancel", .Quiet, !s.submitting, .CancelReview)
+                v.space()
+                say(mut v, "why", if why.is_empty() { "⌘↩ to submit" } else { why }, 11.5, ui.FACE_REGULAR, FAINT)
+            }
+        }
+    }
+}
+
+priv fn center(key: str, title: str, detail: str, mut v: ui.View<Msg>) {
+    v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+        say(mut v, "t", title, 15.0, ui.FACE_SEMIBOLD, MUTED)
+        if !detail.is_empty() { say(mut v, "d", detail, 12.5, ui.FACE_REGULAR, FAINT) }
+    }
+}
+
+priv fn main_pane(s: State, mut v: ui.View<Msg>) {
+    v.col("main", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(BG)) }) }) { mut v =>
+        let .Some(pr) = s.pr else {
+            center("empty", "Pick a pull request", "J and K step through files, V marks one viewed, R starts your review", mut v)
+            return
+        }
+        if !s.error.is_empty() {
+            v.row("error", ui.Box { gap: 10.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(0x33161C)), pad: ui.Insets.xy(16.0, 8.0) }) }) { mut v =>
+                clipped(mut v, "t", s.error, s.w - SIDE_W - 140.0, 12.5, ui.FACE_REGULAR, RED)
+                v.space()
+                push(mut v, "again", "Try again", .Soft, true, .Reload)
+            }
+        }
+        let .Some(d) = s.detail else {
+            if s.error.is_empty() { center("wait", "Opening ${pr.label()}…", "", mut v) }
+            return
+        }
+        header(s, d, mut v)
+        rule(mut v, "hr")
+        if s.tab == 1 { files_tab(s, mut v) } else { overview(s, d, mut v) }
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let none = ui.Mods {}
+    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(BG)), color: .Some(rgb(TEXT)) }) }) { mut v =>
+        if !s.reviewing {
+            v.key(ui.KeyIn.Char { ch: 'j' }, none, .StepFile { down: true })
+            v.key(ui.KeyIn.Char { ch: 'k' }, none, .StepFile { down: false })
+            v.key(ui.KeyIn.Char { ch: 'v' }, none, .ToggleViewed)
+            v.key(ui.KeyIn.Char { ch: 'r' }, none, .StartReview)
+            v.key(ui.KeyIn.Char { ch: '1' }, ui.Mods { cmd: true }, .Tab(0))
+            v.key(ui.KeyIn.Char { ch: '2' }, ui.Mods { cmd: true }, .Tab(1))
+            v.key(.Space, none, .Page { down: true })
+            v.key(.Space, ui.Mods { shift: true }, .Page { down: false })
+            v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, if s.pr is .Some(_) { .Reload } else { .Refresh })
+        }
+        v.row("app", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { top: TOP_H } }) }) { mut v =>
+            sidebar(s, mut v)
+            rule_v(mut v, "vr")
+            main_pane(s, mut v)
+        }
+        if s.reviewing { review_panel(s, mut v) }
+        if !s.notice.is_empty() {
+            v.col("notice", ui.Box { h: .Fill, justify: .End, align: .Center, pad: ui.Insets.all(20.0), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+                let st = v.style(ui.Style { overlay: true, bg: .Some(rgb(0x2D2832)), border_w: 1.0, border: .Some(rgb(0x4A4150)), radius: 9.0, pad: ui.Insets.xy(14.0, 9.0) })
+                v.row("n", ui.Box { w: .Hug, gap: 12.0, align: .Center, style: st }) { mut v =>
+                    say(mut v, "t", s.notice, 12.5, ui.FACE_MEDIUM, TEXT)
+                    push(mut v, "x", "Dismiss", .Quiet, true, .ClearNotice)
+                }
+            }
+        }
+    }
+}

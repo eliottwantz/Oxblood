@@ -1,0 +1,164 @@
+/// Colors and the small pieces every view shares.
+namespace bloody
+
+pub fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
+
+pub const BG: u32 = 0x100E11
+pub const PANEL: u32 = 0x17141A
+pub const RAISED: u32 = 0x211D25
+pub const LINE: u32 = 0x2C2731
+pub const TEXT: u32 = 0xECE7EB
+pub const MUTED: u32 = 0xA39AA3
+pub const FAINT: u32 = 0x7C737D
+pub const BLOOD: u32 = 0xC8203A
+pub const GREEN: u32 = 0x4CC38A
+pub const RED: u32 = 0xF2707A
+pub const AMBER: u32 = 0xE2A93B
+pub const VIOLET: u32 = 0xA78BFA
+
+pub fn type_style(size: f32, face: u8, color: u32) -> ui.Style {
+    ui.Style { font: ui.Font.sized(size, face), color: .Some(rgb(color)) }
+}
+
+/// Text that hugs its content.
+pub fn say(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u32) {
+    v.text(key, text, v.style(type_style(size, face, color)))
+}
+
+/// Text that fills the width and wraps.
+pub fn para(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u32) {
+    v.text_box(key, text, .Fill, .Hug, v.style(type_style(size, face, color)))
+}
+
+/// Text cut with an ellipsis to fit `width` points, for one-line rows.
+pub fn clipped(mut v: ui.View<Msg>, key: str, text: str, width: f32, size: f32, face: u8, color: u32) {
+    let font = ui.Font.sized(size, face)
+    if v.measure_text(text, font) <= width { say(mut v, key, text, size, face, color); return }
+    let lo: u64 = 0
+    let hi = text.len()
+    while lo < hi {
+        let mid = (lo + hi + 1) / 2
+        let cut = text.floor_char_boundary(mid)
+        if v.measure_text("${text[0..cut]}…", font) <= width { lo = mid } else { hi = mid - 1 }
+    }
+    let cut = text.floor_char_boundary(lo)
+    say(mut v, key, "${text[0..cut]}…", size, face, color)
+}
+
+@derive(Copy, Eq)
+pub enum Tone { Strong, Soft, Quiet }
+
+/// A push button. Off, it's drawn dimmed and does nothing.
+pub fn push(mut v: ui.View<Msg>, key: str, label: str, tone: Tone, on: bool, move msg: Msg) {
+    let base = ui.Style {
+        font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets.xy(12.0, 6.0), radius: 7.0, opacity: if on { 1.0 } else { 0.4 }
+    }
+    let st = match tone {
+        .Strong => ui.Style { bg: .Some(rgb(BLOOD)), hover_bg: .Some(rgb(0xDB2E49)), pressed_bg: .Some(rgb(0xA81830)), color: .Some(rgb(0xFFFFFF)), ..base }
+        .Soft => ui.Style { bg: .Some(rgb(RAISED)), hover_bg: .Some(rgb(0x2D2832)), pressed_bg: .Some(rgb(0x38313E)), border_w: 1.0, border: .Some(rgb(0x3A3440)), color: .Some(rgb(TEXT)), ..base }
+        .Quiet => ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)), pressed_bg: .Some(rgb(0x2D2832)), color: .Some(rgb(MUTED)), ..base }
+    }
+    if on { v.button_styled(key, label, v.style(st), move msg) } else {
+        v.text(key, label, v.style(ui.Style { hover_bg: .None, pressed_bg: .None, ..st }))
+        v.describe(ui.DISABLED, "")
+    }
+}
+
+pub fn pill(mut v: ui.View<Msg>, key: str, text: str, color: u32) {
+    let st = v.style(ui.Style { bg: .Some(rgb(color).with_alpha(0.15)), pad: ui.Insets.xy(8.0, 3.0), corners: .Capsule })
+    v.row(key, ui.Box { w: .Hug, style: st }) { mut v => say(mut v, "t", text, 11.0, ui.FACE_MEDIUM, color) }
+}
+
+pub fn rule(mut v: ui.View<Msg>, key: str) {
+    v.rect(key, ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) })
+}
+pub fn rule_v(mut v: ui.View<Msg>, key: str) {
+    v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) })
+}
+
+pub fn dot(mut v: ui.View<Msg>, key: str, color: u32) {
+    v.rect(key, ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { bg: .Some(rgb(color)), corners: .Circle }) })
+}
+
+/// A login's first letter on a color of its own.
+pub fn face(mut v: ui.View<Msg>, key: str, login: str, size: f32) {
+    let tints: [u32; 6] = [0x8E3B5E, 0x3F5E9E, 0x2F7A66, 0x8A5A2B, 0x6A4BA3, 0x4B6B2F]
+    let sum: u64 = 0
+    for i in 0..login.len() { sum += login.byte(i).to_u64() }
+    let letter = if login.is_empty() { "?" } else { login[0..1].clone() }
+    ui.kit.avatar_initials(mut v, key, letter, size, rgb(tints[sum % 6]), rgb(0xFFFFFF), .Circle)
+}
+
+pub fn login_of(a: Option<Actor>) -> str { if a is .Some(x) { x.login.clone() } else { "ghost" } }
+
+pub fn plural(n: u64, one: str) -> str { if n == 1 { "1 $one" } else { "$n ${one}s" } }
+
+pub fn check_color(state: str) -> u32 {
+    match state { "SUCCESS" => GREEN, "FAILURE" | "ERROR" => RED, "PENDING" | "EXPECTED" => AMBER, _ => FAINT }
+}
+
+/// A light Markdown reading: headings, lists, quotes and code blocks. Anything else is text.
+pub fn markdown(mut v: ui.View<Msg>, key: str, text: str) {
+    v.col(key, ui.Box { gap: 6.0 }) { mut v =>
+        let code: str = ""
+        let fenced = false
+        let n: u64 = 0
+        for raw in plain_body(text).lines() {
+            n += 1
+            let l = raw.trim()
+            if l.starts_with("```") {
+                if fenced { code_block(mut v, "c$n", code); code = "" }
+                fenced = !fenced
+                continue
+            }
+            if fenced {
+                if !code.is_empty() { code.push("\n") }
+                code.push(expand_tabs(raw))
+                continue
+            }
+            if l.is_empty() { continue }
+            let clean = unlink(l.replace("**", ""))
+            if clean.starts_with("#") {
+                let i: u64 = 0
+                while i < clean.len() && clean.byte(i) == '#' { i += 1 }
+                para(mut v, "h$n", clean[i..].trim(), if i == 1 { 18.0 } else { 15.0 }, ui.FACE_SEMIBOLD, TEXT)
+            } else if clean.starts_with("- ") || clean.starts_with("* ") {
+                let item = clean.replace("[ ] ", "☐ ").replace("[x] ", "☑ ")
+                let inset: f32 = if raw.starts_with("  ") { 20.0 } else { 2.0 }
+                v.row("l$n", ui.Box { gap: 8.0, pad: ui.Insets { left: inset } }) { mut v =>
+                    say(mut v, "b", "•", 13.0, ui.FACE_REGULAR, FAINT)
+                    para(mut v, "t", item[2..], 13.0, ui.FACE_REGULAR, TEXT)
+                }
+            } else if clean.starts_with("|") {
+                table_row(mut v, "r$n", clean)
+            } else if clean.starts_with(">") {
+                v.row("q$n", ui.Box { gap: 10.0 }) { mut v =>
+                    v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fixed(16.0), style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) })
+                    para(mut v, "t", clean[1..].trim(), 13.0, ui.FACE_REGULAR, MUTED)
+                }
+            } else {
+                para(mut v, "p$n", clean, 13.0, ui.FACE_REGULAR, TEXT)
+            }
+        }
+        if !code.is_empty() { code_block(mut v, "end", code) }
+    }
+}
+
+/// A table row as equal columns. The `|---|` line under a heading draws as a rule.
+priv fn table_row(mut v: ui.View<Msg>, key: str, l: str) {
+    if l.replace("|", "").replace("-", "").replace(":", "").trim().is_empty() { rule(mut v, key); return }
+    v.row(key, ui.Box { gap: 14.0 }) { mut v =>
+        let i: u64 = 0
+        let inner: str = if l.len() > 1 && l.ends_with("|") { l[1..l.len() - 1].clone() } else { l[1..].clone() }
+        let cells: Vec<str> = [c.trim() for c in inner.split("|")]
+        for cell in cells {
+            v.col("$i", ui.Box {}) { mut v => para(mut v, "t", cell, 12.5, ui.FACE_REGULAR, TEXT) }
+            i += 1
+        }
+    }
+}
+
+priv fn code_block(mut v: ui.View<Msg>, key: str, code: str) {
+    let st = v.style(ui.Style { bg: .Some(rgb(BG)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 7.0, pad: ui.Insets.xy(12.0, 10.0), clip_children: true })
+    v.col(key, ui.Box { style: st }) { mut v => para(mut v, "code", code, 12.0, ui.FACE_MONO, TEXT) }
+}

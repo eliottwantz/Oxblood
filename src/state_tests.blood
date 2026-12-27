@@ -1,0 +1,86 @@
+namespace bloody
+
+const TWO_LINES: str = "@@ -1,3 +1,4 @@\n one\n-two\n+TWO\n+more\n three"
+
+/// A state with one open pull request, by `author`, and one changed file.
+priv fn opened(author: str) -> State {
+    let s = State { viewer: "me", pr: .Some(PrRef { repo: "o/r", number: 7 }), seq: 5 }
+    s.detail = .Some(Detail { id: "PR", number: 7, state: "OPEN", head: "abc", author: .Some(Actor { login: author.clone() }) })
+    s.files = [File { path: "a.txt", patch: .Some(TWO_LINES.clone()) }, File { path: "b.txt", patch: .Some(TWO_LINES.clone()) }]
+    s.now = 1000
+    s
+}
+
+priv fn go(mut s: State, move msgs: Vec<Msg>) {
+    let cmds = ui.Cmds.new<Msg>()
+    for m in msgs { update(mut s, m.clone(), mut cmds) }
+}
+
+test "dragging over lines drafts a range comment and the review sends it" {
+    let s = opened("them")
+    // Rows: 0 hunk, 1 one, 2 -two, 3 +TWO, 4 +more, 5 three.
+    go(mut s, [.PickFile(0), .Press { row: 3, extend: false }, .Drag { row: 4 }, .Release, .Type(.Insert("why?")), .SaveComment])
+    assert s.draft_count() == 1 && s.save && s.target is .None
+    let d = s.book.sets[0].comments[0]
+    assert d.start == 2 && d.line == 3 && d.side == "RIGHT" && d.body == "why?"
+
+    go(mut s, [.StartReview, .SubmitReview])
+    assert s.submitting && s.outbox.len() == 1
+    let sent = s.outbox[0].stdin
+    assert sent.contains("\"commit_id\":\"abc\"") && sent.contains("\"event\":\"COMMENT\"") && sent.contains("\"start_line\":2")
+
+    // A failed send keeps every draft; a good one clears them.
+    let cmds = ui.Cmds.new<Msg>()
+    answer(mut s, Answer { call: .Submit, seq: 5, ok: false, out: "", err: "offline" }, mut cmds)
+    assert s.reviewing && !s.submitting && s.review_error == "offline" && s.draft_count() == 1
+    go(mut s, [.SubmitReview])
+    answer(mut s, Answer { call: .Submit, seq: 5, ok: true, out: "{}", err: "" }, mut cmds)
+    assert !s.reviewing && s.draft_count() == 0 && s.save
+}
+
+test "a comment on a deleted line goes to the old side" {
+    let s = opened("them")
+    go(mut s, [.PickFile(0), .Press { row: 2, extend: false }, .Release, .Type(.Insert("x")), .SaveComment])
+    let d = s.book.sets[0].comments[0]
+    assert d.side == "LEFT" && d.line == 2 && d.start == 0
+}
+
+test "a review needs something to say, and you can't approve your own" {
+    let s = opened("me")
+    go(mut s, [.StartReview, .SubmitReview])
+    assert s.outbox.is_empty() && !s.submit_block().is_empty()
+    go(mut s, [.PickVerdict(.Approve), .SubmitReview])
+    assert s.outbox.is_empty() && s.submit_block().contains("your own")
+    let t = opened("them")
+    go(mut t, [.StartReview, .PickVerdict(.RequestChanges)])
+    assert !t.submit_block().is_empty()
+    go(mut t, [.PickVerdict(.Approve)])
+    assert t.submit_block().is_empty()
+}
+
+test "answers for a pull request you left are dropped" {
+    let s = opened("them")
+    let cmds = ui.Cmds.new<Msg>()
+    answer(mut s, Answer { call: .Files, seq: 4, ok: true, out: "[[]]", err: "" }, mut cmds)
+    assert s.files.len() == 2
+}
+
+test "drafts survive a trip through JSON" {
+    let s = opened("them")
+    go(mut s, [.PickFile(0), .Press { row: 1, extend: false }, .Release, .Type(.Insert("a \"quote\"\nand é")), .SaveComment])
+    let back = std.json.decode<DraftBook>(std.json.encode(s.book)) ?? DraftBook {}
+    assert back.sets.len() == 1 && back.sets[0].comments[0] == s.book.sets[0].comments[0]
+}
+
+test "unlink keeps a link's text" {
+    assert unlink("see [docs](https://x/y) and [a](b)!") == "see docs and a!"
+    assert unlink("![shot](u) x[1] f(2)") == "shot x[1] f(2)"
+    assert unlink("a](b) [c](d") == "a](b) [c](d"
+}
+
+test "drop_tags removes HTML but keeps code and generics" {
+    assert drop_tags("<sub>Effort: <b>low</b></sub>") == "Effort: low"
+    assert drop_tags("Vec<T> and `<b>` and <alias> a < b") == "Vec<T> and `<b>` and <alias> a < b"
+    assert drop_tags("<picture><source srcset=\"x\"><img src=\"u\" alt=\"High\"></picture> bug<br/>next") == "High bug\nnext"
+    assert drop_tags("ends <") == "ends <"
+}

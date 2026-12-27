@@ -1,0 +1,22 @@
+/// Keeps unsent comments on disk, so quitting never loses a draft.
+namespace bloody
+
+pub fn drafts_path() -> str needs { std.sys.Env } {
+    "${std.sys.Env.var("HOME") ?? "."}/Library/Application Support/BloodyReview/drafts.json"
+}
+
+/// The saved drafts. A missing file is an empty book; a damaged one is set aside, never overwritten.
+pub fn load_drafts(path: str) -> DraftBook needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? return DraftBook {}
+    std.json.decode<DraftBook>(text) ?? {
+        let _ = std.sys.Fs.rename(path, "$path.damaged") ?? ()
+        DraftBook {}
+    }
+}
+
+/// True once the drafts are safely on disk.
+pub fn save_drafts(path: str, book: DraftBook) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all(path.replace("/drafts.json", "")) ?? return false
+    std.sys.Fs.write_atomic(path, std.json.encode(book)) ?? return false
+    true
+}

@@ -1,0 +1,90 @@
+/// Draws an `Edit` as a text box and turns its input into `Msg.Type`.
+namespace bloody
+
+priv const EDIT_LINE: f32 = 18.0
+priv const EDIT_PAD: f32 = 10.0
+
+/// The first row shown, so that the caret's row is always one of `rows`.
+priv fn first_row(caret: u64, rows: u64) -> u64 { if caret < rows { 0 } else { caret + 1 - rows } }
+
+/// What a key does in a text box, or `.None` to leave it to the app's shortcuts.
+priv fn edit_key(key: ui.KeyIn, m: ui.Mods) -> Option<Msg> {
+    let extend = m.shift
+    match key {
+        .Enter => if m.cmd { .None } else { .Some(.Type(.Insert("\n"))) }
+        .Space => .Some(.Type(.Insert(" ")))
+        .Backspace => .Some(.Type(if m.opt || m.cmd { .BackspaceWord } else { .Backspace }))
+        .Delete => .Some(.Type(.Delete))
+        .Left => .Some(.Type(if m.cmd { .LineStart { extend } } else if m.opt { .WordLeft { extend } } else { .Left { extend } }))
+        .Right => .Some(.Type(if m.cmd { .LineEnd { extend } } else if m.opt { .WordRight { extend } } else { .Right { extend } }))
+        .Up => .Some(.Type(.Up { extend }))
+        .Down => .Some(.Type(.Down { extend }))
+        .Home => .Some(.Type(.LineStart { extend }))
+        .End => .Some(.Type(.LineEnd { extend }))
+        .Char { ch } => {
+            if !m.cmd { return .None }
+            if ch == 'a' { return .Some(.Type(.SelectAll)) }
+            if ch == 'z' { return .Some(.Type(if m.shift { .Redo } else { .Undo })) }
+            if ch == 'v' { return .Some(.Paste) }
+            if ch == 'c' { return .Some(.Copy { cut: false }) }
+            if ch == 'x' { return .Some(.Copy { cut: true }) }
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// The box is focused by its key's id; click it, or send `Cmds.focus`.
+pub fn text_box(mut v: ui.View<Msg>, key: str, label: str, hint: str, e: Edit, cols: u64, shown: u64) {
+    let cw = v.measure_text("0000000000", ui.Font.sized(12.0, ui.FACE_MONO)) / 10.0
+    let rows = e.rows(cols)
+    let (crow, ccol) = e.locate(rows, e.caret)
+    let first = first_row(crow, shown)
+    let (lo, hi) = e.range()
+    let mono = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(rgb(TEXT)), skip_text_measure: true })
+    let faint = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(rgb(FAINT)) })
+    let caret = v.style(ui.Style { bg: .Some(rgb(0xFF5A72)) })
+    let sel = v.style(ui.Style { bg: .Some(rgb(BLOOD).with_alpha(0.45)) })
+    let frame = v.style(ui.Style {
+        bg: .Some(rgb(BG)), border_w: 1.0, border: .Some(rgb(0x4A4150)), radius: 7.0, pad: ui.Insets.all(EDIT_PAD), clip_children: true
+    })
+    v.col(key, ui.Box { h: .Fixed(shown.to_f32() * EDIT_LINE + EDIT_PAD * 2.0), style: frame }) { mut v =>
+        for r in first..std.num.min(rows.len(), first + shown) {
+            let (from, to) = rows[r]
+            v.stack_ix(r, ui.Box { h: .Fixed(EDIT_LINE) }) { mut v =>
+                let a = std.num.max(lo, from)
+                let b = std.num.min(hi, to)
+                if lo < hi && a <= b && lo <= to && hi >= from {
+                    let x0 = e.locate(rows, a).1.to_f32() * cw
+                    let x1 = if b > a { e.locate(rows, b).1.to_f32() * cw } else { x0 + 4.0 }
+                    v.row("sel", ui.Box { h: .Fill, pad: ui.Insets { left: x0 } }) { mut v =>
+                        v.rect("on", ui.Box { w: .Fixed(std.num.max<f32>(x1 - x0, 4.0)), h: .Fill, style: sel })
+                    }
+                }
+                if from < to { v.text_box("t", e.text[from..to], .Fill, .Fixed(EDIT_LINE), mono) }
+                if e.text.is_empty() && e.composing.is_empty() { v.text_box("hint", hint, .Fill, .Fixed(EDIT_LINE), faint) }
+                if r == crow {
+                    v.row("caret", ui.Box { h: .Fill, pad: ui.Insets { left: ccol.to_f32() * cw } }) { mut v =>
+                        if !e.composing.is_empty() { v.text("ime", e.composing, faint) }
+                        v.rect("at", ui.Box { w: .Fixed(2.0), h: .Fixed(16.0), style: caret })
+                    }
+                }
+            }
+        }
+    }
+    v.on_input { move ev =>
+        let row = first + (std.num.max<f32>(ev.y - EDIT_PAD, 0.0) / EDIT_LINE).to_u64()
+        let col = (std.num.max<f32>(ev.x - EDIT_PAD, 0.0) / cw + 0.5).to_u64()
+        match ev.kind {
+            .Down { button: .Left, .. } => .Send(.Type(.Place { row, col, extend: ev.mods.shift }))
+            .Text { text } => .Send(.Type(.Insert(text.clone())))
+            .Composing { text, .. } => .Send(.Type(.Compose(text.clone())))
+            .Key { key: k, .. } => match edit_key(k, ev.mods) { .Some(m) => .Send(m), .None => .Pass }
+            .Focus => .Send(.BoxFocus(true))
+            .Blur => .Send(.BoxFocus(false))
+            _ => .Pass
+        }
+    }
+    v.describe(0, e.text)
+    v.describe_click_label(label)
+}

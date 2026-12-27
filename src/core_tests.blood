@@ -1,0 +1,106 @@
+namespace bloody
+
+test "parse_ref reads the ways people write a pull request" {
+    let want = PrRef { repo: "anomalyco/blood", number: 8460 }
+    for s in ["anomalyco/blood#8460", " https://github.com/anomalyco/blood/pull/8460/files ", "github.com/anomalyco/blood/pull/8460#issuecomment-1", "anomalyco/blood/pull/8460"] {
+        assert parse_ref(s) == .Some(want.clone())
+    }
+    for s in ["", "blood#1", "a/b", "a/b#", "a/b#x", "a/b/c#1", "fix #12 in a b"] { assert parse_ref(s) is .None }
+    assert want.owner() == "anomalyco" && want.name() == "blood"
+}
+
+test "search_query lists a repository and searches for anything else" {
+    assert search_query("a/b") == "is:open is:pr repo:a/b sort:updated-desc"
+    assert search_query("panic in lexer") == "is:pr is:open panic in lexer"
+    assert search_query("is:closed author:x") == "is:pr is:closed author:x"
+}
+
+test "graphql requests declare the variables they use" {
+    let j = detail_job(PrRef { repo: "o/r", number: 7 }, 3)
+    assert j.seq == 3 && j.stdin.contains("query($$owner: String!")
+    assert j.stdin.contains("\"variables\":{\"owner\":\"o\",\"name\":\"r\",\"number\":7}")
+    assert search_job("x", 1).stdin.contains("query($$q: String!) { found: search(query: $$q")
+}
+
+test "failure_text prefers GitHub's own message" {
+    assert failure_text("{\"errors\":[{\"message\":\"Bad thing\"}]}", "gh: other") == "Bad thing"
+    assert failure_text("", "gh: Not Found (HTTP 404)\nmore") == "gh: Not Found (HTTP 404)"
+    assert failure_text("{\"message\":\"Nope\"}", "") == "Nope"
+}
+
+priv const PATCH: str = "@@ -10,4 +10,5 @@ fn main() {\n let a = 1\n-let total = old_name(a)\n+let total = new_name(a)\n+\tlet b = 2\n }\n\\ No newline at end of file"
+
+test "parse_patch numbers both sides" {
+    let ls = parse_patch(PATCH, "rs")
+    assert ls.len() == 7
+    assert ls[0].kind is .Hunk && ls[6].kind is .Meta
+    assert ls[1].kind is .Context && ls[1].old == 10 && ls[1].new == 10
+    assert ls[2].kind is .Delete && ls[2].old == 11 && ls[2].new == 0
+    assert ls[3].kind is .Add && ls[3].new == 11 && ls[4].new == 12
+    assert ls[4].text == "    let b = 2"
+    assert ls[5].old == 12 && ls[5].new == 13
+    assert ls[2].anchor() == .Some((Side.Left, 11)) && ls[3].anchor() == .Some((Side.Right, 11)) && ls[0].anchor() is .None
+}
+
+test "an edited line marks only the words that changed" {
+    let ls = parse_patch("@@ -1 +1 @@\n-let total = old_name(a)\n+let total = new_name(a)", "rs")
+    assert ls[1].text[ls[1].mark_from..ls[1].mark_to] == "old"
+    assert ls[2].text[ls[2].mark_from..ls[2].mark_to] == "new"
+    let far = parse_patch("@@ -1 +1 @@\n-abcdefgh\n+zyxwvuts", "rs")
+    assert far[1].mark_from == far[1].mark_to
+}
+
+test "wrap_cols never splits a character and covers the text" {
+    let s = "ab漢字cd"
+    let w = wrap_cols(s, 0, s.len(), 3)
+    let back: str = ""
+    for r in w { back.push(s[r.0..r.1]) }
+    assert back == s && w.len() == 4
+    assert wrap_cols("", 0, 0, 10).len() == 1
+}
+
+test "wrap_words breaks at spaces and keeps line breaks" {
+    let w = wrap_words("one two three\nfour", 60.0, 12.0)
+    assert w.len() >= 3 && w[w.len() - 1] == "four"
+    let back: str = ""
+    for l in w { back.push(l) }
+    assert back == "one two threefour"
+    assert wrap_words("", 60.0, 12.0).len() == 1
+}
+
+test "lang_of falls back for files with no lexer" {
+    assert lang_of("src/a.rs") == "rs" && lang_of("a.go") == "generic" && lang_of("README.md") == "" && lang_of("x.y/LICENSE") == ""
+}
+
+test "editing types, selects, moves and undoes" {
+    let e = Edit {}
+    for s in ["h", "é", "y"] { e.apply(.Insert(s.clone()), 40) }
+    assert e.text == "héy" && e.caret == 4
+    e.apply(.Left { extend: false }, 40)
+    e.apply(.Backspace, 40)
+    assert e.text == "hy" && e.caret == 1
+    e.apply(.Undo, 40)
+    assert e.text == "héy"
+    e.apply(.Undo, 40)
+    assert e.text == ""
+    e.apply(.Redo, 40)
+    assert e.text == "héy"
+    e.apply(.SelectAll, 40)
+    e.apply(.Insert("a\r\nb\tc"), 40)
+    assert e.text == "a\nb  c"
+}
+
+test "the caret moves between wrapped rows" {
+    let e = Edit.of("abcdef\nxy")
+    assert e.rows(4).len() == 3
+    e.apply(.Up { extend: false }, 4)
+    assert e.caret == 6
+    e.apply(.Up { extend: false }, 4)
+    assert e.caret == 2
+    e.apply(.LineEnd { extend: true }, 4)
+    assert e.anchor == 2
+    e.apply(.Place { row: 9, col: 9, extend: false }, 4)
+    assert e.caret == 9
+    e.apply(.BackspaceWord, 4)
+    assert e.text == "abcdef\n"
+}

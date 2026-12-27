@@ -1,0 +1,872 @@
+/// The app's state and how each message changes it. Nothing here touches the outside world:
+/// requests go into `outbox` and a changed draft sets `save`, and `main.blood` acts on both.
+namespace bloody
+
+pub const SIDE_W: f32 = 300.0
+pub const FILES_W: f32 = 264.0
+/// The strip under the window's own close, minimize and zoom buttons; it also drags the window.
+pub const TOP_H: f32 = 28.0
+pub const HEAD_H: f32 = 108.0
+pub const BAR_H: f32 = 40.0
+pub const DOCK_H: f32 = 208.0
+pub const ROW_H: f32 = 20.0
+pub const GUTTER_W: f32 = 112.0
+/// Advance of the 12 pt monospaced font, rounded up. Drawing measures the real one.
+pub const MONO_W: f32 = 7.3
+pub const NOTE_LINE_H: f32 = 18.0
+/// Rows of text the comment box and the review summary show at once.
+pub const DOCK_ROWS: u64 = 6
+pub const SUMMARY_ROWS: u64 = 7
+pub const SUMMARY_COLS: u64 = 68
+
+/// A line comment that hasn't been sent. `start` is 0 unless it covers a range.
+@derive(std.Json, Eq)
+pub struct Draft {
+    pub path: str
+    pub line: u64
+    pub side: str
+    pub start: u64 = 0
+    pub body: str
+}
+
+/// One pull request's unsent review. `head` is the commit it was written against.
+@derive(std.Json)
+pub struct DraftSet {
+    pub repo: str
+    pub number: u64
+    pub head: str
+    pub comments: Vec<Draft> = []
+    pub summary: str = ""
+}
+@derive(std.Json) pub struct DraftBook { pub sets: Vec<DraftSet> = [] }
+
+pub struct Section { pub title: str, pub empty: str, pub items: Vec<Brief> }
+
+pub struct File {
+    pub path: str
+    pub old_path: str = ""
+    pub status: str = ""
+    pub additions: u64 = 0
+    pub deletions: u64 = 0
+    pub patch: Option<str> = .None
+    pub lines: Vec<Line> = []
+    pub parsed: bool = false
+    pub viewed: bool = false
+}
+
+/// One row of the diff list.
+@derive(Copy, Eq, Show)
+pub enum Row {
+    Code { line: u64, from: u64, to: u64, first: bool }
+    Thread(u64)
+    Draft(u64)
+}
+
+/// What the comment box is for.
+@derive(Eq, Show)
+pub enum Target {
+    New { path: str, side: Side, line: u64, start: u64 }
+    Edit { ix: u64 }
+    Reply { thread: str }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Verdict { Comment, Approve, RequestChanges }
+pub fn Verdict.wire(v: Verdict) -> str {
+    match v { .Comment => "COMMENT", .Approve => "APPROVE", .RequestChanges => "REQUEST_CHANGES" }
+}
+
+pub enum Msg {
+    Tick
+    Resize { w: f32, h: f32 }
+    Refresh
+    Query(str)
+    Search
+    ClearSearch
+    OpenPr(PrRef)
+    Tab(u64)
+    PickFile(u64)
+    StepFile { down: bool }
+    ToggleViewed
+    Wheel(f32)
+    Page { down: bool }
+    Hover(Option<u64>)
+    /// A press on a diff row, a drag across rows, and its end.
+    Press { row: u64, extend: bool }
+    Drag { row: u64 }
+    Release
+    Type(EditOp)
+    /// A text box gained or lost the keyboard.
+    BoxFocus(bool)
+    Paste
+    Copy { cut: bool }
+    SaveComment
+    CancelComment
+    EditDraft(u64)
+    DeleteDraft(u64)
+    ReplyTo(str)
+    Resolve { thread: str, resolved: bool }
+    ToggleThread(str)
+    GoToThread(u64)
+    StartReview
+    CancelReview
+    PickVerdict(Verdict)
+    SubmitReview
+    OpenInBrowser
+    Reload
+    ClearNotice
+}
+
+pub struct State {
+    pub w: f32 = 1360.0
+    pub h: f32 = 860.0
+    /// Seconds since 1970, for "3h ago".
+    pub now: i64 = 0
+    pub viewer: str = ""
+    pub sections: Vec<Section> = []
+    pub inbox_busy: bool = false
+    /// When the inbox was last asked for.
+    pub refreshed: i64 = 0
+    pub inbox_error: str = ""
+    pub query: str = ""
+    pub found: Option<Section> = .None
+    pub search_busy: bool = false
+    pub search_seq: u64 = 0
+
+    pub seq: u64 = 0
+    pub pr: Option<PrRef> = .None
+    pub detail: Option<Detail> = .None
+    pub detail_busy: bool = false
+    pub files: Vec<File> = []
+    pub files_busy: bool = false
+    pub error: str = ""
+    pub tab: u64 = 0
+    pub file: u64 = 0
+
+    pub rows: Vec<Row> = []
+    pub heights: Vec<f32> = []
+    pub list: ui.VList = ui.VList.from(0, 0, [], [], 0.0, 0.0)
+    pub hover: Option<u64> = .None
+    /// The lines being dragged over: the first and latest index into the file's lines.
+    pub drag: Option<(u64, u64)> = .None
+    /// The mouse is down on the diff, so moving it extends `drag`.
+    pub pressing: bool = false
+
+    pub target: Option<Target> = .None
+    pub box: Edit = Edit {}
+    pub sending: bool = false
+    /// One of the text boxes has the keyboard.
+    pub typing: bool = false
+    pub open_threads: Vec<str> = []
+
+    pub book: DraftBook = DraftBook {}
+    pub reviewing: bool = false
+    pub summary: Edit = Edit {}
+    pub verdict: Verdict = .Comment
+    pub submitting: bool = false
+    pub review_error: str = ""
+
+    pub notice: str = ""
+    pub outbox: Vec<Job> = []
+    /// Jobs sent and not yet answered.
+    pub waiting: u64 = 0
+    pub save: bool = false
+}
+
+// ---- Reading the state ----
+
+pub fn State.draft_set(s: State) -> Option<u64> {
+    let .Some(pr) = s.pr else { return .None }
+    for i in 0..s.book.sets.len() {
+        if s.book.sets[i].repo == pr.repo && s.book.sets[i].number == pr.number { return .Some(i) }
+    }
+    .None
+}
+
+pub fn State.draft_count(s: State) -> u64 {
+    if s.draft_set() is .Some(i) { s.book.sets[i].comments.len() } else { 0 }
+}
+
+/// Drafts were written against a commit that is no longer the head.
+pub fn State.drafts_stale(s: State) -> bool {
+    let .Some(i) = s.draft_set() else { return false }
+    let .Some(d) = s.detail else { return false }
+    s.book.sets[i].comments.len() > 0 && s.book.sets[i].head != d.head
+}
+
+pub fn State.is_mine(s: State) -> bool {
+    let .Some(d) = s.detail else { return false }
+    let .Some(a) = d.author else { return false }
+    a.login == s.viewer
+}
+
+pub fn State.is_open(s: State) -> bool {
+    let .Some(d) = s.detail else { return false }
+    d.state == "OPEN"
+}
+
+/// Why the review can't be sent yet, or "" when it can.
+pub fn State.submit_block(s: State) -> str {
+    let body = !s.summary.is_blank()
+    match s.verdict {
+        .Approve => if s.is_mine() { "You can't approve your own pull request" } else { "" }
+        .RequestChanges => if s.is_mine() { "You can't request changes on your own pull request" } else if body { "" } else { "Say what needs to change" }
+        .Comment => if body || s.draft_count() > 0 { "" } else { "Write a summary or comment on a line first" }
+    }
+}
+
+pub fn State.viewed_count(s: State) -> u64 {
+    let n: u64 = 0
+    for f in s.files { if f.viewed { n += 1 } }
+    n
+}
+
+pub fn State.diff_w(s: State) -> f32 { std.num.max<f32>(s.w - SIDE_W - FILES_W, 320.0) }
+
+pub fn State.diff_h(s: State) -> f32 {
+    let dock = if s.target is .Some(_) { DOCK_H } else { 0.0 }
+    std.num.max<f32>(s.h - TOP_H - HEAD_H - BAR_H - dock, 60.0)
+}
+
+pub fn State.code_cols(s: State) -> u64 { std.num.max<u64>(((s.diff_w() - GUTTER_W - 20.0) / MONO_W).to_u64(), 20) }
+pub fn State.box_cols(s: State) -> u64 { std.num.max<u64>(((s.diff_w() - 56.0) / MONO_W).to_u64(), 20) }
+pub fn State.note_w(s: State) -> f32 { std.num.min<f32>(s.diff_w() - 72.0, 720.0) }
+
+/// The diff row at `y` points below the top of the list.
+pub fn State.row_at(s: State, y: f32) -> Option<u64> {
+    let at = s.list.shown()
+    let top = at.top
+    let i = at.anchor
+    while i < s.heights.len() {
+        if y >= top && y < top + s.heights[i] { return .Some(i) }
+        top += s.heights[i]
+        i += 1
+    }
+    .None
+}
+
+/// A comment's text without HTML comments, which bots use for hidden data.
+pub fn plain_body(s: str) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    while at < s.len() {
+        let from = s.find_from("<!--", at) ?? s.len()
+        out.push(s[at..from])
+        if from >= s.len() { break }
+        at = (s.find_from("-->", from) ?? s.len()) + 3
+    }
+    drop_tags(out.replace("\r", "")).trim()
+}
+
+const TAGS: [str; 30] = [
+    "picture", "source", "img", "sub", "sup", "br", "details", "summary", "p", "div", "span", "a", "b", "i", "em"
+    "strong", "kbd", "code", "pre", "ul", "ol", "li", "table", "tr", "td", "th", "tbody", "thead", "hr", "blockquote"
+]
+
+/// Text without the HTML tags GitHub allows. Code between backticks and anything that isn't one of
+/// those tags, like `Vec<T>`, stays. An image reads as its alt text.
+pub fn drop_tags(s: str) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    let from: u64 = 0
+    let code = false
+    while at < s.len() {
+        let c = s.byte(at)
+        if c == '`' { code = !code }
+        if c != '<' || code { at += 1; continue }
+        let end = s.find_from(">", at) ?? break
+        let i = if s.byte(at + 1) == '/' { at + 2 } else { at + 1 }
+        let j = i
+        while j < end && s.byte(j) != ' ' && s.byte(j) != '/' && s.byte(j) != '\n' { j += 1 }
+        let name = s[i..j].lower()
+        let known = false
+        for g in TAGS { if g == name { known = true } }
+        if !known { at += 1; continue }
+        out.push(s[from..at])
+        if name == "br" { out.push("\n") }
+        if name == "img" {
+            let a = (s.find_from("alt=\"", at) ?? end) + 5
+            if a < end { out.push(s[a..s.find_from("\"", a) ?? end]) }
+        }
+        at = end + 1
+        from = at
+    }
+    out.push(s[from..])
+    out
+}
+
+/// Where the caret of the focused text box is in the window, for the input method's popup.
+/// The review panel's height varies, so there it's a close guess.
+pub fn State.caret_at(s: State) -> Option<(f32, f32)> {
+    if !s.typing || (!s.reviewing && s.target is .None) { return .None }
+    let (e, cols, shown, x, y) = if s.reviewing { (s.summary.clone(), SUMMARY_COLS, SUMMARY_ROWS, s.w / 2.0 - 250.0, s.h / 2.0 - 130.0) } else {
+        (s.box.clone(), s.box_cols(), DOCK_ROWS, SIDE_W + FILES_W + 26.0, s.h - DOCK_H + 46.0)
+    }
+    let (row, col) = e.locate(e.rows(cols), e.caret)
+    .Some((x + col.to_f32() * MONO_W, y + std.num.min(row, shown - 1).to_f32() * 18.0))
+}
+
+/// Markdown links as their text alone: `[docs](https://x)` reads "docs".
+pub fn unlink(s: str) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    while at < s.len() {
+        let mid = s.find_from("](", at) ?? s.len()
+        if mid >= s.len() { break }
+        let end = s.find_from(")", mid) ?? s.len()
+        if end >= s.len() { break }
+        // The nearest `[` before the `](` opens the text.
+        let open = mid
+        while open > at && s.byte(open) != '[' { open -= 1 }
+        if s.byte(open) != '[' { out.push(s[at..end + 1]); at = end + 1; continue }
+        let from = if open > at && s.byte(open - 1) == '!' { open - 1 } else { open }
+        out.push(s[at..from])
+        out.push(s[open + 1..mid])
+        at = end + 1
+    }
+    if at < s.len() { out.push(s[at..]) }
+    out
+}
+
+pub fn thread_open(s: State, t: Thread) -> bool { !t.is_resolved || s.open_threads.contains(t.id) }
+
+/// Height of a thread card. `diff_view.blood` draws to the same numbers.
+pub fn thread_h(s: State, t: Thread) -> f32 {
+    if !thread_open(s, t) { return 44.0 }
+    let h: f32 = 12.0 + 38.0 + 8.0
+    for c in t.comments.nodes {
+        h += 20.0 + wrap_words(plain_body(c.body), s.note_w() - 24.0, 13.0).len().to_f32() * NOTE_LINE_H + 10.0
+    }
+    h
+}
+
+pub fn draft_h(s: State, d: Draft) -> f32 {
+    12.0 + 20.0 + wrap_words(d.body, s.note_w() - 24.0, 13.0).len().to_f32() * NOTE_LINE_H + 38.0 + 8.0
+}
+
+// ---- Changing it ----
+
+/// Lays out the current file again, keeping its scroll offset unless `top`.
+pub fn State.relist(mut s: State, top: bool) {
+    let keep = if top { 0 } else { s.list.offset() }
+    let rows: Vec<Row> = []
+    let heights: Vec<f32> = []
+    if s.file < s.files.len() {
+        if !s.files[s.file].parsed {
+            let lang = lang_of(s.files[s.file].path)
+            let lines = parse_patch(s.files[s.file].patch ?? "", lang)
+            s.files[s.file].lines = move lines
+            s.files[s.file].parsed = true
+        }
+        let cols = s.code_cols()
+        let path = s.files[s.file].path.clone()
+        let none: Vec<Thread> = []
+        let threads = if s.detail is .Some(d) { d.threads.nodes.clone() } else { move none }
+        let placed: Vec<bool> = Vec.filled(threads.len(), false)
+        let anchors: Vec<Option<(Side, u64)>> = [l.anchor() for l in s.files[s.file].lines]
+        // Threads whose line is no longer in the diff come first.
+        for t in 0..threads.len() {
+            if threads[t].path != path { placed[t] = true; continue }
+            let line = threads[t].line ?? 0
+            let want: Option<(Side, u64)> = .Some((Side.from_wire(threads[t].side), line))
+            let here = false
+            for a in anchors { if a == want { here = true } }
+            if line == 0 || !here {
+                rows.push(.Thread(t))
+                heights.push(thread_h(s, threads[t]))
+                placed[t] = true
+            }
+        }
+        let drafts: Vec<Draft> = if s.draft_set() is .Some(i) { s.book.sets[i].comments.clone() } else { [] }
+        for i in 0..s.files[s.file].lines.len() {
+            let text = s.files[s.file].lines[i].text.clone()
+            let first = true
+            for r in wrap_cols(text, 0, text.len(), cols) {
+                rows.push(.Code { line: i, from: r.0, to: r.1, first })
+                heights.push(if s.files[s.file].lines[i].kind is .Hunk { 28.0 } else { ROW_H })
+                first = false
+                if s.files[s.file].lines[i].kind is .Hunk { break }
+            }
+            let .Some(at) = anchors[i] else { continue }
+            for t in 0..threads.len() {
+                if placed[t] || (Side.from_wire(threads[t].side), threads[t].line ?? 0) != at { continue }
+                rows.push(.Thread(t))
+                heights.push(thread_h(s, threads[t]))
+                placed[t] = true
+            }
+            for k in 0..drafts.len() {
+                if drafts[k].path == path && (Side.from_wire(drafts[k].side), drafts[k].line) == at {
+                    rows.push(.Draft(k))
+                    heights.push(draft_h(s, drafts[k]))
+                }
+            }
+        }
+    }
+    let units: Vec<i64> = [ui.engine.units(h) for h in heights]
+    let heads: Vec<bool> = Vec.filled(rows.len(), false)
+    s.list = ui.VList.from(rows.len(), 0, units, heads, s.diff_h(), 240.0)
+    s.rows = move rows
+    s.heights = move heights
+    s.hover = .None
+    let _ = s.list.scroll_to(keep)
+}
+
+/// Scrolls so that `row` is on screen.
+priv fn State.reveal(mut s: State, row: u64) {
+    let top: f32 = 0.0
+    for i in 0..std.num.min(row, s.heights.len()) { top += s.heights[i] }
+    let off = ui.engine.points(s.list.offset())
+    if top < off + 20.0 || top > off + s.diff_h() - 80.0 {
+        let _ = s.list.scroll_to(ui.engine.units(std.num.max<f32>(top - s.diff_h() * 0.3, 0.0)))
+    }
+}
+
+priv fn State.load_pr(mut s: State) {
+    let .Some(pr) = s.pr else { return }
+    s.seq += 1
+    s.detail_busy = true
+    s.files_busy = true
+    s.error = ""
+    let a = detail_job(pr, s.seq)
+    let b = files_job(pr, s.seq)
+    s.outbox.push(move a)
+    s.outbox.push(move b)
+}
+
+/// Fetches only the conversation again, after a reply or a review.
+priv fn State.reload_detail(mut s: State) {
+    let .Some(pr) = s.pr else { return }
+    let job = detail_job(pr, s.seq)
+    s.detail_busy = true
+    s.outbox.push(move job)
+}
+
+priv fn State.load_inbox(mut s: State) {
+    if s.inbox_busy { return }
+    s.inbox_busy = true
+    s.refreshed = s.now
+    s.outbox.push(inbox_job())
+}
+
+/// The draft set of the open pull request, made on first use.
+priv fn State.ensure_set(mut s: State) -> Option<u64> {
+    if s.draft_set() is .Some(i) { return .Some(i) }
+    let .Some(pr) = s.pr else { return .None }
+    let head = if s.detail is .Some(d) { d.head.clone() } else { "" }
+    let set = DraftSet { repo: pr.repo.clone(), number: pr.number, head: move head }
+    s.book.sets.push(move set)
+    .Some(s.book.sets.len() - 1)
+}
+
+priv fn State.drop_empty_sets(mut s: State) {
+    s.book.sets.retain { d => d.comments.len() > 0 || !d.summary.trim().is_empty() }
+}
+
+/// Keeps what's in the comment box as a draft. False when it holds a reply, which can't be one.
+priv fn State.settle_box(mut s: State) -> bool {
+    if s.target is .None { return true }
+    if s.sending { return false }
+    if !s.box.is_blank() {
+        if s.target is .Some(.Reply { .. }) { return false }
+        s.keep_comment()
+    }
+    s.target = .None
+    s.box = Edit {}
+    s.drag = .None
+    true
+}
+
+priv fn State.keep_comment(mut s: State) {
+    let body = s.box.text.trim()
+    let .Some(set) = s.ensure_set() else { return }
+    match s.target.clone() {
+        .Some(.New { path, side, line, start }) => {
+            s.book.sets[set].comments.push(Draft { path: path.clone(), line, side: side.wire(), start, body: move body })
+        }
+        .Some(.Edit { ix }) => if ix < s.book.sets[set].comments.len() { s.book.sets[set].comments[ix].body = move body }
+        _ => return
+    }
+    s.save = true
+}
+
+priv const REPLY_FIRST: str = "Send or cancel your reply first"
+
+priv fn State.close_box(mut s: State) {
+    s.target = .None
+    s.box = Edit {}
+    s.drag = .None
+    s.relist(false)
+}
+
+priv fn State.open_box(mut s: State, move target: Target, move box: Edit, mut cmds: ui.Cmds<Msg>) {
+    s.target = .Some(move target)
+    s.box = move box
+    s.relist(false)
+    cmds.focus(box_id())
+}
+
+pub fn box_id() -> ui.Id { ui.key("root").child("app").child("main").child("body").child("pane").child("dock").child("box") }
+pub fn summary_id() -> ui.Id { ui.key("root").child("review").child("panel").child("box") }
+
+priv fn State.pick_file(mut s: State, ix: u64) {
+    if ix >= s.files.len() { return }
+    if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+    s.file = ix
+    s.tab = 1
+    s.relist(true)
+}
+
+/// Turns the dragged lines into a comment target. A range must stay on one side of one hunk, so
+/// it ends where that stops being true.
+priv fn State.range_target(s: State, a: u64, b: u64) -> Option<Target> {
+    let lines = s.files[s.file].lines.view_of()
+    let (side, line) = lines[b].anchor() ?? return .None
+    let start = line
+    let i = b
+    // Walk from the last line toward the first over lines the comment's side has.
+    while i != a {
+        i = if a < b { i - 1 } else { i + 1 }
+        if lines[i].kind is .Hunk { break }
+        let n = if side is .Left { lines[i].old } else { lines[i].new }
+        if n > 0 { start = n }
+    }
+    let lo = std.num.min(line, start)
+    let hi = std.num.max(line, start)
+    .Some(.New { path: s.files[s.file].path.clone(), side, line: hi, start: if lo == hi { 0 } else { lo } })
+}
+
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Tick => {}
+        .Resize { w, h } => {
+            if w != s.w || h != s.h {
+                s.w = w
+                s.h = h
+                s.relist(false)
+            }
+        }
+        .Refresh => s.load_inbox()
+        .Query(q) => { s.query = q.clone(); if q.trim().is_empty() { s.found = .None } }
+        .Search => {
+            if s.query.trim().is_empty() { return }
+            if parse_ref(s.query) is .Some(pr) {
+                cmds.send(.OpenPr(pr.clone()))
+                return
+            }
+            s.search_seq += 1
+            s.search_busy = true
+            let job = search_job(search_query(s.query), s.search_seq)
+            s.outbox.push(move job)
+        }
+        .ClearSearch => { s.query = ""; s.found = .None; s.search_busy = false; s.search_seq += 1; cmds.focus(ui.Id.none()) }
+        .OpenPr(pr) => {
+            if s.pr == .Some(pr.clone()) { return }
+            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            s.pr = .Some(pr.clone())
+            s.detail = .None
+            s.files = []
+            s.file = 0
+            s.tab = 0
+            s.open_threads = []
+            s.relist(true)
+            s.load_pr()
+        }
+        .Reload => {
+            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            s.load_pr()
+        }
+        .Tab(t) => s.tab = t
+        .PickFile(ix) => s.pick_file(ix)
+        .StepFile { down } => {
+            if s.tab != 1 { s.tab = 1; return }
+            if down { s.pick_file(s.file + 1) } else if s.file > 0 { s.pick_file(s.file - 1) }
+        }
+        .ToggleViewed => {
+            if s.tab != 1 || s.file >= s.files.len() { return }
+            let id = if s.detail is .Some(d) { d.id.clone() } else { return }
+            let now = !s.files[s.file].viewed
+            s.files[s.file].viewed = now
+            let job = viewed_job(id, s.files[s.file].path, now, s.seq)
+            s.outbox.push(move job)
+            // Marking a file viewed moves on to the next one that isn't.
+            if now {
+                for i in s.file + 1..s.files.len() { if !s.files[i].viewed { s.pick_file(i); return } }
+            }
+        }
+        .Wheel(dy) => { let _ = s.list.scroll_by(dy); s.hover = .None }
+        .Page { down } => {
+            let step = s.diff_h() * 0.85
+            let _ = s.list.scroll_by(if down { step } else { 0.0 - step })
+        }
+        .Hover(row) => s.hover = row
+        .Press { row, extend } => {
+            if row >= s.rows.len() || !s.is_open() { return }
+            let .Code { line, .. } = s.rows[row] else { return }
+            if s.files[s.file].lines[line].anchor() is .None { return }
+            let from = if extend && s.drag is .Some(d) { d.0 } else { line }
+            s.drag = .Some((from, line))
+            s.pressing = true
+        }
+        .Drag { row } => {
+            if row >= s.rows.len() || !s.pressing { return }
+            let .Some(d) = s.drag else { return }
+            if s.rows[row] is .Code { line, .. } {
+                if s.files[s.file].lines[line].anchor() is .Some(_) { s.drag = .Some((d.0, line)) }
+            }
+        }
+        .Release => {
+            if !s.pressing { return }
+            s.pressing = false
+            let .Some(d) = s.drag else { return }
+            let .Some(t) = s.range_target(d.0, d.1) else { return }
+            // Moving an unsent comment to other lines keeps its text.
+            if s.target is .Some(.New { .. }) {
+                s.target = .Some(t.clone())
+                cmds.focus(box_id())
+                return
+            }
+            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); s.drag = .None; return }
+            s.drag = .Some(d)
+            s.open_box(t.clone(), Edit {}, mut cmds)
+        }
+        .Type(op) => {
+            if s.reviewing {
+                if !s.submitting { s.summary.apply(op, SUMMARY_COLS) }
+            } else if !s.sending {
+                let cols = s.box_cols()
+                s.box.apply(op, cols)
+            }
+        }
+        .BoxFocus(on) => s.typing = on
+        .Paste | .Copy { .. } => {}
+        .SaveComment => {
+            if s.target is .None || s.sending || s.box.is_blank() { return }
+            if s.target is .Some(.Reply { thread }) {
+                let job = reply_job(thread, s.box.text.trim(), s.seq)
+                s.outbox.push(move job)
+                s.sending = true
+                return
+            }
+            s.keep_comment()
+            s.close_box()
+        }
+        .CancelComment => if !s.sending { s.close_box() }
+        .EditDraft(ix) => {
+            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            let .Some(set) = s.draft_set() else { return }
+            if ix >= s.book.sets[set].comments.len() { return }
+            let text = s.book.sets[set].comments[ix].body.clone()
+            s.open_box(.Edit { ix }, Edit.of(text), mut cmds)
+        }
+        .DeleteDraft(ix) => {
+            let .Some(set) = s.draft_set() else { return }
+            if ix >= s.book.sets[set].comments.len() { return }
+            // The box may be editing a draft whose index is about to shift.
+            if s.target is .Some(.Edit { .. }) { s.target = .None; s.box = Edit {} }
+            let _ = try s.book.sets[set].comments.remove(ix)
+            s.drop_empty_sets()
+            s.save = true
+            s.relist(false)
+        }
+        .ReplyTo(thread) => {
+            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            s.open_box(.Reply { thread: thread.clone() }, Edit {}, mut cmds)
+        }
+        .Resolve { thread, resolved } => {
+            if s.detail is .Some(d) {
+                let next = d.clone()
+                for t in mut next.threads.nodes { if t.id == thread { t.is_resolved = resolved } }
+                s.detail = .Some(move next)
+            }
+            let job = resolve_job(thread, resolved, s.seq)
+            s.outbox.push(move job)
+            s.relist(false)
+        }
+        .ToggleThread(id) => {
+            if s.open_threads.contains(id) { s.open_threads.retain { x => x != id } } else { s.open_threads.push(id.clone()) }
+            s.relist(false)
+        }
+        .GoToThread(ix) => {
+            let .Some(d) = s.detail else { return }
+            if ix >= d.threads.nodes.len() { return }
+            let path = d.threads.nodes[ix].path.clone()
+            for i in 0..s.files.len() {
+                if s.files[i].path != path { continue }
+                s.pick_file(i)
+                for r in 0..s.rows.len() { if s.rows[r] == Row.Thread(ix) { s.reveal(r); return } }
+                return
+            }
+            s.notice = "That file is no longer part of this pull request"
+        }
+        .StartReview => {
+            if s.detail is .None || !s.is_open() || s.reviewing { return }
+            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            s.relist(false)
+            let text = if s.draft_set() is .Some(i) { s.book.sets[i].summary.clone() } else { "" }
+            s.summary = Edit.of(text)
+            s.reviewing = true
+            s.review_error = ""
+            s.verdict = .Comment
+            cmds.focus(summary_id())
+        }
+        .CancelReview => {
+            if s.submitting { return }
+            // The summary is kept for next time.
+            let text = s.summary.text.clone()
+            if s.ensure_set() is .Some(i) {
+                s.book.sets[i].summary = move text
+                s.drop_empty_sets()
+                s.save = true
+            }
+            s.reviewing = false
+        }
+        .PickVerdict(v) => if !s.submitting { s.verdict = v }
+        .SubmitReview => {
+            if !s.reviewing || s.submitting || !s.submit_block().is_empty() { return }
+            let .Some(pr) = s.pr else { return }
+            let .Some(d) = s.detail else { return }
+            let comments: Vec<NewComment> = []
+            if s.draft_set() is .Some(i) {
+                for c in s.book.sets[i].comments {
+                    comments.push(NewComment {
+                        path: c.path.clone(), line: c.line, side: c.side.clone(), body: c.body.clone()
+                        start_line: if c.start > 0 { .Some(c.start) } else { .None }
+                        start_side: if c.start > 0 { .Some(c.side.clone()) } else { .None }
+                    })
+                }
+            }
+            let review = NewReview { commit_id: d.head.clone(), event: s.verdict.wire(), body: s.summary.text.trim(), comments: move comments }
+            let job = submit_job(pr, s.seq, review)
+            s.outbox.push(move job)
+            s.submitting = true
+            s.review_error = ""
+        }
+        .OpenInBrowser => {
+            if s.pr is .Some(pr) {
+                let job = open_job("https://github.com/${pr.repo}/pull/${pr.number}")
+                s.outbox.push(move job)
+            }
+        }
+        .ClearNotice => s.notice = ""
+    }
+}
+
+priv fn briefs(l: BriefList) -> Vec<Brief> {
+    let out: Vec<Brief> = []
+    for b in l.nodes { if b is .Some(x) { if x.number > 0 { out.push(x.clone()) } } }
+    out
+}
+
+/// Takes one finished job. Answers for a pull request you've left are dropped.
+pub fn answer(mut s: State, a: Answer, mut cmds: ui.Cmds<Msg>) {
+    if s.waiting > 0 { s.waiting -= 1 }
+    let why = if a.ok { "" } else { failure_text(a.out, a.err) }
+    match a.call {
+        .Inbox => {
+            s.inbox_busy = false
+            // GitHub can answer with data and errors at once, for example when one organization
+            // needs a new sign-in. What it did send is still worth showing.
+            let got = std.json.decode<InboxReply>(a.out) ?? InboxReply {}
+            if got.data is .Some(d) {
+                s.inbox_error = ""
+                s.viewer = d.viewer.login.clone()
+                s.sections = [
+                    Section { title: "Needs your review", empty: "You're all caught up", items: briefs(d.requested) }
+                    Section { title: "Your pull requests", empty: "None open", items: briefs(d.mine) }
+                    Section { title: "Reviewed by you", empty: "None open", items: briefs(d.reviewed) }
+                ]
+            } else {
+                s.inbox_error = if why.is_empty() { "GitHub sent an answer this app can't read" } else { why.clone() }
+            }
+        }
+        .Search => {
+            if a.seq != s.search_seq { return }
+            s.search_busy = false
+            let got = std.json.decode<SearchReply>(a.out) ?? SearchReply {}
+            if got.data is .Some(d) {
+                s.found = .Some(Section { title: "Results", empty: "No pull requests match", items: briefs(d.found) })
+            } else {
+                s.notice = if why.is_empty() { "The search failed" } else { why.clone() }
+            }
+        }
+        .Detail => {
+            if a.seq != s.seq { return }
+            s.detail_busy = false
+            let got = std.json.decode<DetailReply>(a.out) ?? DetailReply {}
+            if got.data is .Some(DetailData { repo: .Some(DetailRepo { pr: .Some(d) }) }) {
+                s.detail = .Some(d.clone())
+                s.mark_viewed()
+                s.relist(false)
+            } else {
+                s.error = if why.is_empty() { "GitHub sent an answer this app can't read" } else { why.clone() }
+            }
+        }
+        .Files => {
+            if a.seq != s.seq { return }
+            s.files_busy = false
+            if !a.ok { s.error = why.clone(); return }
+            let got = try std.json.decode<Vec<FileWire>>(a.out)
+            let .Ok(wires) = got else { s.error = "GitHub sent an answer this app can't read"; return }
+            let kept = if s.file < s.files.len() { s.files[s.file].path.clone() } else { "" }
+            s.files = [File {
+                path: f.filename.clone(), old_path: (f.previous_filename ?? "").clone(), status: f.status.clone()
+                additions: f.additions, deletions: f.deletions, patch: f.patch.clone()
+            } for f in wires]
+            s.file = 0
+            for i in 0..s.files.len() { if s.files[i].path == kept { s.file = i } }
+            s.mark_viewed()
+            s.drag = .None
+            s.relist(kept.is_empty())
+        }
+        .Submit => {
+            s.submitting = false
+            if !a.ok { s.review_error = why.clone(); return }
+            // The review window blocks everything else while sending, so this is still its set.
+            if s.draft_set() is .Some(i) { let _ = try s.book.sets.remove(i) }
+            s.save = true
+            s.reviewing = false
+            s.summary = Edit {}
+            s.notice = match s.verdict { .Approve => "Approved", .RequestChanges => "Changes requested", .Comment => "Review sent" }
+            cmds.after(std.time.seconds(4), .ClearNotice)
+            s.relist(false)
+            s.reload_detail()
+            s.load_inbox()
+        }
+        .Reply => {
+            s.sending = false
+            if !a.ok { s.notice = why.clone(); return }
+            s.close_box()
+            s.reload_detail()
+        }
+        .Resolve | .Viewed => {
+            if a.ok || a.seq != s.seq { return }
+            // The change was shown before GitHub agreed to it; show what GitHub has instead.
+            s.notice = why.clone()
+            s.reload_detail()
+        }
+        .Open => if !a.ok { s.notice = why.clone() }
+    }
+}
+
+priv fn State.mark_viewed(mut s: State) {
+    let .Some(d) = s.detail else { return }
+    let seen: Vec<str> = []
+    let known: Vec<str> = []
+    for f in d.files.nodes {
+        known.push(f.path.clone())
+        if f.viewed == "VIEWED" { seen.push(f.path.clone()) }
+    }
+    for f in mut s.files { if known.contains(f.path) { f.viewed = seen.contains(f.path) } }
+}
+
+/// "3h ago" for an RFC 3339 time.
+pub fn ago(now: i64, at: str) -> str {
+    let t = std.time.parse_rfc3339(at) ?? return ""
+    let secs = std.num.max<i64>(now - t.ns / 1_000_000_000, 0)
+    if secs < 60 { return "just now" }
+    if secs < 3600 { return "${secs / 60}m ago" }
+    if secs < 86400 { return "${secs / 3600}h ago" }
+    if secs < 86400 * 30 { return "${secs / 86400}d ago" }
+    if secs < 86400 * 365 { return "${secs / (86400 * 30)}mo ago" }
+    "${secs / (86400 * 365)}y ago"
+}

@@ -1,0 +1,196 @@
+/// Every request the app makes, as a `gh` command line plus its stdin. `gh` owns sign-in and
+/// tokens, so the app never sees one.
+namespace bloody
+
+/// What a job was for, carried back with its answer.
+@derive(Copy, Eq, Show)
+pub enum Call { Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open }
+
+/// One command for a worker. `seq` names the pull request view it belongs to, so an answer that
+/// arrives after you moved on can be dropped.
+pub struct Job {
+    pub call: Call
+    pub seq: u64
+    pub program: str = "gh"
+    pub args: Vec<str> = []
+    pub stdin: str = ""
+}
+
+pub struct Answer {
+    pub call: Call
+    pub seq: u64
+    pub ok: bool
+    pub out: str
+    pub err: str
+}
+
+priv const BRIEF: str = "fragment brief on PullRequest { number title is_draft: isDraft updated_at: updatedAt additions deletions review_decision: reviewDecision author { login } repo: repository { name: nameWithOwner } commits(last: 1) { nodes { commit { rollup: statusCheckRollup { state } } } } }"
+
+priv const INBOX: str = "query { viewer { login } requested: search(query: \"is:open is:pr archived:false review-requested:@me sort:updated-desc\", type: ISSUE, first: 50) { nodes { ...brief } } mine: search(query: \"is:open is:pr archived:false author:@me sort:updated-desc\", type: ISSUE, first: 30) { nodes { ...brief } } reviewed: search(query: \"is:open is:pr archived:false reviewed-by:@me -author:@me -review-requested:@me sort:updated-desc\", type: ISSUE, first: 30) { nodes { ...brief } } } "
+
+priv const SEARCH: str = "query($$q: String!) { found: search(query: $$q, type: ISSUE, first: 50) { nodes { ...brief } } } "
+
+priv const DETAIL: str = "query($$owner: String!, $$name: String!, $$number: Int!) { repo: repository(owner: $$owner, name: $$name) { pr: pullRequest(number: $$number) { id number title body url state is_draft: isDraft mergeable created_at: createdAt additions deletions changed_files: changedFiles head: headRefOid base_ref: baseRefName head_ref: headRefName review_decision: reviewDecision author { login } commits(last: 1) { nodes { commit { rollup: statusCheckRollup { state contexts(first: 100) { total: totalCount nodes { ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } } reviews(last: 60) { nodes { author { login } state body created_at: createdAt } } comments(last: 60) { nodes { author { login } body created_at: createdAt } } threads: reviewThreads(first: 100) { nodes { id is_resolved: isResolved is_outdated: isOutdated path line side: diffSide comments(first: 50) { nodes { author { login } body created_at: createdAt } } } } files(first: 100) { nodes { path viewed: viewerViewedState } } } } }"
+
+priv const REPLY: str = "mutation($$id: ID!, $$body: String!) { addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $$id, body: $$body }) { comment { id } } }"
+priv const RESOLVE: str = "mutation($$id: ID!) { resolveReviewThread(input: { threadId: $$id }) { thread { id } } }"
+priv const UNRESOLVE: str = "mutation($$id: ID!) { unresolveReviewThread(input: { threadId: $$id }) { thread { id } } }"
+priv const VIEW: str = "mutation($$id: ID!, $$path: String!) { markFileAsViewed(input: { pullRequestId: $$id, path: $$path }) { clientMutationId } }"
+priv const UNVIEW: str = "mutation($$id: ID!, $$path: String!) { unmarkFileAsViewed(input: { pullRequestId: $$id, path: $$path }) { clientMutationId } }"
+
+priv fn graphql(call: Call, seq: u64, move query: str, move variables: Vars) -> Job {
+    let body = std.json.encode<GqlRequest>(GqlRequest { query: move query, variables: move variables })
+    Job { call, seq, args: ["api", "graphql", "--input", "-"], stdin: move body }
+}
+
+pub fn inbox_job() -> Job { graphql(.Inbox, 0, "${INBOX}${BRIEF}", Vars {}) }
+
+pub fn search_job(q: str, seq: u64) -> Job {
+    graphql(.Search, seq, "${SEARCH}${BRIEF}", Vars { q: q.clone() })
+}
+
+pub fn detail_job(pr: PrRef, seq: u64) -> Job {
+    let vars = Vars { owner: pr.owner(), name: pr.name(), number: .Some(pr.number) }
+    graphql(.Detail, seq, DETAIL.clone(), move vars)
+}
+
+pub fn files_job(pr: PrRef, seq: u64) -> Job {
+    Job { call: .Files, seq, args: ["api", "--paginate", "repos/${pr.repo}/pulls/${pr.number}/files?per_page=100"] }
+}
+
+pub fn submit_job(pr: PrRef, seq: u64, review: NewReview) -> Job {
+    Job {
+        call: .Submit, seq
+        args: ["api", "--method", "POST", "repos/${pr.repo}/pulls/${pr.number}/reviews", "--input", "-"]
+        stdin: std.json.encode<NewReview>(review)
+    }
+}
+
+pub fn reply_job(thread: str, body: str, seq: u64) -> Job {
+    graphql(.Reply, seq, REPLY.clone(), Vars { id: thread.clone(), body: body.clone() })
+}
+
+pub fn resolve_job(thread: str, resolved: bool, seq: u64) -> Job {
+    graphql(.Resolve, seq, if resolved { RESOLVE.clone() } else { UNRESOLVE.clone() }, Vars { id: thread.clone() })
+}
+
+pub fn viewed_job(pr_id: str, path: str, viewed: bool, seq: u64) -> Job {
+    graphql(.Viewed, seq, if viewed { VIEW.clone() } else { UNVIEW.clone() }, Vars { id: pr_id.clone(), path: path.clone() })
+}
+
+pub fn open_job(url: str) -> Job {
+    Job { call: .Open, seq: 0, program: "/usr/bin/open", args: [url.clone()] }
+}
+
+/// A pull request's address.
+@derive(Eq, Show)
+pub struct PrRef { pub repo: str, pub number: u64 }
+
+pub fn PrRef.owner(p: PrRef) -> str {
+    let at = p.repo.find("/") ?? p.repo.len()
+    p.repo[0..at].clone()
+}
+
+pub fn PrRef.name(p: PrRef) -> str {
+    let at = p.repo.find("/") ?? return ""
+    p.repo[at + 1..].clone()
+}
+
+pub fn PrRef.label(p: PrRef) -> str { "${p.repo}#${p.number}" }
+
+/// `owner/name`, with only the characters GitHub allows.
+pub fn is_repo(s: str) -> bool {
+    let slashes: u64 = 0
+    let part: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '/' {
+            if part == 0 { return false }
+            slashes += 1
+            part = 0
+        } else if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' {
+            part += 1
+        } else {
+            return false
+        }
+    }
+    slashes == 1 && part > 0
+}
+
+/// Reads `owner/repo#12`, `owner/repo/pull/12` or a github.com pull request URL.
+pub fn parse_ref(text: str) -> Option<PrRef> {
+    let s = text.trim()
+    let host = s.find("github.com/") ?? s.len()
+    let tail = if host < s.len() { s[host + 11..].clone() } else { s.clone() }
+    let mark: str = if tail.contains("/pull/") { "/pull/" } else { "#" }
+    let at = tail.find(mark) ?? return .None
+    let repo = tail[0..at].clone()
+    if !is_repo(repo) { return .None }
+    let n: u64 = 0
+    let i = at + mark.len()
+    let from = i
+    while i < tail.len() && tail.byte(i) >= '0' && tail.byte(i) <= '9' && i - from < 10 {
+        n = n * 10 + (tail.byte(i) - '0').to_u64()
+        i += 1
+    }
+    if n == 0 { return .None }
+    .Some(PrRef { repo: move repo, number: n })
+}
+
+/// Turns what was typed into a GitHub search: a repository lists its open pull requests, and
+/// anything else is searched for among them.
+pub fn search_query(text: str) -> str {
+    let s = text.trim()
+    if is_repo(s) { return "is:open is:pr repo:$s sort:updated-desc" }
+    let q: str = if s.contains("is:") || s.contains("state:") { "is:pr " } else { "is:pr is:open " }
+    "$q$s"
+}
+
+/// The most useful line of a failed `gh` run.
+pub fn failure_text(out: str, err: str) -> str {
+    let reply = std.json.decode<ErrorReply>(out) ?? ErrorReply {}
+    if reply.errors.len() > 0 && !reply.errors[0].message.is_empty() { return reply.errors[0].message.clone() }
+    let first = err.trim()
+    let line = first.find("\n") ?? first.len()
+    if line > 0 { return first[0..line].clone() }
+    if !reply.message.is_empty() { return reply.message.clone() }
+    "gh failed without saying why"
+}
+
+/// Runs one job to its end. Never fails: a command that can't start answers with why.
+pub fn run_job(gh: str, job: Job) -> Answer needs { std.sys.Process } {
+    let cmd = std.sys.command(if job.program == "gh" { gh } else { job.program })
+    for a in job.args { std.sys.arg(mut cmd, a) }
+    cmd.timeout_ns = 60_000_000_000
+    try {
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+        let wrote = try { child.write_all(job.stdin)?; true } catch { std.sys.IoError { .. } => false }
+        child.close_stdin()
+        let o = std.sys.IoChild.close(move child)?
+        let ok = o.status is .Code(0) && wrote
+        Answer { call: job.call, seq: job.seq, ok, out: o.stdout.clone(), err: if o.timed_out { "GitHub took too long to answer" } else { o.stderr.clone() } }
+    } catch {
+        std.sys.IoError { kind, .. } => Answer {
+            call: job.call, seq: job.seq, ok: false, out: ""
+            err: if kind is .NotFound { "The GitHub CLI (gh) isn't installed. Get it with: brew install gh" } else { "Couldn't run gh: ${kind.message()}" }
+        }
+    }
+}
+
+/// Finds `gh`. An app opened from Finder gets a bare PATH, so this also looks where Homebrew and
+/// mise put it, then asks the login shell. `BLOODY_GH` overrides all of it.
+pub fn find_gh() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if std.sys.Env.var("BLOODY_GH") is .Some(p) { return p.clone() }
+    if std.sys.which("gh", .AllowScripts) is .Some(p) { return p.clone() }
+    let home = std.sys.Env.var("HOME") ?? ""
+    let places: Vec<str> = [
+        "/opt/homebrew/bin/gh", "/usr/local/bin/gh", "$home/.local/bin/gh"
+        "$home/.local/share/mise/installs/gh/latest/.mise-bins/gh", "$home/.nix-profile/bin/gh", "/opt/local/bin/gh"
+    ]
+    for p in places { if std.sys.Fs.exists(p) ?? false { return p.clone() } }
+    let sh = std.sys.command(std.sys.Env.var("SHELL") ?? "/bin/zsh")
+    for a in ["-l", "-c", "command -v gh"] { std.sys.arg(mut sh, a) }
+    sh.timeout_ns = 5_000_000_000
+    let found = try { std.sys.Process.run_status(sh)?.stdout.trim() } catch { std.sys.IoError { .. } => "" }
+    if found.starts_with("/") { found } else { "gh" }
+}

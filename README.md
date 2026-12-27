@@ -1,0 +1,53 @@
+# BloodyReview
+
+A native macOS app for reviewing GitHub pull requests, written in [Blood](https://github.com/anomalyco/blood).
+
+It lists the pull requests waiting for you, shows the description, checks and conversations, and
+draws the diff with syntax colors. You comment on lines, reply to and resolve threads, then send
+everything as one review. Unsent comments are kept on disk until you send or delete them.
+
+## Run it
+
+You need Blood 0.0.24 and the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
+The app does all its GitHub work through `gh` and never sees your token.
+
+```sh
+scripts/package.sh             # builds build/BloodyReview.app
+scripts/package.sh --install   # also copies it to /Applications
+```
+
+The app is signed for this Mac only. To give it to someone else, sign and notarize it.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| Click or drag over lines | Comment on them. Shift-click extends the range. |
+| `J` / `K` | Next or previous file |
+| `V` | Mark the file viewed and go to the next one |
+| `Space` / `Shift Space` | Page down or up in the diff |
+| `R` | Finish your review |
+| `⌘↩` | Add the comment, or submit the review |
+| `Esc` | Close the comment box or review panel |
+| `⌘1` / `⌘2` | Overview or Files |
+| `⌘R` | Reload |
+
+The search field takes words, GitHub search terms, `owner/repo`, `owner/repo#12` or a link.
+
+## Work on it
+
+```sh
+blood check && blood lint && blood test
+blood build -o build/bloody
+build/bloody --shots build/shots owner/repo#12   # draws the main screens to PNG files, sends nothing
+```
+
+`state.blood` holds the state and the pure `update`; `view.blood`, `diff_view.blood`, `editor.blood`
+and `look.blood` draw it; `gh.blood` builds and runs the `gh` commands; `main.blood` connects them.
+
+## Limits
+
+- github.com only, and one unified diff at a time (no side-by-side view).
+- Conversations, reviews and viewed marks load one page each: 60 to 100, depending on the kind.
+- Diff text can't be selected or copied, and images aren't shown.
+- VoiceOver doesn't see the comment boxes as text fields. Blood's UI package has no way to say so yet.

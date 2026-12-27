@@ -1,0 +1,248 @@
+/// A file's patch as lines with numbers, syntax colors and changed-word marks, and the wrapping
+/// that turns those lines into rows of a fixed number of columns.
+namespace bloody
+
+@derive(Copy, Eq, Show)
+pub enum LineKind { Context, Add, Delete, Hunk, Meta }
+
+pub struct Line {
+    pub kind: LineKind
+    /// Line numbers in the old and new file, or 0 on the side the line isn't in.
+    pub old: u64 = 0
+    pub new: u64 = 0
+    pub text: str = ""
+    pub spans: Vec<syntax.Span> = []
+    /// The bytes that differ from the paired line of an edit; empty when `mark_from == mark_to`.
+    pub mark_from: u64 = 0
+    pub mark_to: u64 = 0
+}
+
+/// The side and number GitHub anchors a comment on this line to.
+pub fn Line.anchor(l: Line) -> Option<(Side, u64)> {
+    match l.kind {
+        .Context | .Add => .Some((.Right, l.new))
+        .Delete => .Some((.Left, l.old))
+        .Hunk | .Meta => .None
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Side { Left, Right }
+pub fn Side.wire(s: Side) -> str { if s is .Left { "LEFT" } else { "RIGHT" } }
+pub fn Side.from_wire(s: str) -> Side { if s == "LEFT" { .Left } else { .Right } }
+
+/// The lexer name for a path: its extension, or a file name the lexer knows.
+pub fn lang_of(path: str) -> str {
+    let base: u64 = 0
+    let dot = path.len()
+    for i in 0..path.len() {
+        if path.byte(i) == '/' { base = i + 1; dot = path.len() }
+        if path.byte(i) == '.' { dot = i }
+    }
+    let name = path[base..].clone()
+    if name == "Dockerfile" || name == "Makefile" || name == "Gemfile" { return "generic" }
+    if dot + 1 >= path.len() { return "" }
+    let ext = path[dot + 1..].clone()
+    match ext {
+        "md" | "txt" | "lock" | "svg" | "csv" => ""
+        _ => if syntax.lang_from_name(ext) is .Plain { "generic" } else { ext }
+    }
+}
+
+/// Tabs become spaces up to the next multiple of 4, and other control characters are dropped, so
+/// one character is one column.
+pub fn expand_tabs(s: str) -> str from {} {
+    if !s.contains("\t") && !s.contains("\r") { return s.clone() }
+    let out: str = ""
+    let col: u64 = 0
+    for c in s.chars() {
+        if c == '\t' {
+            let n = 4 - col % 4
+            for _i in 0..n { out.push(" ") }
+            col += n
+        } else if c >= 32 {
+            out.push_char(c)
+            col += 1
+        }
+    }
+    out
+}
+
+/// Marks what changed between an old and a new line: all but their common start and end. Lines
+/// with little in common stay unmarked, since marking nearly everything says nothing.
+priv fn mark_pair(mut a: Line, mut b: Line) {
+    let n = std.num.min(a.text.len(), b.text.len())
+    let head: u64 = 0
+    while head < n && a.text.byte(head) == b.text.byte(head) { head += 1 }
+    while head > 0 && (!a.text.is_char_boundary(head) || !b.text.is_char_boundary(head)) { head -= 1 }
+    let tail: u64 = 0
+    while tail < n - head && a.text.byte(a.text.len() - 1 - tail) == b.text.byte(b.text.len() - 1 - tail) { tail += 1 }
+    while tail > 0 && (!a.text.is_char_boundary(a.text.len() - tail) || !b.text.is_char_boundary(b.text.len() - tail)) { tail -= 1 }
+    if (head + tail) * 3 < n { return }
+    a.mark_from = head
+    a.mark_to = a.text.len() - tail
+    b.mark_from = head
+    b.mark_to = b.text.len() - tail
+}
+
+priv fn mark_edits(mut lines: Vec<Line>) {
+    let i: u64 = 0
+    while i < lines.len() {
+        if !(lines[i].kind is .Delete) { i += 1; continue }
+        let del = i
+        while i < lines.len() && lines[i].kind is .Delete { i += 1 }
+        let add = i
+        while i < lines.len() && lines[i].kind is .Add { i += 1 }
+        if add - del != i - add { continue }
+        for k in 0..add - del {
+            let a = std.mem.replace(mut lines[del + k], Line { kind: .Meta })
+            mark_pair(mut a, mut lines[add + k])
+            lines[del + k] = move a
+        }
+    }
+}
+
+/// The first line number in `s` after `mark`.
+priv fn number_after(s: str, mark: str) -> Option<u64> {
+    let i = (s.find(mark) ?? return .None) + mark.len()
+    let from = i
+    let n: u64 = 0
+    while i < s.len() && s.byte(i) >= '0' && s.byte(i) <= '9' && i - from < 10 {
+        n = n * 10 + (s.byte(i) - '0').to_u64()
+        i += 1
+    }
+    if i == from { .None } else { .Some(n) }
+}
+
+/// Where a `@@ -10,4 +10,5 @@` header starts in the old and new file.
+priv fn hunk_starts(s: str) -> Option<(u64, u64)> {
+    let old = number_after(s, "@@ -") ?? return .None
+    let new = number_after(s, " +") ?? return .None
+    .Some((old, new))
+}
+
+/// Reads one file's patch as GitHub sends it: hunks only, no file header.
+pub fn parse_patch(patch: str, lang: str) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let old: u64 = 0
+    let new: u64 = 0
+    // The two sides are different texts, so each has its own lexer state.
+    let lex_old = syntax.start(lang)
+    let lex_new = syntax.start(lang)
+    let at: u64 = 0
+    while at < patch.len() {
+        let end = patch.find_from("\n", at) ?? patch.len()
+        let sign: u8 = if end > at { patch.byte(at) } else { ' ' }
+        if sign == '@' {
+            if hunk_starts(patch[at..end]) is .Some(h) {
+                old = h.0
+                new = h.1
+                lex_old.reset()
+                lex_new.reset()
+            }
+            out.push(Line { kind: .Hunk, text: expand_tabs(patch[at..end].clone()) })
+        } else if sign == '\\' {
+            out.push(Line { kind: .Meta, text: "No newline at end of file" })
+        } else {
+            let text = expand_tabs(patch[std.num.min(at + 1, end)..end].clone())
+            let spans: Vec<syntax.Span> = []
+            if sign == '-' {
+                syntax.lex_line(mut lex_old, text, mut spans)
+                out.push(Line { kind: .Delete, old, text: move text, spans: move spans })
+                old += 1
+            } else if sign == '+' {
+                syntax.lex_line(mut lex_new, text, mut spans)
+                out.push(Line { kind: .Add, new, text: move text, spans: move spans })
+                new += 1
+            } else {
+                syntax.lex_line(mut lex_old, text, mut spans)
+                spans.clear()
+                syntax.lex_line(mut lex_new, text, mut spans)
+                out.push(Line { kind: .Context, old, new, text: move text, spans: move spans })
+                old += 1
+                new += 1
+            }
+        }
+        at = end + 1
+    }
+    mark_edits(mut out)
+    out
+}
+
+/// Columns a character takes: two for East Asian wide characters and emoji.
+pub fn char_cols(c: u32) -> u64 {
+    if c < 0x1100 { return 1 }
+    if c <= 0x115F || (c >= 0x2E80 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF)
+        || (c >= 0xFE30 && c <= 0xFE4F) || (c >= 0xFF00 && c <= 0xFF60) || (c >= 0x1F300 && c <= 0x1FAFF)
+        || (c >= 0x20000 && c <= 0x3FFFD) { 2 } else { 1 }
+}
+
+/// Byte ranges that each fit in `cols` columns. An empty line is one empty range.
+pub fn wrap_cols(text: str, from: u64, to: u64, cols: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let start = from
+    let at = from
+    let used: u64 = 0
+    while at < to {
+        let d = std.text.decode_char(text, at)
+        let w = char_cols(d.c)
+        if used + w > cols && at > start {
+            out.push((start, at))
+            start = at
+            used = 0
+        }
+        used += w
+        at += d.len
+    }
+    out.push((start, to))
+    out
+}
+
+/// Advance of a proportional system-font character, in ems. Rounded up, because this decides how
+/// tall a comment is before the font is measured, and a line drawn too long would be clipped.
+priv fn em_of(c: u32) -> f32 {
+    if c >= 0x1100 { return if char_cols(c) == 2 { 1.25 } else { 0.8 } }
+    if c >= 'A' && c <= 'Z' { return if c == 'M' || c == 'W' { 0.98 } else if c == 'I' { 0.3 } else { 0.74 } }
+    if c == 'i' || c == 'l' || c == 'j' || c == ' ' || c == '.' || c == ',' || c == ':' || c == ';' || c == '\'' || c == '|' || c == '!' { return 0.31 }
+    if c == 'm' || c == 'w' || c == '@' || c == '%' { return 0.95 }
+    if c == 'f' || c == 't' || c == 'r' || c == '(' || c == ')' || c == '[' || c == ']' || c == '/' || c == '-' { return 0.45 }
+    0.65
+}
+
+/// Wraps prose at spaces to about `width` points at `size`, keeping its own line breaks.
+pub fn wrap_words(text: str, width: f32, size: f32) -> Vec<str> {
+    let out: Vec<str> = []
+    let limit = width / size
+    let start: u64 = 0
+    let brk: u64 = 0
+    let used: f32 = 0.0
+    let since: f32 = 0.0
+    let at: u64 = 0
+    while at < text.len() {
+        let d = std.text.decode_char(text, at)
+        if d.c == '\n' {
+            out.push(text[start..at].clone())
+            at += 1
+            start = at
+            brk = at
+            used = 0.0
+            since = 0.0
+            continue
+        }
+        if d.c == '\r' { at += 1; continue }
+        let w = em_of(d.c)
+        if used + w > limit && at > start {
+            let cut = if brk > start { brk } else { at }
+            out.push(text[start..cut].clone())
+            used = if cut == at { 0.0 } else { since }
+            start = cut
+            brk = cut
+        }
+        used += w
+        since += w
+        at += d.len
+        if d.c == ' ' { brk = at; since = 0.0 }
+    }
+    out.push(text[start..].clone())
+    out
+}
