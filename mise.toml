@@ -1,0 +1,61 @@
+[tools]
+"github:anomalyco/blood" = "0.0.25"
+
+[tasks.dev]
+description = "Build and open the app, on a page if you name one: mise run dev cli/cli#12"
+run = "blood run --"
+raw = true
+
+[tasks.check]
+description = "Check types and ownership"
+run = "blood check"
+
+[tasks.test]
+description = "Run the tests, or some of them: mise run test -k tags"
+run = "blood test"
+
+[tasks.lint]
+description = "Check style and find dead code"
+run = "blood lint"
+
+[tasks.verify]
+description = "Check, test and lint, one after the other"
+run = [{ task = "check" }, { task = "test" }, { task = "lint" }]
+
+[tasks.build]
+description = "Build only the binary, build/oxblood"
+run = "blood build -o build/oxblood"
+
+[tasks.shots]
+description = "Draw a page's screens to build/shots: mise run shots cli/cli#12"
+depends = ["build"]
+run = "build/oxblood --shots build/shots"
+
+[tasks.package]
+description = "Build build/Oxblood.app, for this Mac only"
+run = "scripts/package.sh"
+
+[tasks.install]
+description = "Build the app and copy it to /Applications"
+run = "scripts/package.sh --install"
+
+[tasks.bump]
+description = "Set the next version in package.blood: mise run bump minor"
+usage = '''
+arg "<part>" help="Which part of the version to raise" {
+  choices "major" "minor" "patch"
+}
+'''
+run = "scripts/bump.sh ${usage_part?}"
+
+[tasks.release]
+description = "Make the signed and notarized DMG in build/release"
+run = "scripts/release.sh"
+
+[tasks."release:rehearse"]
+description = "Try a release without Apple or GitHub; its DMG isn't for sharing"
+run = "scripts/release.sh --rehearse"
+
+[tasks."release:draft"]
+description = "Make the DMG and upload it to a draft release on GitHub"
+run = "scripts/release.sh --draft"

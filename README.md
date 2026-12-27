@@ -23,12 +23,13 @@ the repositories you use most with `⌘D`.
 
 ## Run it
 
-You need Blood 0.0.25 and the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
+You need [mise](https://mise.jdx.dev), which installs Blood, and the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
 The app does all its GitHub work through `gh` and never sees your token.
 
 ```sh
-scripts/package.sh             # builds build/Oxblood.app
-scripts/package.sh --install   # also copies it to /Applications
+mise install        # once, gets Blood
+mise run package    # builds build/Oxblood.app
+mise run install    # also copies it to /Applications
 ```
 
 This build is signed for your Mac only. To share the app, see [Release it](#release-it).
@@ -87,11 +88,14 @@ GitHub link opens that page.
 ## Work on it
 
 ```sh
-blood check && blood lint && blood test
-blood build -o build/oxblood
-build/oxblood --shots build/shots owner/repo#12   # draws the main screens to PNG files, sends nothing
-build/oxblood --shots build/shots owner/repo      # the same for a repository's pages
+mise run dev                      # builds and opens the app; add owner/repo#12 to open a page
+mise run verify                   # check, test and lint
+mise run test -k tags             # only the tests with that in their name
+mise run shots 'owner/repo#12'    # draws the main screens to PNG files, sends nothing
+mise run shots owner/repo         # the same for a repository's pages
 ```
+
+`mise tasks` lists them all.
 
 `state.blood` holds the state and the pure `update`; `commands.blood` lists every
 command once, for the shortcuts, the picker and the menus; `view.blood`, `diff_view.blood`, `editor.blood`
@@ -117,12 +121,13 @@ Once per Mac, with a paid Apple Developer account:
 
 To sign with another team, set `OXBLOOD_TEAM_ID`.
 
-For each release, raise `version` in `package.blood`, commit, and push if you use `--draft`. Then:
+For each release, raise the version with `mise run bump patch` (or `minor`, `major`), commit, and push if you want the
+draft on GitHub. Then run one of these:
 
 ```sh
-scripts/release.sh --rehearse   # everything but Apple's part
-scripts/release.sh              # builds build/release/Oxblood-VERSION.dmg
-scripts/release.sh --draft      # also uploads it to a draft release on GitHub, for you to publish
+mise run release:rehearse   # everything but Apple's part
+mise run release            # builds build/release/Oxblood-VERSION.dmg
+mise run release:draft      # also uploads it to a draft release on GitHub, for you to publish
 ```
 
 People who use the app need `gh`, signed in.
