@@ -1,9 +1,9 @@
-/// BloodyReview: a native macOS app for reviewing GitHub pull requests.
+/// Oxblood: a native macOS app for browsing GitHub: pull requests, repositories, Actions and releases.
 Package {
-    name: "bloody"
+    name: "oxblood"
     version: "0.1.0"
     src: "src"
-    entry: "bloody.main.main"
+    entry: "oxblood.main.main"
     caps: [.Fs, .Process, .Env, .Stdio, .Clock, .Scheduler]
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }

@@ -1,7 +1,12 @@
 /// Keeps unsent comments on disk, so quitting never loses a draft.
-namespace bloody
+namespace oxblood
 
 pub fn drafts_path() -> str needs { std.sys.Env } {
+    "${std.sys.Env.var("HOME") ?? "."}/Library/Application Support/Oxblood/drafts.json"
+}
+
+/// Where drafts were kept while the app was called BloodyReview.
+pub fn old_drafts_path() -> str needs { std.sys.Env } {
     "${std.sys.Env.var("HOME") ?? "."}/Library/Application Support/BloodyReview/drafts.json"
 }
 

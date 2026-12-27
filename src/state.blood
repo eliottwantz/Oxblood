@@ -1,6 +1,6 @@
 /// The app's state and how each message changes it. Nothing here touches the outside world:
 /// requests go into `outbox` and a changed draft sets `save`, and `main.blood` acts on both.
-namespace bloody
+namespace oxblood
 
 pub const SIDE_W: f32 = 300.0
 pub const FILES_W: f32 = 264.0

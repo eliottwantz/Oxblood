@@ -1,6 +1,6 @@
 /// The JSON GitHub sends and takes. GraphQL fields are aliased to snake_case in the queries
 /// (`gh.blood`), so these structs need no renames; unknown fields are skipped.
-namespace bloody
+namespace oxblood
 
 @derive(std.Json) pub struct Actor { pub login: str = "ghost" }
 @derive(std.Json) pub struct RepoRef { pub name: str = "" }

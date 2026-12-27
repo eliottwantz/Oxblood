@@ -1,6 +1,6 @@
 /// Prose with `inline code` in it, split into the lines it's drawn on. Blood's text has one style
 /// each, so a line is a row of runs.
-namespace bloody
+namespace oxblood
 
 /// Space on each side of inline code, inside its background.
 pub const CODE_PAD: f32 = 4.0

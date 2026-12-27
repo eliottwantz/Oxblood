@@ -1,5 +1,5 @@
 /// Draws an `Edit` as a text box and turns its input into `Msg.Type`.
-namespace bloody
+namespace oxblood
 
 priv const EDIT_LINE: f32 = 18.0
 priv const EDIT_PAD: f32 = 10.0

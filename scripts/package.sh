@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds build/BloodyReview.app, signed for this Mac only. `--install` also copies it to /Applications.
+# Builds build/Oxblood.app, signed for this Mac only. `--install` also copies it to /Applications.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-APP=build/BloodyReview.app
+APP=build/Oxblood.app
 VERSION=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
 
 mkdir -p build
@@ -17,20 +17,20 @@ if [[ ! -f assets/icon.icns ]]; then
   iconutil -c icns "$set_dir" -o assets/icon.icns
 fi
 
-blood build --release -o build/bloody
+blood build --release -o build/oxblood
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp build/bloody "$APP/Contents/MacOS/BloodyReview"
+cp build/oxblood "$APP/Contents/MacOS/Oxblood"
 cp assets/icon.icns "$APP/Contents/Resources/icon.icns"
-MIN=$(otool -l build/bloody | awk '/minos/ {print $2; exit}')
+MIN=$(otool -l build/oxblood | awk '/minos/ {print $2; exit}')
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>BloodyReview</string>
-  <key>CFBundleDisplayName</key><string>BloodyReview</string>
-  <key>CFBundleIdentifier</key><string>dev.bloodyreview.app</string>
-  <key>CFBundleExecutable</key><string>BloodyReview</string>
+  <key>CFBundleName</key><string>Oxblood</string>
+  <key>CFBundleDisplayName</key><string>Oxblood</string>
+  <key>CFBundleIdentifier</key><string>dev.oxblood.app</string>
+  <key>CFBundleExecutable</key><string>Oxblood</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
@@ -46,7 +46,7 @@ codesign --force --sign - "$APP"
 codesign --verify --strict "$APP"
 echo "Built $APP"
 if [[ "${1:-}" == --install ]]; then
-  rm -rf /Applications/BloodyReview.app
+  rm -rf /Applications/Oxblood.app
   cp -R "$APP" /Applications/
-  echo "Installed /Applications/BloodyReview.app"
+  echo "Installed /Applications/Oxblood.app"
 fi

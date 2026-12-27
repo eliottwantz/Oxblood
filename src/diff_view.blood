@@ -1,5 +1,5 @@
 /// The Files tab: the file list, the diff with its conversations, and the comment box.
-namespace bloody
+namespace oxblood
 
 priv fn tone_color(t: syntax.Tone) -> u32 {
     match t {

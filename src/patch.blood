@@ -1,6 +1,6 @@
 /// A file's patch as lines with numbers, syntax colors and changed-word marks, and the wrapping
 /// that turns those lines into rows of a fixed number of columns.
-namespace bloody
+namespace oxblood
 
 @derive(Copy, Eq, Show)
 pub enum LineKind { Context, Add, Delete, Hunk, Meta }

@@ -1,5 +1,5 @@
 /// Sends real pointer and key input through the drawn window, so a click that lands on nothing fails.
-namespace bloody
+namespace oxblood
 
 priv fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { update(mut s, move m, mut cmds); cmds }
 

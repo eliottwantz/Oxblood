@@ -1,4 +1,4 @@
-# BloodyReview
+# Oxblood
 
 A native macOS app for reviewing GitHub pull requests, written in [Blood](https://github.com/anomalyco/blood).
 
@@ -17,7 +17,7 @@ You need Blood 0.0.25 and the [GitHub CLI](https://cli.github.com), signed in wi
 The app does all its GitHub work through `gh` and never sees your token.
 
 ```sh
-scripts/package.sh             # builds build/BloodyReview.app
+scripts/package.sh             # builds build/Oxblood.app
 scripts/package.sh --install   # also copies it to /Applications
 ```
 
@@ -55,8 +55,8 @@ The search field takes words, GitHub search terms, `owner/repo`, `owner/repo#12`
 
 ```sh
 blood check && blood lint && blood test
-blood build -o build/bloody
-build/bloody --shots build/shots owner/repo#12   # draws the main screens to PNG files, sends nothing
+blood build -o build/oxblood
+build/oxblood --shots build/shots owner/repo#12   # draws the main screens to PNG files, sends nothing
 ```
 
 `state.blood` holds the state and the pure `update`; `commands.blood` lists every

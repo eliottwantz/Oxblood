@@ -1,22 +1,22 @@
 /// Opens the window and connects the pure app (`update`, `draw`) to `gh`, the clipboard and disk.
 ///
-/// `bloody` opens the inbox and `bloody owner/repo#12` (or a link) that pull request too.
-/// `bloody --shots DIR owner/repo#12` draws a few screens off screen into PNG files and quits.
+/// `oxblood` opens the inbox and `oxblood owner/repo#12` (or a link) that pull request too.
+/// `oxblood --shots DIR owner/repo#12` draws a few screens off screen into PNG files and quits.
 /// It never writes to GitHub or to your saved drafts.
-namespace bloody.main
+namespace oxblood.main
 
 priv fn now_s() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000_000 }
 
 /// Runs jobs until the window closes the channel.
-priv fn work(gh: str, jobs: std.sync.Channel<bloody.Job>, answers: std.sync.Channel<bloody.Answer>) needs { std.sys.Process } {
+priv fn work(gh: str, jobs: std.sync.Channel<oxblood.Job>, answers: std.sync.Channel<oxblood.Answer>) needs { std.sys.Process } {
     loop {
         let job = jobs.recv() ?? return
-        let _ = answers.send(bloody.run_job(gh, job))
+        let _ = answers.send(oxblood.run_job(gh, job))
     }
 }
 
 /// The off-screen tour `--shots` takes: what to do, then the file to draw.
-priv fn tour(step: u64) -> Option<(Vec<bloody.Msg>, str)> {
+priv fn tour(step: u64) -> Option<(Vec<oxblood.Msg>, str)> {
     match step {
         0 => .Some(([], "overview"))
         1 => .Some(([.Tab(1)], "files"))
@@ -34,33 +34,33 @@ priv fn tour(step: u64) -> Option<(Vec<bloody.Msg>, str)> {
 }
 
 /// One message: the parts of it that touch the clock, clipboard, `gh` or disk happen here, and the
-/// rest is `bloody.update`. `path` is where drafts are kept, or empty to keep none.
+/// rest is `oxblood.update`. `path` is where drafts are kept, or empty to keep none.
 priv fn step(
-    mut s: bloody.State, move msg: bloody.Msg, mut cmds: ui.Cmds<bloody.Msg>, host: u64
-    jobs: std.sync.Channel<bloody.Job>, answers: std.sync.Channel<bloody.Answer>, path: str
+    mut s: oxblood.State, move msg: oxblood.Msg, mut cmds: ui.Cmds<oxblood.Msg>, host: u64
+    jobs: std.sync.Channel<oxblood.Job>, answers: std.sync.Channel<oxblood.Answer>, path: str
 ) needs { std.sys.Clock, std.sys.Fs, ui.WindowHost } {
     match move msg {
         .Tick => {
             s.now = now_s()
             loop {
                 let .Ok(a) = answers.try_recv() else { break }
-                bloody.answer(mut s, a, mut cmds)
+                oxblood.answer(mut s, a, mut cmds)
             }
-            if s.now - s.refreshed >= 120 { bloody.update(mut s, .Refresh, mut cmds) }
+            if s.now - s.refreshed >= 120 { oxblood.update(mut s, .Refresh, mut cmds) }
         }
         .Paste => {
-            if ui.engine.host_clipboard_read(host) is .Some(t) { bloody.update(mut s, .Type(.Insert(t.replace("\r\n", "\n"))), mut cmds) }
+            if ui.engine.host_clipboard_read(host) is .Some(t) { oxblood.update(mut s, .Type(.Insert(t.replace("\r\n", "\n"))), mut cmds) }
         }
         .Copy { cut } => {
             let picked = if s.reviewing { s.summary.selected() } else { s.box.selected() }
-            if !picked.is_empty() && ui.engine.host_clipboard_write(host, picked) && cut { bloody.update(mut s, .Type(.Insert("")), mut cmds) }
+            if !picked.is_empty() && ui.engine.host_clipboard_write(host, picked) && cut { oxblood.update(mut s, .Type(.Insert("")), mut cmds) }
         }
         .CopyText { text, what } => {
             let ok = ui.engine.host_clipboard_write(host, text)
             s.notice = if ok { "Copied $what" } else { "Couldn't reach the clipboard" }
             cmds.after(std.time.seconds(3), .ClearNotice)
         }
-        other => bloody.update(mut s, move other, mut cmds)
+        other => oxblood.update(mut s, move other, mut cmds)
     }
     for j in s.outbox {
         s.waiting += 1
@@ -69,7 +69,7 @@ priv fn step(
     s.outbox.clear()
     if s.save {
         s.save = false
-        if !path.is_empty() && !bloody.save_drafts(path, s.book) { s.notice = "Couldn't save your drafts to disk" }
+        if !path.is_empty() && !oxblood.save_drafts(path, s.book) { s.notice = "Couldn't save your drafts to disk" }
     }
 }
 
@@ -80,21 +80,21 @@ pub fn main() -> u8 {
         if !shots.is_empty() { let _ = std.sys.Fs.make_dir_all(shots) ?? () }
         let start: str = if !shots.is_empty() { if args.len() > 2 { args[2].clone() } else { "" } } else if args.len() > 0 { args[0].clone() } else { "" }
 
-        let gh = bloody.find_gh()
-        let path = if shots.is_empty() { bloody.drafts_path() } else { "" }
-        let s = bloody.State { now: now_s() }
-        if !path.is_empty() { s.book = bloody.load_drafts(path) }
-        let first: Vec<bloody.Msg> = [.Refresh]
-        if bloody.parse_ref(start) is .Some(p) { first.push(.OpenPr(p.clone())) }
+        let gh = oxblood.find_gh()
+        let path = if shots.is_empty() { oxblood.drafts_path() } else { "" }
+        let s = oxblood.State { now: now_s() }
+        if !path.is_empty() { s.book = oxblood.load_drafts(if std.sys.Fs.exists(path) ?? false { path } else { oxblood.old_drafts_path() }) }
+        let first: Vec<oxblood.Msg> = [.Refresh]
+        if oxblood.parse_ref(start) is .Some(p) { first.push(.OpenPr(p.clone())) }
 
-        let jobs = std.sync.Channel.unbounded<bloody.Job>()
-        let answers = std.sync.Channel.unbounded<bloody.Answer>()
+        let jobs = std.sync.Channel.unbounded<oxblood.Job>()
+        let answers = std.sync.Channel.unbounded<oxblood.Answer>()
         scope {
             let w1 = fork { work(gh, jobs, answers) }
             let w2 = fork { work(gh, jobs, answers) }
             let w3 = fork { work(gh, jobs, answers) }
             let w4 = fork { work(gh, jobs, answers) }
-            let r = if shots.is_empty() { ui.app.Runner.open<ui.app.Main, bloody.Msg>() } else { ui.app.Runner.open_headless<ui.app.Main, bloody.Msg>() }
+            let r = if shots.is_empty() { ui.app.Runner.open<ui.app.Main, oxblood.Msg>() } else { ui.app.Runner.open_headless<ui.app.Main, oxblood.Msg>() }
             let host: u64 = 0
             let at: u64 = 0
             let settled: u64 = 0
@@ -103,12 +103,12 @@ pub fn main() -> u8 {
             while r.next(
                 mut s,
                 { s, mut sh =>
-                    let title: str = if s.pr is .Some(p) { "${p.label()} — BloodyReview" } else { "BloodyReview" }
+                    let title: str = if s.pr is .Some(p) { "${p.label()} — Oxblood" } else { "Oxblood" }
                     sh.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: 1360.0, h: 860.0 }, min: .Some(ui.app.Size { w: 980.0, h: 600.0 }) } })
                     sh.on_change { info => .Resize { w: info.w, h: info.h } }
                     if s.waiting > 0 || !shots.is_empty() { sh.every("poll", std.time.millis(50), .Tick) } else { sh.every("idle", std.time.seconds(30), .Tick) }
                 },
-                { _w, s, mut v => bloody.draw(s, mut v) },
+                { _w, s, mut v => oxblood.draw(s, mut v) },
                 { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path) },
             ) {
                 host = r.window_handle(ui.app.MAIN)

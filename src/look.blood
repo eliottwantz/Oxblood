@@ -1,5 +1,5 @@
 /// Colors and the small pieces every view shares.
-namespace bloody
+namespace oxblood
 
 pub fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
 

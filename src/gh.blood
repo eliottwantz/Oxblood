@@ -1,6 +1,6 @@
 /// Every request the app makes, as a `gh` command line plus its stdin. `gh` owns sign-in and
 /// tokens, so the app never sees one.
-namespace bloody
+namespace oxblood
 
 /// What a job was for, carried back with its answer.
 @derive(Copy, Eq, Show)
@@ -209,9 +209,9 @@ pub fn run_job(gh: str, job: Job) -> Answer needs { std.sys.Process } {
 }
 
 /// Finds `gh`. An app opened from Finder gets a bare PATH, so this also looks where Homebrew and
-/// mise put it, then asks the login shell. `BLOODY_GH` overrides all of it.
+/// mise put it, then asks the login shell. `OXBLOOD_GH` overrides all of it.
 pub fn find_gh() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    if std.sys.Env.var("BLOODY_GH") is .Some(p) { return p.clone() }
+    if std.sys.Env.var("OXBLOOD_GH") is .Some(p) { return p.clone() }
     if std.sys.which("gh", .AllowScripts) is .Some(p) { return p.clone() }
     let home = std.sys.Env.var("HOME") ?? ""
     let places: Vec<str> = [

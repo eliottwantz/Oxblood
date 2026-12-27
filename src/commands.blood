@@ -1,6 +1,6 @@
 /// Everything the app can do by name. The command picker, the right-click menus and the keyboard
 /// shortcuts all come from `State.commands` and `State.menu_items`.
-namespace bloody
+namespace oxblood
 
 pub struct Cmd {
     pub label: str

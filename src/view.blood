@@ -1,5 +1,5 @@
 /// The window: the pull request list, the open pull request, and the review panel.
-namespace bloody
+namespace oxblood
 
 priv fn brief_row(s: State, i: u64, b: Brief, mut v: ui.View<Msg>) {
     let on = s.pr is .Some(p) && p.number == b.number && p.repo == b.repo.name

@@ -1,4 +1,4 @@
-namespace bloody
+namespace oxblood
 
 test "parse_ref reads the ways people write a pull request" {
     let want = PrRef { repo: "anomalyco/blood", number: 8460 }

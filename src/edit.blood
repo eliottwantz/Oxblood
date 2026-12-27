@@ -1,6 +1,6 @@
 /// A multi-line text box's state: text, caret, selection and undo. Offsets are bytes on
 /// character boundaries. Drawing (`editor.blood`) wraps it to a fixed number of columns.
-namespace bloody
+namespace oxblood
 
 priv struct Snap { text: str, caret: u64 }
 
