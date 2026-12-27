@@ -111,8 +111,7 @@ checks, then builds, signs and notarizes it. Intel Macs aren't supported.
 
 Once per Mac, with a paid Apple Developer account:
 
-1. Sign in to Xcode, in Settings › Accounts. Apple can keep the **Developer ID Application** certificate's key and
-   sign with it itself, so the certificate needn't be in your keychain.
+1. Put the team's **Developer ID Application** certificate and its private key in your keychain, from a `.p12`.
 2. Save a login for Apple's notary service, using an [app-specific password](https://support.apple.com/102654):
    `xcrun notarytool store-credentials notary-profile`
 
