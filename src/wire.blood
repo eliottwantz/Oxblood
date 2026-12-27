@@ -82,6 +82,12 @@ namespace bloody
 @derive(std.Json) pub struct SeenFile { pub path: str = "", pub viewed: str = "" }
 @derive(std.Json) pub struct SeenFiles { pub nodes: Vec<SeenFile> = [] }
 
+/// One pull request of a stack. Position 1 is the bottom, which merges first.
+@derive(std.Json) pub struct StackPr { pub number: u64 = 0, pub title: str = "", pub state: str = "", pub is_draft: bool = false }
+@derive(std.Json) pub struct StackEntry { pub position: u64 = 0, pub pr: Option<StackPr> = .None }
+@derive(std.Json) pub struct StackEntries { pub nodes: Vec<StackEntry> = [] }
+@derive(std.Json) pub struct Stack { pub entries: StackEntries = StackEntries {} }
+
 @derive(std.Json) pub struct Detail {
     pub id: str = ""
     pub number: u64 = 0
@@ -105,6 +111,7 @@ namespace bloody
     pub comments: Comments = Comments {}
     pub threads: Threads = Threads {}
     pub files: SeenFiles = SeenFiles {}
+    pub stack: Option<Stack> = .None
 }
 @derive(std.Json) pub struct DetailRepo { pub pr: Option<Detail> = .None }
 @derive(std.Json) pub struct DetailData { pub repo: Option<DetailRepo> = .None }

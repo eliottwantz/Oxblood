@@ -4,7 +4,8 @@ A native macOS app for reviewing GitHub pull requests, written in [Blood](https:
 
 It lists the pull requests waiting for you, shows the description, checks and conversations, and
 draws the diff with syntax colors. You comment on lines, reply to and resolve threads, then send
-everything as one review. Unsent comments are kept on disk until you send or delete them.
+everything as one review. A pull request in a GitHub stack shows the whole stack and steps through it
+without leaving the diff. Unsent comments are kept on disk until you send or delete them.
 
 ## Run it
 
@@ -25,6 +26,7 @@ The app is signed for this Mac only. To give it to someone else, sign and notari
 | Click or drag over lines | Comment on them. Shift-click extends the range. |
 | `J` / `K` | Next or previous file |
 | `V` | Mark the file viewed and go to the next one |
+| `[` / `]` | The pull request below or above in the stack |
 | `Space` / `Shift Space` | Page down or up in the diff |
 | `R` | Finish your review |
 | `⌘↩` | Add the comment, or submit the review |

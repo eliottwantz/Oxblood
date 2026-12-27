@@ -1,0 +1,61 @@
+/// Sends real pointer and key input through the drawn window, so a click that lands on nothing fails.
+namespace bloody
+
+priv fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { update(mut s, move m, mut cmds); cmds }
+
+priv fn show(mut w: ui.Scene<Msg>, s: State) {
+    let sh = ui.FakeShell {}
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+priv fn click(mut w: ui.Scene<Msg>, mut s: State, x: f32, y: f32) {
+    w.input_with(mut s, .Move { x, y }, draw, on)
+    w.input_with(mut s, .Down { x, y }, draw, on)
+    w.input_with(mut s, .Up { x, y }, draw, on)
+    show(mut w, s)
+}
+
+priv fn press(mut w: ui.Scene<Msg>, mut s: State, ch: u32) {
+    w.input_with(mut s, .Key { key: .Char { ch } }, draw, on)
+    show(mut w, s)
+}
+
+const FILE_ROWS_Y: f32 = TOP_H + HEAD_H + 1.0 + BAR_H + 1.0
+
+test "clicks and keys reach the file list, the diff and the stack" {
+    let s = opened("them")
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { stack: .Some(Stack { entries: StackEntries { nodes: [at(7, 1), at(8, 2)] } }), ..d.clone() })
+    go(mut s, [.PickFile(0)])
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+
+    // On the second file's name, not just its padding.
+    click(mut w, mut s, SIDE_W + 50.0, FILE_ROWS_Y + 44.0 + 22.0)
+    assert s.file == 1
+    press(mut w, mut s, 'k')
+    assert s.file == 0
+
+    // The diff's fourth row (+TWO) opens the comment box, which then keeps typed letters.
+    click(mut w, mut s, SIDE_W + FILES_W + 200.0, TOP_H + HEAD_H + 1.0 + BAR_H + 28.0 + ROW_H * 2.5)
+    assert s.target == .Some(.New { path: "a.txt", side: .Right, line: 2, start: 0 })
+    w.input_with(mut s, .Commit { text: "j" }, draw, on)
+    assert s.box.text == "j" && s.file == 0
+
+    go(mut s, [.CancelComment])
+    show(mut w, s)
+    press(mut w, mut s, ']')
+    assert s.pr == .Some(PrRef { repo: "o/r", number: 8 }) && s.tab == 1
+}
+
+test "clicking a pull request in the sidebar opens it" {
+    let s = opened("them")
+    s.sections = [Section { title: "Yours", empty: "", items: [Brief { number: 3, title: "Three", repo: RepoRef { name: "o/r" } }, Brief { number: 4, title: "Four", repo: RepoRef { name: "o/r" } }] }]
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    click(mut w, mut s, 40.0, TOP_H + 44.0 + 42.0 + 28.0 + 16.0)
+    assert s.pr == .Some(PrRef { repo: "o/r", number: 3 })
+}

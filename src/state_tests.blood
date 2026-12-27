@@ -82,5 +82,21 @@ test "drop_tags removes HTML but keeps code and generics" {
     assert drop_tags("<sub>Effort: <b>low</b></sub>") == "Effort: low"
     assert drop_tags("Vec<T> and `<b>` and <alias> a < b") == "Vec<T> and `<b>` and <alias> a < b"
     assert drop_tags("<picture><source srcset=\"x\"><img src=\"u\" alt=\"High\"></picture> bug<br/>next") == "High bug\nnext"
+    assert drop_tags("<details><summary>More</summary>text</details>") == "More\ntext"
     assert drop_tags("ends <") == "ends <"
+}
+
+priv fn at(n: u64, p: u64) -> StackEntry { StackEntry { position: p, pr: .Some(StackPr { number: n }) } }
+
+test "stepping through a stack keeps the tab and stops at its ends" {
+    let s = opened("them")
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { stack: .Some(Stack { entries: StackEntries { nodes: [at(8, 3), at(6, 1), at(7, 2)] } }), ..d.clone() })
+    go(mut s, [.Tab(1), .StepStack { up: true }])
+    assert s.pr == .Some(PrRef { repo: "o/r", number: 8 }) && s.tab == 1
+    // Nothing to step to until the new pull request's own stack has loaded.
+    go(mut s, [.StepStack { up: true }])
+    assert s.pr == .Some(PrRef { repo: "o/r", number: 8 })
+    let t = opened("them")
+    assert t.stack() is .None
 }

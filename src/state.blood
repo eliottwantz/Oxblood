@@ -113,6 +113,8 @@ pub enum Msg {
     PickVerdict(Verdict)
     SubmitReview
     OpenInBrowser
+    /// Opens the pull request above or below this one in its stack, on the same tab.
+    StepStack { up: bool }
     Reload
     ClearNotice
 }
@@ -215,6 +217,18 @@ pub fn State.submit_block(s: State) -> str {
     }
 }
 
+/// The open pull request's stack, bottom first, and where in it this one is.
+pub fn State.stack(s: State) -> Option<(Vec<StackPr>, u64)> {
+    let .Some(d) = s.detail else { return .None }
+    let .Some(k) = d.stack else { return .None }
+    let entries = k.entries.nodes.clone()
+    entries.sort_by { a, b => a.position.cmp(b.position) }
+    let prs: Vec<StackPr> = []
+    for e in entries { if e.pr is .Some(p) { prs.push(p.clone()) } }
+    for i in 0..prs.len() { if prs[i].number == d.number { return .Some((prs, i)) } }
+    .None
+}
+
 pub fn State.viewed_count(s: State) -> u64 {
     let n: u64 = 0
     for f in s.files { if f.viewed { n += 1 } }
@@ -283,7 +297,8 @@ pub fn drop_tags(s: str) -> str {
         for g in TAGS { if g == name { known = true } }
         if !known { at += 1; continue }
         out.push(s[from..at])
-        if name == "br" { out.push("\n") }
+        let ends_block = name == "summary" || name == "p" || name == "div" || name == "li" || name == "tr"
+        if name == "br" || (ends_block && s.byte(at + 1) == '/') { out.push("\n") }
         if name == "img" {
             let a = (s.find_from("alt=\"", at) ?? end) + 5
             if a < end { out.push(s[a..s.find_from("\"", a) ?? end]) }
@@ -570,6 +585,16 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.open_threads = []
             s.relist(true)
             s.load_pr()
+        }
+        .StepStack { up } => {
+            let .Some(pr) = s.pr else { return }
+            let .Some((prs, at)) = s.stack() else { return }
+            if (up && at + 1 >= prs.len()) || (!up && at == 0) { return }
+            let tab = s.tab
+            let to = PrRef { repo: pr.repo.clone(), number: prs[if up { at + 1 } else { at - 1 }].number }
+            update(mut s, .OpenPr(to.clone()), mut cmds)
+            // It stays put when an unsent reply is in the way.
+            if s.pr == .Some(move to) { s.tab = tab }
         }
         .Reload => {
             if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }

@@ -10,7 +10,16 @@ priv fn brief_row(s: State, i: u64, b: Brief, mut v: ui.View<Msg>) {
         v.row("m", ui.Box { gap: 6.0, align: .Center }) { mut v =>
             let state: str = if b.commits.nodes.len() > 0 && b.commits.nodes[0].commit.rollup is .Some(r) { r.state.clone() } else { "" }
             if !state.is_empty() { dot(mut v, "ci", check_color(state)) }
-            clipped(mut v, "r", "${b.repo.name}#${b.number}", 170.0, 11.5, ui.FACE_REGULAR, MUTED)
+            // The number tells pull requests of one repository apart, so only the name is ever cut.
+            let number = "#${b.number}"
+            let font = ui.Font.sized(11.5, ui.FACE_REGULAR)
+            let room = 170.0 - v.measure_text(number, font)
+            // A name too long to fit drops its owner first.
+            let name: str = if v.measure_text(b.repo.name, font) > room { b.repo.name[(b.repo.name.find("/") ?? 0) + 1..].clone() } else { b.repo.name.clone() }
+            v.row("r", ui.Box { w: .Hug }) { mut v =>
+                clipped(mut v, "n", name, room, 11.5, ui.FACE_REGULAR, MUTED)
+                say(mut v, "k", number, 11.5, ui.FACE_REGULAR, MUTED)
+            }
             v.space()
             if b.is_draft { say(mut v, "dr", "Draft", 11.0, ui.FACE_MEDIUM, FAINT) } else if b.review_decision == .Some("APPROVED") {
                 say(mut v, "ap", "✓", 11.0, ui.FACE_BOLD, GREEN)
@@ -73,7 +82,7 @@ priv fn state_pill(d: Detail, mut v: ui.View<Msg>) {
             _ => {}
         }
     }
-    if d.mergeable == "CONFLICTING" { pill(mut v, "mc", "Has conflicts", RED) }
+    if d.state == "OPEN" && d.mergeable == "CONFLICTING" { pill(mut v, "mc", "Has conflicts", RED) }
 }
 
 priv fn header(s: State, d: Detail, mut v: ui.View<Msg>) {
@@ -89,12 +98,26 @@ priv fn header(s: State, d: Detail, mut v: ui.View<Msg>) {
         }
         v.row("b", ui.Box { h: .Fixed(26.0), align: .Center, gap: 8.0 }) { mut v =>
             state_pill(d, mut v)
-            clipped(mut v, "who", "${login_of(d.author)} wants to merge ${d.head_ref} into ${d.base_ref}", mw - 420.0, 12.0, ui.FACE_REGULAR, MUTED)
+            let who = login_of(d.author)
+            let what: str = match d.state {
+                "MERGED" => "${d.head_ref} by $who, merged into ${d.base_ref}"
+                "CLOSED" => "$who wanted to merge ${d.head_ref} into ${d.base_ref}"
+                _ => "$who wants to merge ${d.head_ref} into ${d.base_ref}"
+            }
+            clipped(mut v, "who", what, mw - 420.0, 12.0, ui.FACE_REGULAR, MUTED)
         }
         v.space()
         v.row("tabs", ui.Box { gap: 4.0 }) { mut v =>
             tab(s, 0, "Overview", mut v)
             tab(s, 1, "Files  ${d.changed_files}", mut v)
+            if s.stack() is .Some((prs, at)) {
+                v.space()
+                v.row("stack", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                    say(mut v, "n", "Stack ${at + 1} of ${prs.len()}", 12.0, ui.FACE_MEDIUM, MUTED)
+                    push(mut v, "down", "↓ Below", .Quiet, at > 0, .StepStack { up: false })
+                    push(mut v, "up", "↑ Above", .Quiet, at + 1 < prs.len(), .StepStack { up: true })
+                }
+            }
         }
     }
 }
@@ -153,6 +176,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
             }
             if plain_body(d.body).is_empty() { say(mut v, "no", "No description", 13.0, ui.FACE_REGULAR, FAINT) } else { markdown(mut v, "md", d.body) }
         }
+        stack_card(s, d, card, mut v)
         checks(d, card, mut v)
         let open: u64 = 0
         for t in d.threads.nodes { if !t.is_resolved { open += 1 } }
@@ -183,6 +207,32 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                     say(mut v, "t", ago(s.now, events[i].at), 12.0, ui.FACE_REGULAR, FAINT)
                 }
                 if !plain_body(events[i].body).is_empty() { markdown(mut v, "md", events[i].body) }
+            }
+        }
+    }
+}
+
+/// The stack from top to bottom, as it sits on its base branch.
+priv fn stack_card(s: State, d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
+    let .Some(pr) = s.pr else { return }
+    let .Some((prs, at)) = s.stack() else { return }
+    v.col("stack", ui.Box { max_w: 860.0, gap: 2.0, style: card }) { mut v =>
+        say(mut v, "h", "Stack of ${prs.len()}", 13.0, ui.FACE_SEMIBOLD, TEXT)
+        for k in 0..prs.len() {
+            let i = prs.len() - 1 - k
+            let p = prs[i]
+            let on = i == at
+            let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(8.0, 7.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.22) } else { rgb(RAISED) }) })
+            v.row_ix(i, ui.Box { gap: 9.0, align: .Center, style: st }) { mut v =>
+                v.on_click(.OpenPr(PrRef { repo: pr.repo.clone(), number: p.number }))
+                let color = match p.state { "MERGED" => VIOLET, "CLOSED" => RED, _ => if p.is_draft { FAINT } else { GREEN } }
+                dot(mut v, "d", color)
+                say(mut v, "n", "#${p.number}", 12.0, ui.FACE_REGULAR, MUTED)
+                clipped(mut v, "t", p.title, std.num.min<f32>(s.w - SIDE_W - 250.0, 640.0), 13.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, TEXT)
+                v.space()
+                if on { say(mut v, "here", "You're here", 11.5, ui.FACE_REGULAR, MUTED) }
+                let note: str = match p.state { "MERGED" => "Merged", "CLOSED" => "Closed", _ => if p.is_draft { "Draft" } else { "" } }
+                if !note.is_empty() { say(mut v, "state", note, 11.5, ui.FACE_MEDIUM, color) }
             }
         }
     }
@@ -301,6 +351,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             v.key(ui.KeyIn.Char { ch: 'k' }, none, .StepFile { down: false })
             v.key(ui.KeyIn.Char { ch: 'v' }, none, .ToggleViewed)
             v.key(ui.KeyIn.Char { ch: 'r' }, none, .StartReview)
+            v.key(ui.KeyIn.Char { ch: '[' }, none, .StepStack { up: false })
+            v.key(ui.KeyIn.Char { ch: ']' }, none, .StepStack { up: true })
             v.key(ui.KeyIn.Char { ch: '1' }, ui.Mods { cmd: true }, .Tab(0))
             v.key(ui.KeyIn.Char { ch: '2' }, ui.Mods { cmd: true }, .Tab(1))
             v.key(.Space, none, .Page { down: true })
