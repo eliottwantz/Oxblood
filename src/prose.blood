@@ -1,0 +1,159 @@
+/// Prose with `inline code` in it, split into the lines it's drawn on. Blood's text has one style
+/// each, so a line is a row of runs.
+namespace bloody
+
+/// Space on each side of inline code, inside its background.
+pub const CODE_PAD: f32 = 4.0
+
+/// A piece of a line in one style.
+@derive(Eq, Show)
+pub struct Run { pub code: bool, pub text: str }
+
+// Private-use characters around the number of a span that `mask_code` took out.
+priv const MARK: str = "\u{E000}"
+priv const MARK_END: str = "\u{E001}"
+
+/// Swaps each inline code span for a mark, so nothing that reads Markdown changes what's inside it.
+/// A span ends at as many backticks as it began with, on the same line. Other backticks stay.
+pub fn mask_code(s: str) -> (str, Vec<str>) {
+    let out: str = ""
+    let codes: Vec<str> = []
+    let at: u64 = 0
+    while at < s.len() {
+        if s.byte(at) != '`' {
+            let next = s.find_from("`", at) ?? s.len()
+            out.push(s[at..next])
+            at = next
+            continue
+        }
+        let open = ticks_end(s, at)
+        let i = open
+        let close = open
+        while i < s.len() && s.byte(i) != '\n' {
+            if s.byte(i) != '`' { i += 1; continue }
+            let end = ticks_end(s, i)
+            if end - i == open - at { close = end; break }
+            i = end
+        }
+        if close == open { out.push(s[at..open]); at = open; continue }
+        // One space on each side only keeps a backtick off the ends.
+        let inner = s[open..i].clone()
+        if inner.len() > 2 && inner.starts_with(" ") && inner.ends_with(" ") { inner = inner[1..inner.len() - 1].clone() }
+        out.push("${MARK}${codes.len()}${MARK_END}")
+        codes.push(move inner)
+        at = close
+    }
+    (out, codes)
+}
+
+priv fn ticks_end(s: str, at: u64) -> u64 {
+    let i = at
+    while i < s.len() && s.byte(i) == '`' { i += 1 }
+    i
+}
+
+/// Masked text as runs, with its code back in.
+pub fn runs_of(masked: str, codes: Vec<str>) -> Vec<Run> {
+    let out: Vec<Run> = []
+    let at: u64 = 0
+    while at < masked.len() {
+        let from = masked.find_from(MARK, at) ?? masked.len()
+        if from > at { add_run(mut out, false, masked[at..from].clone()) }
+        if from >= masked.len() { break }
+        let end = masked.find_from(MARK_END, from) ?? masked.len()
+        let label = masked[from + MARK.len()..end].clone()
+        for k in 0..codes.len() { if "$k" == label { out.push(Run { code: true, text: codes[k].clone() }) } }
+        at = end + MARK_END.len()
+    }
+    out
+}
+
+priv fn add_run(mut to: Vec<Run>, code: bool, move text: str) {
+    if to.len() > 0 && to[to.len() - 1].code == code { to[to.len() - 1].text.push(text) } else { to.push(Run { code, text: move text }) }
+}
+
+/// Breaks runs at spaces into lines of about `width` points, keeping their own line breaks. A word
+/// too long for a line breaks anywhere. `measure` gives a run's width without its padding.
+pub fn flow(runs: Vec<Run>, width: f32, measure: |Run| -> f32) -> Vec<Vec<Run>> {
+    // What can't be split at a space: "`a`," stays together.
+    let words: Vec<Vec<Run>> = []
+    let word: Vec<Run> = []
+    for r in runs {
+        let from: u64 = 0
+        for i in 0..r.text.len() {
+            let c = r.text.byte(i)
+            if c != ' ' && c != '\n' { continue }
+            add_run(mut word, r.code, r.text[from..i + 1].clone())
+            words.push(move word)
+            word = []
+            from = i + 1
+        }
+        if from < r.text.len() { add_run(mut word, r.code, r.text[from..].clone()) }
+    }
+    if word.len() > 0 { words.push(move word) }
+
+    let out: Vec<Vec<Run>> = []
+    let line: Vec<Run> = []
+    let used: f32 = 0.0
+    for w in words {
+        let last = w[w.len() - 1].clone()
+        let ends = !last.code && last.text.ends_with("\n")
+        let need: f32 = 0.0
+        for r in w { need += measure(r) + (if r.code { CODE_PAD * 2.0 } else { 0.0 }) }
+        if used + need > width && line.len() > 0 { out.push(move line); line = []; used = 0.0 }
+        if need <= width {
+            for r in w { add_run(mut line, r.code, r.text.replace("\n", "")) }
+            used += need
+        } else {
+            for r in w {
+                let at: u64 = 0
+                if r.code { used += CODE_PAD * 2.0 }
+                while at < r.text.len() {
+                    let d = std.text.decode_char(r.text, at)
+                    let one = Run { code: r.code, text: r.text[at..at + d.len].clone().replace("\n", "") }
+                    let cw = measure(one)
+                    if used + cw > width && line.len() > 0 { out.push(move line); line = []; used = if r.code { CODE_PAD * 2.0 } else { 0.0 } }
+                    add_run(mut line, r.code, one.text.clone())
+                    used += cw
+                    at += d.len
+                }
+            }
+        }
+        if ends { out.push(move line); line = []; used = 0.0 }
+    }
+    out.push(move line)
+    // Code that breaks at a space would show the space inside its background.
+    for l in mut out {
+        let n = l.len()
+        if n > 0 { if l[n - 1].code && l[n - 1].text.ends_with(" ") { let t = l[n - 1].text.trim(); l[n - 1].text = move t } }
+    }
+    out
+}
+
+/// A comment's lines at 13 points, before the font is measured. Heights and drawing both use it.
+pub fn note_flow(body: str, width: f32) -> Vec<Vec<Run>> {
+    let (masked, codes) = mask_code(body.replace("\r", ""))
+    flow(runs_of(masked, codes), width) { r => guess_width(r) }
+}
+
+priv fn guess_width(r: Run) -> f32 {
+    let w: f32 = 0.0
+    let at: u64 = 0
+    while at < r.text.len() {
+        let d = std.text.decode_char(r.text, at)
+        if d.c != '\n' { w += if r.code { char_cols(d.c).to_f32() * MONO_W } else { em_of(d.c) * 13.0 } }
+        at += d.len
+    }
+    w
+}
+
+/// Advance of a proportional system-font character, in ems. Rounded up, because this decides how
+/// tall a comment is before the font is measured, and a line drawn too long would be clipped.
+priv fn em_of(c: u32) -> f32 {
+    if c >= 0x1100 { return if char_cols(c) == 2 { 1.25 } else { 0.8 } }
+    if c >= 'A' && c <= 'Z' { return if c == 'M' || c == 'W' { 0.98 } else if c == 'I' { 0.3 } else { 0.74 } }
+    if c == 'i' || c == 'l' || c == 'j' || c == ' ' || c == '.' || c == ',' || c == ':' || c == ';' || c == '\'' || c == '|' || c == '!' { return 0.31 }
+    if c == 'm' || c == 'w' || c == '@' || c == '%' { return 0.95 }
+    if c == 'f' || c == 't' || c == 'r' || c == '(' || c == ')' || c == '[' || c == ']' || c == '/' || c == '-' { return 0.45 }
+    0.65
+}

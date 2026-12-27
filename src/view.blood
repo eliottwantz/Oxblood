@@ -191,6 +191,8 @@ priv fn timeline(d: Detail) -> Vec<Event> {
 
 priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
     let card = v.style(ui.Style { bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 10.0, pad: ui.Insets.xy(16.0, 14.0) })
+    // The cards' width, less the page's padding and their own.
+    let inner = std.num.min<f32>(s.w - SIDE_W - 40.0, 860.0) - 32.0
     v.scroll("over", ui.Box { h: .Fill, pad: ui.Insets.xy(20.0, 18.0), gap: 14.0 }) { mut v =>
         v.col("desc", ui.Box { max_w: 860.0, gap: 10.0, style: card }) { mut v =>
             v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
@@ -201,7 +203,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                 say(mut v, "a", "+${d.additions}", 12.0, ui.FACE_MEDIUM, GREEN)
                 say(mut v, "d", "−${d.deletions}", 12.0, ui.FACE_MEDIUM, RED)
             }
-            if plain_body(d.body).is_empty() { say(mut v, "no", "No description", 13.0, ui.FACE_REGULAR, FAINT) } else { markdown(mut v, "md", d.body) }
+            if plain_body(d.body).is_empty() { say(mut v, "no", "No description", 13.0, ui.FACE_REGULAR, FAINT) } else { markdown(mut v, "md", d.body, inner) }
         }
         stack_card(s, d, card, mut v)
         checks(d, card, mut v)
@@ -218,7 +220,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                         v.on_click(.GoToThread(i))
                         let place: str = if t.line is .Some(n) { "${t.path}:$n" } else { "${t.path} (outdated)" }
                         clipped(mut v, "p", place, std.num.min<f32>(s.w - SIDE_W - 100.0, 790.0), 11.5, ui.FACE_MONO, MUTED)
-                        let gist = plain_body(t.comments.nodes[0].body).replace("\n", " ")
+                        let gist = plain_body(t.comments.nodes[0].body).replace("\n", " ").replace("`", "")
                         clipped(mut v, "c", "${login_of(t.comments.nodes[0].author)}: $gist", std.num.min<f32>(s.w - SIDE_W - 100.0, 790.0), 13.0, ui.FACE_REGULAR, TEXT)
                     }
                 }
@@ -233,7 +235,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                     say(mut v, "w", events[i].what, 12.0, ui.FACE_MEDIUM, events[i].color)
                     say(mut v, "t", ago(s.now, events[i].at), 12.0, ui.FACE_REGULAR, FAINT)
                 }
-                if !plain_body(events[i].body).is_empty() { markdown(mut v, "md", events[i].body) }
+                if !plain_body(events[i].body).is_empty() { markdown(mut v, "md", events[i].body, inner) }
             }
         }
     }

@@ -82,8 +82,12 @@ priv fn code_text(l: Line, from: u64, to: u64, cw: f32, mark: u32, mut v: ui.Vie
         let i = at
         while i < end { let d = std.text.decode_char(l.text, i); cols += char_cols(d.c); i += d.len }
         let st = ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(rgb(color)), skip_text_measure: true, text_trim: .Cap }
-        let style = v.style(if marked { ui.Style { bg: .Some(rgb(mark)), ..st } } else { st })
-        v.text_box("s$ix", l.text[at..end], .Fixed(cols.to_f32() * cw), .Fixed(ROW_H), style)
+        let style = v.style(st)
+        let w = cols.to_f32() * cw
+        if marked {
+            // Text draws no background of its own.
+            v.row("s$ix", ui.Box { w: .Fixed(w), h: .Fixed(ROW_H), style: v.style(ui.Style { bg: .Some(rgb(mark)) }) }) { mut v => v.text_box("t", l.text[at..end], .Fixed(w), .Fixed(ROW_H), style) }
+        } else { v.text_box("s$ix", l.text[at..end], .Fixed(w), .Fixed(ROW_H), style) }
         ix += 1
         at = end
     }
@@ -117,14 +121,8 @@ priv fn code_row(s: State, r: u64, line: u64, from: u64, to: u64, first: bool, c
 
 /// Body lines at the fixed height `thread_h` and `draft_h` count on.
 priv fn note_lines(s: State, body: str, mut v: ui.View<Msg>) {
-    let st = v.style(type_style(13.0, ui.FACE_REGULAR, TEXT))
-    v.col("body", ui.Box {}) { mut v =>
-        let i: u64 = 0
-        for l in wrap_words(body, s.note_w() - 24.0, 13.0) {
-            v.text_box("$i", l, .Fill, .Fixed(NOTE_LINE_H), st)
-            i += 1
-        }
-    }
+    let lines = note_flow(body, s.note_w() - 24.0)
+    v.col("body", ui.Box {}) { mut v => for i in 0..lines.len() { run_line(mut v, i, lines[i], NOTE_LINE_H, 13.0, ui.FACE_REGULAR, TEXT) } }
 }
 
 priv fn note_card(edge: u32) -> ui.Style {

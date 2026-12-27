@@ -50,7 +50,8 @@ build/bloody --shots build/shots owner/repo#12   # draws the main screens to PNG
 ```
 
 `state.blood` holds the state and the pure `update`; `view.blood`, `diff_view.blood`, `editor.blood`
-and `look.blood` draw it; `gh.blood` builds and runs the `gh` commands; `main.blood` connects them.
+and `look.blood` draw it; `prose.blood` wraps text that has inline code;
+`gh.blood` builds and runs the `gh` commands; `main.blood` connects them.
 
 ## Limits
 

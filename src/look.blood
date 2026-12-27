@@ -97,8 +97,34 @@ pub fn check_color(state: str) -> u32 {
     match state { "SUCCESS" => GREEN, "FAILURE" | "ERROR" => RED, "PENDING" | "EXPECTED" => AMBER, _ => FAINT }
 }
 
-/// A light Markdown reading: headings, lists, quotes and code blocks. Anything else is text.
-pub fn markdown(mut v: ui.View<Msg>, key: str, text: str) {
+/// One line from `flow`.
+pub fn run_line(mut v: ui.View<Msg>, ix: u64, line: Vec<Run>, h: f32, size: f32, face: u8, color: u32) {
+    let prose = v.style(type_style(size, face, color))
+    let code = v.style(type_style(size - 1.0, ui.FACE_MONO, color))
+    let chip = v.style(ui.Style { bg: .Some(rgb(0x352F3B)), radius: 4.0, pad: ui.Insets.xy(CODE_PAD, 0.0) })
+    v.row_ix(ix, ui.Box { h: .Fixed(h), align: .Center }) { mut v =>
+        for k in 0..line.len() {
+            // Text draws no background of its own.
+            if line[k].code { v.row_ix(k, ui.Box { w: .Hug, style: chip }) { mut v => v.text("t", line[k].text, code) } } else { v.text("$k", line[k].text, prose) }
+        }
+    }
+}
+
+/// Text from `mask_code` that fills `width` points and wraps, with its code on a background.
+priv fn rich(mut v: ui.View<Msg>, key: str, text: str, codes: Vec<str>, width: f32, size: f32, face: u8, color: u32) {
+    let runs = runs_of(text, codes)
+    let plain = true
+    for r in runs { if r.code { plain = false } }
+    if plain { para(mut v, key, text, size, face, color); return }
+    let prose = ui.Font.sized(size, face)
+    let mono = ui.Font.sized(size - 1.0, ui.FACE_MONO)
+    let lines = flow(runs, width) { r => v.measure_text(r.text, if r.code { mono } else { prose }) }
+    v.col(key, ui.Box {}) { mut v => for i in 0..lines.len() { run_line(mut v, i, lines[i], size * 1.25, size, face, color) } }
+}
+
+/// A light Markdown reading: headings, lists, quotes, code blocks and inline code. Anything else is
+/// text. `width` is the room it has.
+pub fn markdown(mut v: ui.View<Msg>, key: str, text: str, width: f32) {
     v.col(key, ui.Box { gap: 6.0 }) { mut v =>
         let code: str = ""
         let fenced = false
@@ -117,31 +143,32 @@ pub fn markdown(mut v: ui.View<Msg>, key: str, text: str) {
                 continue
             }
             if l.is_empty() { continue }
-            let clean = unlink(l.replace("**", ""))
+            let (masked, codes) = mask_code(l)
+            let clean = unlink(masked.replace("**", ""))
             if clean.starts_with("#") {
                 let i: u64 = 0
                 while i < clean.len() && clean.byte(i) == '#' { i += 1 }
-                para(mut v, "h$n", clean[i..].trim(), if i == 1 { 18.0 } else { 15.0 }, ui.FACE_SEMIBOLD, TEXT)
+                rich(mut v, "h$n", clean[i..].trim(), codes, width, if i == 1 { 18.0 } else { 15.0 }, ui.FACE_SEMIBOLD, TEXT)
             } else if clean.starts_with("- ") || clean.starts_with("* ") {
                 let inset: f32 = if raw.starts_with("  ") { 20.0 } else { 2.0 }
                 v.row("l$n", ui.Box { gap: 8.0, pad: ui.Insets { left: inset } }) { mut v =>
                     if task_of(clean[2..]) is .Some((done, what)) {
                         check_box(mut v, "k", done)
-                        para(mut v, "t", what, 13.0, ui.FACE_REGULAR, TEXT)
+                        rich(mut v, "t", what, codes, width - inset - 23.0, 13.0, ui.FACE_REGULAR, TEXT)
                     } else {
                         say(mut v, "b", "•", 13.0, ui.FACE_REGULAR, FAINT)
-                        para(mut v, "t", clean[2..], 13.0, ui.FACE_REGULAR, TEXT)
+                        rich(mut v, "t", clean[2..], codes, width - inset - 16.0, 13.0, ui.FACE_REGULAR, TEXT)
                     }
                 }
             } else if clean.starts_with("|") {
-                table_row(mut v, "r$n", clean)
+                table_row(mut v, "r$n", clean, codes, width)
             } else if clean.starts_with(">") {
                 v.row("q$n", ui.Box { gap: 10.0 }) { mut v =>
                     v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fixed(16.0), style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) })
-                    para(mut v, "t", clean[1..].trim(), 13.0, ui.FACE_REGULAR, MUTED)
+                    rich(mut v, "t", clean[1..].trim(), codes, width - 13.0, 13.0, ui.FACE_REGULAR, MUTED)
                 }
             } else {
-                para(mut v, "p$n", clean, 13.0, ui.FACE_REGULAR, TEXT)
+                rich(mut v, "p$n", clean, codes, width, 13.0, ui.FACE_REGULAR, TEXT)
             }
         }
         if !code.is_empty() { code_block(mut v, "end", code) }
@@ -169,14 +196,17 @@ priv fn check_box(mut v: ui.View<Msg>, key: str, done: bool) {
 }
 
 /// A table row as equal columns. The `|---|` line under a heading draws as a rule.
-priv fn table_row(mut v: ui.View<Msg>, key: str, l: str) {
+priv fn table_row(mut v: ui.View<Msg>, key: str, l: str, codes: Vec<str>, width: f32) {
     if l.replace("|", "").replace("-", "").replace(":", "").trim().is_empty() { rule(mut v, key); return }
     v.row(key, ui.Box { gap: 14.0 }) { mut v =>
         let i: u64 = 0
         let inner: str = if l.len() > 1 && l.ends_with("|") { l[1..l.len() - 1].clone() } else { l[1..].clone() }
+        // In a table, even code has to escape its pipes.
+        let shown: Vec<str> = [c.replace("\\|", "|") for c in codes]
         let cells: Vec<str> = [c.trim() for c in inner.split("|")]
+        let n = cells.len().to_f32()
         for cell in cells {
-            v.col("$i", ui.Box {}) { mut v => para(mut v, "t", cell, 12.5, ui.FACE_REGULAR, TEXT) }
+            v.col("$i", ui.Box {}) { mut v => rich(mut v, "t", cell, shown, (width - 14.0 * (n - 1.0)) / n, 12.5, ui.FACE_REGULAR, TEXT) }
             i += 1
         }
     }

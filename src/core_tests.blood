@@ -59,13 +59,29 @@ test "wrap_cols never splits a character and covers the text" {
     assert wrap_cols("", 0, 0, 10).len() == 1
 }
 
-test "wrap_words breaks at spaces and keeps line breaks" {
-    let w = wrap_words("one two three\nfour", 60.0, 12.0)
-    assert w.len() >= 3 && w[w.len() - 1] == "four"
-    let back: str = ""
-    for l in w { back.push(l) }
-    assert back == "one two threefour"
-    assert wrap_words("", 60.0, 12.0).len() == 1
+priv fn shown(lines: Vec<Vec<Run>>) -> str {
+    let out: str = ""
+    for l in lines {
+        for r in l { out.push(if r.code { "<${r.text}>" } else { r.text.clone() }) }
+        out.push("|")
+    }
+    out
+}
+
+test "inline code keeps what Markdown would change" {
+    let (masked, codes) = mask_code("**a** `**kw` [`b`](u) ``c`d`` and `open")
+    assert codes == ["**kw", "b", "c`d"]
+    assert shown([runs_of(unlink(masked.replace("**", "")), codes)]) == "a <**kw> <b> <c`d> and `open|"
+    assert mask_code("a `b\nc` d").1.is_empty()
+}
+
+test "flow breaks at spaces, keeps line breaks and what touches code" {
+    let (m, c) = mask_code("one two `ab`, x\n\nfour")
+    // "two " still fits; "`ab`," needs 38 with its padding.
+    assert shown(flow(runs_of(m, c), 90.0) { r => r.text.len().to_f32() * 10.0 }) == "one two |<ab>, x||four|"
+    let (n, d) = mask_code("`aa bb` abcdefgh")
+    assert shown(flow(runs_of(n, d), 50.0) { r => r.text.len().to_f32() * 10.0 }) == "<aa>|<bb> |abcde|fgh|"
+    assert note_flow("", 60.0).len() == 1 && note_flow("one two three\nfour", 60.0).len() >= 3
 }
 
 test "lang_of falls back for files with no lexer" {

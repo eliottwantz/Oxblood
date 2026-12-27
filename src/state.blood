@@ -472,13 +472,13 @@ pub fn thread_h(s: State, t: Thread) -> f32 {
     if !thread_open(s, t) { return 44.0 }
     let h: f32 = 12.0 + 38.0 + 8.0
     for c in t.comments.nodes {
-        h += 20.0 + wrap_words(plain_body(c.body), s.note_w() - 24.0, 13.0).len().to_f32() * NOTE_LINE_H + 10.0
+        h += 20.0 + note_flow(plain_body(c.body), s.note_w() - 24.0).len().to_f32() * NOTE_LINE_H + 10.0
     }
     h
 }
 
 pub fn draft_h(s: State, d: Draft) -> f32 {
-    12.0 + 20.0 + wrap_words(d.body, s.note_w() - 24.0, 13.0).len().to_f32() * NOTE_LINE_H + 38.0 + 8.0
+    12.0 + 20.0 + note_flow(d.body, s.note_w() - 24.0).len().to_f32() * NOTE_LINE_H + 38.0 + 8.0
 }
 
 // ---- Changing it ----
