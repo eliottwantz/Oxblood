@@ -358,17 +358,20 @@ priv fn actions_tab(s: State, name: str, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn asset_row(mut v: ui.View<Msg>, key: str, name: str, note: str, url: str, room: f32) {
+/// A file to download, and what to say beside it.
+priv struct AssetLink { name: str, note: str = "", url: str }
+
+priv fn asset_row(mut v: ui.View<Msg>, key: str, a: AssetLink, room: f32) {
     let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(8.0, 6.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)) })
     v.row(key, ui.Box { gap: 9.0, align: .Center, style: st }) { mut v =>
-        v.on_click(.OpenUrl(url.clone()))
-        v.describe_click_label("Download $name")
+        v.on_click(.OpenUrl(a.url.clone()))
+        v.describe_click_label("Download ${a.name}")
         icon(mut v, "i", "arrow.down.circle", 13.0, LINK)
-        clipped(mut v, "t", name, room, 12.5, ui.FACE_MEDIUM, TEXT)
+        clipped(mut v, "t", a.name, room, 12.5, ui.FACE_MEDIUM, TEXT)
         v.space()
-        if !note.is_empty() { say(mut v, "n", note, 11.5, ui.FACE_REGULAR, FAINT) }
+        if !a.note.is_empty() { say(mut v, "n", a.note, 11.5, ui.FACE_REGULAR, FAINT) }
     }
-    menu_on(mut v, .Asset_ { name: name.clone(), url: url.clone() })
+    menu_on(mut v, .Asset_ { name: a.name.clone(), url: a.url.clone() })
 }
 
 priv fn tags_tab(s: State, name: str, mut v: ui.View<Msg>) {
@@ -439,11 +442,11 @@ priv fn releases_tab(s: State, name: str, path: str, mut v: ui.View<Msg>) {
                     say(mut v, "h", "Downloads", 13.0, ui.FACE_SEMIBOLD, TEXT)
                     for k in 0..r.assets.len() {
                         let a = r.assets[k]
-                        asset_row(mut v, "a$k", a.name, "${size_text(a.size)} · ${plural(a.download_count, "download")}", a.browser_download_url, inner - 240.0)
+                        asset_row(mut v, "a$k", AssetLink { name: a.name.clone(), note: "${size_text(a.size)} · ${plural(a.download_count, "download")}", url: a.browser_download_url.clone() }, inner - 240.0)
                     }
                     if !r.draft {
-                        asset_row(mut v, "zip", "Source code (zip)", "", "https://github.com/$name/archive/refs/tags/${enc_path(r.tag_name)}.zip", 300.0)
-                        asset_row(mut v, "tar", "Source code (tar.gz)", "", "https://github.com/$name/archive/refs/tags/${enc_path(r.tag_name)}.tar.gz", 300.0)
+                        asset_row(mut v, "zip", AssetLink { name: "Source code (zip)", url: "https://github.com/$name/archive/refs/tags/${enc_path(r.tag_name)}.zip" }, 300.0)
+                        asset_row(mut v, "tar", AssetLink { name: "Source code (tar.gz)", url: "https://github.com/$name/archive/refs/tags/${enc_path(r.tag_name)}.tar.gz" }, 300.0)
                     }
                 }
             }

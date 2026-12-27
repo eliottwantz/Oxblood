@@ -972,7 +972,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if ix >= s.book.sets[set].comments.len() { return }
             // The box may be editing a draft whose index is about to shift.
             if s.target is .Some(.Edit { .. }) { s.target = .None; s.box = Edit {} }
-            let _ = try s.book.sets[set].comments.remove(ix)
+            let _ = s.book.sets[set].comments.try_remove(ix)
             s.drop_empty_sets()
             s.save = true
             s.relist(false)
@@ -1340,7 +1340,7 @@ pub fn State.take(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
             s.submitting = false
             if !a.ok { s.review_error = why.clone(); return }
             // The review window blocks everything else while sending, so this is still its set.
-            if s.draft_set() is .Some(i) { let _ = try s.book.sets.remove(i) }
+            if s.draft_set() is .Some(i) { let _ = s.book.sets.try_remove(i) }
             s.save = true
             s.reviewing = false
             s.summary = Edit {}

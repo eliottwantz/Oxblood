@@ -253,7 +253,7 @@ pub fn State.keep(mut s: State, a: Answer) -> bool {
     for i in 0..s.kept.len() {
         if s.kept[i].key != a.key { continue }
         if s.kept[i].out == a.out { return true }
-        let _ = try s.kept.remove(i)
+        let _ = s.kept.try_remove(i)
         break
     }
     if !(a.call is .Avatar) { s.remember(a.key, a.out) }
@@ -262,7 +262,7 @@ pub fn State.keep(mut s: State, a: Answer) -> bool {
 
 priv fn State.remember(mut s: State, key: str, out: str) {
     if out.len() > KEPT_SIZE { return }
-    if s.kept.len() >= KEPT_MAX { let _ = try s.kept.remove(0) }
+    if s.kept.len() >= KEPT_MAX { let _ = s.kept.try_remove(0) }
     s.kept.push(Kept { key: key.clone(), out: out.clone() })
 }
 
@@ -589,7 +589,7 @@ pub fn State.visit(mut s: State, to: Place, record: bool) -> bool {
     if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return false }
     if record {
         s.back.push(from.clone())
-        if s.back.len() > TRAIL_MAX { let _ = try s.back.remove(0) }
+        if s.back.len() > TRAIL_MAX { let _ = s.back.try_remove(0) }
         s.ahead = []
     }
     s.place = to.clone()

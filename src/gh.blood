@@ -319,6 +319,7 @@ pub fn find_gh() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let sh = std.sys.command(std.sys.Env.var("SHELL") ?? "/bin/zsh")
     for a in ["-l", "-c", "command -v gh"] { std.sys.arg(mut sh, a) }
     sh.timeout_ns = 5_000_000_000
-    let found = try { std.sys.Process.run_status(sh)?.stdout.trim() } catch { std.sys.IoError { .. } => "" }
+    // With no answer from the shell, plain `gh` lets the first call say what is wrong.
+    let found = try { std.sys.Process.run_status(sh)?.stdout.trim() } catch { std.sys.IoError { .. } => "gh" }
     if found.starts_with("/") { found } else { "gh" }
 }
