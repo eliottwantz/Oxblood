@@ -109,6 +109,10 @@ namespace bloody
     /// The base branch merges through a queue, and whether this pull request is in it.
     pub has_queue: bool = false
     pub is_queued: bool = false
+    /// What GitHub lets you do to it. `can_reopen` is false once its branch is gone.
+    pub can_update: bool = false
+    pub can_close: bool = false
+    pub can_reopen: bool = false
     pub created_at: str = ""
     pub additions: u64 = 0
     pub deletions: u64 = 0

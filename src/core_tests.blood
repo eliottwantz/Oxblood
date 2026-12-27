@@ -121,3 +121,9 @@ test "a job's output may be long and hold bytes that aren't UTF-8" {
         assert a.ok && a.out.starts_with("caf") && a.out.len() > 3_300_000
     }
 }
+
+test "a task list item is one only at its start" {
+    assert task_of("[x] done") == .Some((true, "done")) && task_of("[X] done") == .Some((true, "done"))
+    assert task_of("[ ] see [x] there") == .Some((false, "see [x] there"))
+    assert task_of("fill in [ ] later") is .None && task_of("[x]") is .None
+}

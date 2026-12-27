@@ -59,3 +59,22 @@ test "clicking a pull request in the sidebar opens it" {
     click(mut w, mut s, 40.0, TOP_H + 44.0 + 42.0 + 28.0 + 16.0)
     assert s.pr == .Some(PrRef { repo: "o/r", number: 3 })
 }
+
+test "the state pill opens a menu that changes the status or goes away" {
+    let s = opened("me")
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { can_update: true, can_close: true, ..d.clone() })
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    let (x, y) = (SIDE_W + 34.0, TOP_H + 12.0 + 30.0 + 13.0)
+    click(mut w, mut s, x, y)
+    assert s.status_open
+    // A click elsewhere closes it, and reaches nothing under it.
+    click(mut w, mut s, s.w - 40.0, TOP_H + 12.0 + 15.0)
+    assert !s.status_open && !s.reviewing
+    click(mut w, mut s, x, y)
+    // The second row.
+    click(mut w, mut s, x + 60.0, y + 15.0 + 5.0 + 44.0 + 22.0)
+    assert !s.status_open && s.changing is .Some((_, .Draft))
+}

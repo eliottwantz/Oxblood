@@ -72,8 +72,27 @@ priv fn sidebar(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn state_pill(d: Detail, mut v: ui.View<Msg>) {
-    if d.state == "MERGED" { pill(mut v, "st", "Merged", VIOLET) } else if d.state == "CLOSED" { pill(mut v, "st", "Closed", RED) } else if d.is_draft { pill(mut v, "st", "Draft", MUTED) } else { pill(mut v, "st", "Open", GREEN) }
+priv fn status_look(st: Status) -> (str, str, u32) {
+    match st {
+        .Open => ("Open", "Ready for review", GREEN)
+        .Draft => ("Draft", "Still in progress, can't be merged", MUTED)
+        .Closed => ("Closed", "Not going to be merged", RED)
+    }
+}
+
+priv fn state_pill(s: State, d: Detail, mut v: ui.View<Msg>) {
+    let (label, _, color) = status_look(d.status())
+    if d.state == "MERGED" { pill(mut v, "st", "Merged", VIOLET) } else if s.changing is .Some((pr, _)) && s.pr == .Some(pr.clone()) {
+        pill(mut v, "st", "Updating…", MUTED)
+    } else if s.statuses().is_empty() { pill(mut v, "st", label, color) } else {
+        let st = v.style(ui.Style { bg: .Some(rgb(color).with_alpha(if s.status_open { 0.28 } else { 0.15 })), hover_bg: .Some(rgb(color).with_alpha(0.28)), pad: ui.Insets { left: 8.0, top: 3.0, right: 6.0, bottom: 3.0 }, corners: .Capsule })
+        v.row("st", ui.Box { w: .Hug, gap: 3.0, align: .Center, style: st }) { mut v =>
+            v.on_click(.ToggleStatus)
+            v.describe(if s.status_open { ui.EXPANDED } else { 0 }, "Change status")
+            say(mut v, "t", label, 11.0, ui.FACE_MEDIUM, color)
+            v.system_symbol("v", "chevron.down", 10.0, 8.0, 3, .Color { color: rgb(color) })
+        }
+    }
     if d.review_decision is .Some(r) {
         match r {
             "APPROVED" => pill(mut v, "rd", "Approved", GREEN)
@@ -101,7 +120,7 @@ priv fn header(s: State, d: Detail, mut v: ui.View<Msg>) {
             push(mut v, "rev", if n > 0 { "Review ($n)" } else { "Review" }, .Strong, s.is_open(), .StartReview)
         }
         v.row("b", ui.Box { h: .Fixed(26.0), align: .Center, gap: 8.0 }) { mut v =>
-            state_pill(d, mut v)
+            state_pill(s, d, mut v)
             let who = login_of(d.author)
             let what: str = match d.state {
                 "MERGED" => {
@@ -271,7 +290,7 @@ priv fn choice(key: str, label: str, detail: str, on: bool, move msg: Msg, mut v
     let st = ui.Style { radius: 8.0, border_w: 1.0, pad: ui.Insets.xy(12.0, 8.0), border: .Some(rgb(if on { BLOOD } else { LINE })), bg: .Some(if on { rgb(BLOOD).with_alpha(0.16) } else { rgb(PANEL) }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.2) } else { rgb(RAISED) }) }
     v.col(key, ui.Box { gap: 2.0, style: v.style(st) }) { mut v =>
         v.on_click(move msg)
-        v.describe_radio(on)
+        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
         say(mut v, "l", label, 13.0, ui.FACE_SEMIBOLD, TEXT)
         say(mut v, "d", detail, 11.0, ui.FACE_REGULAR, MUTED)
     }
@@ -327,6 +346,37 @@ priv fn merge_panel(s: State, d: Detail, mut v: ui.View<Msg>) {
                 push(mut v, "cancel", if busy { "Close" } else { "Cancel" }, .Quiet, true, .CancelMerge)
                 v.space()
                 say(mut v, "tip", if busy { "You can close this, the merge goes on" } else { "⌘↩ to merge" }, 11.5, ui.FACE_REGULAR, FAINT)
+            }
+        }
+    }
+}
+
+/// The menu under the state pill. The first part of the padding is where `header` puts the pill.
+priv fn status_menu(s: State, d: Detail, mut v: ui.View<Msg>) {
+    v.stack("status", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.clear()) }) }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .ToggleStatus)
+        v.rect("away", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.clear()) }) })
+        v.on_click(.ToggleStatus)
+        v.decorative()
+        v.col("place", ui.Box { h: .Fill, pad: ui.Insets { left: SIDE_W + 20.0, top: TOP_H + 12.0 + 30.0 + 28.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+            let look = v.style(ui.Style { overlay: true, bg: .Some(rgb(0x1E1A22)), border_w: 1.0, border: .Some(rgb(0x3A3440)), radius: 10.0, pad: ui.Insets.all(5.0), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.45 })
+            v.col("menu", ui.Box { w: .Fixed(264.0), gap: 2.0, style: look }) { mut v =>
+                v.describe_dialog()
+                for st in s.statuses() {
+                    let (label, detail, color) = status_look(st)
+                    let on = d.status() == st
+                    let row = v.style(ui.Style { overlay: true, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(0x2D2832)), pressed_bg: .Some(rgb(0x38313E)), radius: 6.0, pad: ui.Insets.xy(10.0, 7.0) })
+                    v.row(label, ui.Box { gap: 10.0, align: .Center, style: row }) { mut v =>
+                        v.on_click(.SetStatus(st))
+                        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                        dot(mut v, "d", color)
+                        v.col("t", ui.Box { gap: 1.0 }) { mut v =>
+                            say(mut v, "l", label, 13.0, ui.FACE_MEDIUM, TEXT)
+                            say(mut v, "d", detail, 11.0, ui.FACE_REGULAR, MUTED)
+                        }
+                        if on { v.system_symbol("on", "checkmark", 14.0, 11.0, 2, .Color { color: rgb(TEXT) }) }
+                    }
+                }
             }
         }
     }
@@ -411,12 +461,13 @@ priv fn main_pane(s: State, mut v: ui.View<Msg>) {
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let none = ui.Mods {}
     v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(BG)), color: .Some(rgb(TEXT)) }) }) { mut v =>
-        if !s.reviewing && !s.merge_open {
+        if !s.reviewing && !s.merge_open && !s.status_open {
             v.key(ui.KeyIn.Char { ch: 'j' }, none, .StepFile { down: true })
             v.key(ui.KeyIn.Char { ch: 'k' }, none, .StepFile { down: false })
             v.key(ui.KeyIn.Char { ch: 'v' }, none, .ToggleViewed)
             v.key(ui.KeyIn.Char { ch: 'r' }, none, .StartReview)
             v.key(ui.KeyIn.Char { ch: 'm' }, none, .StartMerge)
+            v.key(ui.KeyIn.Char { ch: 's' }, none, .ToggleStatus)
             v.key(ui.KeyIn.Char { ch: '[' }, none, .StepStack { up: false })
             v.key(ui.KeyIn.Char { ch: ']' }, none, .StepStack { up: true })
             v.key(ui.KeyIn.Char { ch: '1' }, ui.Mods { cmd: true }, .Tab(0))
@@ -432,6 +483,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         }
         if s.reviewing { review_panel(s, mut v) }
         if s.merge_open { if s.detail is .Some(d) { merge_panel(s, d, mut v) } }
+        if s.status_open { if s.detail is .Some(d) { status_menu(s, d, mut v) } }
         if !s.notice.is_empty() {
             v.col("notice", ui.Box { h: .Fill, justify: .End, align: .Center, pad: ui.Insets.all(20.0), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
                 let st = v.style(ui.Style { overlay: true, bg: .Some(rgb(0x2D2832)), border_w: 1.0, border: .Some(rgb(0x4A4150)), radius: 9.0, pad: ui.Insets.xy(14.0, 9.0) })

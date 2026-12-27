@@ -80,6 +80,12 @@ pub fn Verdict.wire(v: Verdict) -> str {
 pub enum Method { Squash, Merge, Rebase }
 pub fn Method.wire(m: Method) -> str { match m { .Squash => "squash", .Merge => "merge", .Rebase => "rebase" } }
 
+/// Where a pull request stands, short of merged.
+@derive(Copy, Eq, Show)
+pub enum Status { Open, Draft, Closed }
+
+pub fn Detail.status(d: Detail) -> Status { if d.state == "CLOSED" { .Closed } else if d.is_draft { .Draft } else { .Open } }
+
 /// A merge GitHub is working on. It goes on when you open another pull request.
 pub struct Merging {
     pub pr: PrRef
@@ -133,6 +139,9 @@ pub enum Msg {
     PickMethod(Method)
     ConfirmMerge
     PollMerge
+    /// Opens or closes the menu under the state pill.
+    ToggleStatus
+    SetStatus(Status)
     OpenInBrowser
     /// Opens the pull request above or below this one in its stack, on the same tab.
     StepStack { up: bool }
@@ -200,6 +209,10 @@ pub struct State {
     pub merging: Option<Merging> = .None
     pub merge_error: str = ""
 
+    pub status_open: bool = false
+    /// A status change GitHub hasn't answered yet.
+    pub changing: Option<(PrRef, Status)> = .None
+
     pub notice: str = ""
     pub outbox: Vec<Job> = []
     /// Jobs sent and not yet answered.
@@ -264,6 +277,28 @@ pub fn State.stack(s: State) -> Option<(Vec<StackPr>, u64)> {
 pub fn State.can_merge(s: State) -> bool {
     let p = s.rules.permission ?? ""
     s.is_open() && (p == "WRITE" || p == "MAINTAIN" || p == "ADMIN")
+}
+
+/// The statuses you can give the open pull request, with its own among them. Empty when you can't
+/// change it.
+pub fn State.statuses(s: State) -> Vec<Status> {
+    let .Some(d) = s.detail else { return [] }
+    if d.state == "MERGED" || s.changing is .Some(_) || (s.merging is .Some(m) && s.pr == .Some(m.pr.clone())) { return [] }
+    let now = d.status()
+    let out: Vec<Status> = []
+    if now is .Closed {
+        if !d.can_reopen { return [] }
+        out.push(.Open)
+        // Reopening keeps a draft a draft, and the change after that needs more rights.
+        if d.can_update || d.is_draft { out.push(.Draft) }
+        if d.is_draft && !d.can_update { out.retain { x => x != Status.Open } }
+        out.push(.Closed)
+        return out
+    }
+    if d.can_update || now is .Open { out.push(.Open) }
+    if d.can_update || now is .Draft { out.push(.Draft) }
+    if d.can_close { out.push(.Closed) }
+    if out.len() > 1 { out } else { [] }
 }
 
 /// The merge methods the repository allows.
@@ -696,6 +731,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.open_threads = []
             s.diff_wanted = false
             s.merge_open = false
+            s.status_open = false
             s.relist(true)
             s.load_pr()
         }
@@ -838,6 +874,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .StartReview => {
             if s.detail is .None || !s.is_open() || s.reviewing || s.merge_open { return }
+            s.status_open = false
             if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
             s.relist(false)
             let text = if s.draft_set() is .Some(i) { s.book.sets[i].summary.clone() } else { "" }
@@ -882,6 +919,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .LoadDiff => s.load_diff()
         .StartMerge => {
             if !s.can_merge() || s.reviewing || s.merge_open { return }
+            s.status_open = false
             if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
             s.relist(false)
             s.merge_open = true
@@ -906,6 +944,20 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .PollMerge => {
             let .Some(m) = s.merging else { return }
             let job = merge_status_job(m.pr, m.uuid)
+            s.outbox.push(move job)
+        }
+        .ToggleStatus => {
+            if s.reviewing || s.merge_open { return }
+            s.status_open = !s.status_open && !s.statuses().is_empty()
+        }
+        .SetStatus(to) => {
+            if !s.status_open { return }
+            s.status_open = false
+            let .Some(pr) = s.pr else { return }
+            let .Some(d) = s.detail else { return }
+            if d.status() == to || !s.statuses().contains(to) { return }
+            let job = status_job(d, to)
+            s.changing = .Some((pr.clone(), to))
             s.outbox.push(move job)
         }
         .OpenInBrowser => {
@@ -1047,6 +1099,21 @@ pub fn answer(mut s: State, a: Answer, mut cmds: ui.Cmds<Msg>) {
                     cmds.after(std.time.seconds(3), .PollMerge)
                 }
             }
+        }
+        .Status => {
+            let .Some((pr, to)) = s.changing.clone() else { return }
+            s.changing = .None
+            // Even a refusal can follow a first step that worked, so ask what's true now.
+            if s.pr == .Some(pr.clone()) { s.reload_detail() }
+            if !a.ok { s.notice = "Couldn't change #${pr.number}: $why"; return }
+            s.notice = match to { .Open => "#${pr.number} is open", .Draft => "#${pr.number} is a draft", .Closed => "Closed #${pr.number}" }
+            cmds.after(std.time.seconds(4), .ClearNotice)
+            // GitHub's search takes a few seconds to notice, so the list changes here first.
+            for x in mut s.sections {
+                if to is .Closed { x.items.retain { b => b.repo.name != pr.repo || b.number != pr.number } }
+                for b in mut x.items { if b.repo.name == pr.repo && b.number == pr.number { b.is_draft = to is .Draft } }
+            }
+            cmds.after(std.time.seconds(8), .Refresh)
         }
         .Submit => {
             s.submitting = false

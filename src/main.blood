@@ -24,7 +24,8 @@ priv fn tour(step: u64) -> Option<(Vec<bloody.Msg>, str)> {
         3 => .Some(([.SaveComment], "draft"))
         4 => .Some(([.StartReview, .Type(.Insert("Nice work. One small question inline."))], "review"))
         5 => .Some(([.CancelReview, .StartMerge], "merge"))
-        6 => .Some(([.CancelMerge, .StepFile { down: true }, .Page { down: true }], "next"))
+        6 => .Some(([.CancelMerge, .ToggleStatus], "status"))
+        7 => .Some(([.ToggleStatus, .StepFile { down: true }, .Page { down: true }], "next"))
         _ => .None
     }
 }

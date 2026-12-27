@@ -123,11 +123,15 @@ pub fn markdown(mut v: ui.View<Msg>, key: str, text: str) {
                 while i < clean.len() && clean.byte(i) == '#' { i += 1 }
                 para(mut v, "h$n", clean[i..].trim(), if i == 1 { 18.0 } else { 15.0 }, ui.FACE_SEMIBOLD, TEXT)
             } else if clean.starts_with("- ") || clean.starts_with("* ") {
-                let item = clean.replace("[ ] ", "☐ ").replace("[x] ", "☑ ")
                 let inset: f32 = if raw.starts_with("  ") { 20.0 } else { 2.0 }
                 v.row("l$n", ui.Box { gap: 8.0, pad: ui.Insets { left: inset } }) { mut v =>
-                    say(mut v, "b", "•", 13.0, ui.FACE_REGULAR, FAINT)
-                    para(mut v, "t", item[2..], 13.0, ui.FACE_REGULAR, TEXT)
+                    if task_of(clean[2..]) is .Some((done, what)) {
+                        check_box(mut v, "k", done)
+                        para(mut v, "t", what, 13.0, ui.FACE_REGULAR, TEXT)
+                    } else {
+                        say(mut v, "b", "•", 13.0, ui.FACE_REGULAR, FAINT)
+                        para(mut v, "t", clean[2..], 13.0, ui.FACE_REGULAR, TEXT)
+                    }
                 }
             } else if clean.starts_with("|") {
                 table_row(mut v, "r$n", clean)
@@ -141,6 +145,26 @@ pub fn markdown(mut v: ui.View<Msg>, key: str, text: str) {
             }
         }
         if !code.is_empty() { code_block(mut v, "end", code) }
+    }
+}
+
+/// Whether a list item is a task, if it's done, and its text.
+pub fn task_of(item: str) -> Option<(bool, str)> {
+    let t = item.trim()
+    if t.starts_with("[ ] ") { return .Some((false, t[4..].trim())) }
+    if t.starts_with("[x] ") || t.starts_with("[X] ") { return .Some((true, t[4..].trim())) }
+    .None
+}
+
+/// A task's checkbox. It only shows the state: ticking it would edit the description.
+priv fn check_box(mut v: ui.View<Msg>, key: str, done: bool) {
+    let st = v.style(ui.Style {
+        radius: 4.0, border_w: if done { 0.0 } else { 1.5 }, border: if done { .None } else { .Some(rgb(0x5A5061)) }
+        bg: .Some(if done { rgb(BLOOD) } else { rgb(BG) })
+    })
+    v.stack(key, ui.Box { w: .Fixed(15.0), h: .Fixed(15.0), style: st }) { mut v =>
+        v.describe_image(if done { "Done" } else { "Not done" })
+        if done { v.system_symbol("m", "checkmark", 15.0, 9.5, 3, .Color { color: rgb(0xFFFFFF) }) }
     }
 }
 

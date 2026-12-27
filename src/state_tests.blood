@@ -194,3 +194,56 @@ test "a new head loads the files again" {
     hear(mut s, .Detail, true, "{\"data\":{\"repo\":{\"pr\":{\"number\":7,\"head\":\"def\"}}}}")
     assert s.files_busy && s.outbox.len() == 1 && s.outbox[0].call is .Files
 }
+
+/// Your open pull request with this state, where GitHub allows every change.
+priv fn yours(state: str, draft: bool) -> State {
+    let s = opened("me")
+    s.detail = .Some(Detail { id: "PR", number: 7, state: state.clone(), is_draft: draft, head: "abc", can_update: true, can_close: state == "OPEN", can_reopen: state == "CLOSED" })
+    s
+}
+
+test "changing the status asks GitHub for just the steps it takes" {
+    let cases: Vec<(str, bool, Status, Vec<str>)> = [
+        ("OPEN", false, .Draft, ["convertPullRequestToDraft"])
+        ("OPEN", true, .Open, ["markPullRequestReadyForReview"])
+        ("OPEN", true, .Closed, ["closePullRequest"])
+        ("CLOSED", false, .Open, ["reopenPullRequest"])
+        ("CLOSED", false, .Draft, ["reopenPullRequest", "convertPullRequestToDraft"])
+        ("CLOSED", true, .Open, ["reopenPullRequest", "markPullRequestReadyForReview"])
+        ("CLOSED", true, .Draft, ["reopenPullRequest"])
+    ]
+    for c in cases {
+        let s = yours(c.0, c.1)
+        go(mut s, [.ToggleStatus, .SetStatus(c.2)])
+        assert s.outbox.len() == 1 && !s.status_open
+        let sent = s.outbox[0].stdin
+        let at: u64 = 0
+        for step in c.3 { at = (sent.find_from(step, at) ?? sent.len()) + 1; assert at < sent.len() }
+        assert sent.split("PullRequest").len() == c.3.len() + 1
+    }
+}
+
+test "a status change is followed to its end" {
+    let s = yours("OPEN", false)
+    s.sections = [Section { title: "", empty: "", items: [Brief { number: 7, repo: RepoRef { name: "o/r" } }, Brief { number: 8, repo: RepoRef { name: "o/r" } }] }]
+    go(mut s, [.ToggleStatus, .SetStatus(.Open)])
+    assert s.outbox.is_empty() && !s.status_open
+    go(mut s, [.ToggleStatus, .SetStatus(.Draft), .ToggleStatus])
+    assert !s.status_open && s.changing is .Some(_)
+    hear(mut s, .Status, false, "")
+    assert s.changing is .None && s.notice == "Couldn't change #7: offline" && s.outbox[1].call is .Detail
+    go(mut s, [.ToggleStatus, .SetStatus(.Closed)])
+    hear(mut s, .Status, true, "{}")
+    assert s.notice == "Closed #7" && s.sections[0].items.len() == 1
+}
+
+test "the status menu offers only what GitHub allows" {
+    assert yours("MERGED", false).statuses().is_empty()
+    let s = opened("them")
+    go(mut s, [.ToggleStatus])
+    assert !s.status_open
+    let gone = yours("CLOSED", false)
+    let d = gone.detail ?? Detail {}
+    gone.detail = .Some(Detail { can_reopen: false, ..d.clone() })
+    assert gone.statuses().is_empty()
+}

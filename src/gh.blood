@@ -4,7 +4,7 @@ namespace bloody
 
 /// What a job was for, carried back with its answer.
 @derive(Copy, Eq, Show)
-pub enum Call { Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open, Diff, Merge }
+pub enum Call { Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open, Diff, Merge, Status }
 
 /// One command for a worker. `seq` names the pull request view it belongs to, so an answer that
 /// arrives after you moved on can be dropped.
@@ -30,7 +30,7 @@ priv const INBOX: str = "query { viewer { login } requested: search(query: \"is:
 
 priv const SEARCH: str = "query($$q: String!) { found: search(query: $$q, type: ISSUE, first: 50) { nodes { ...brief } } } "
 
-priv const DETAIL: str = "query($$owner: String!, $$name: String!, $$number: Int!) { repo: repository(owner: $$owner, name: $$name) { permission: viewerPermission default_method: viewerDefaultMergeMethod can_merge: mergeCommitAllowed can_squash: squashMergeAllowed can_rebase: rebaseMergeAllowed pr: pullRequest(number: $$number) { id number title body url state is_draft: isDraft mergeable merge_state: mergeStateStatus has_queue: isMergeQueueEnabled is_queued: isInMergeQueue created_at: createdAt additions deletions changed_files: changedFiles head: headRefOid base_ref: baseRefName head_ref: headRefName review_decision: reviewDecision author { login } commits(last: 1) { nodes { commit { rollup: statusCheckRollup { state contexts(first: 100) { total: totalCount nodes { ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } } reviews(last: 60) { nodes { author { login } state body created_at: createdAt } } comments(last: 60) { nodes { author { login } body created_at: createdAt } } threads: reviewThreads(first: 100) { nodes { id is_resolved: isResolved is_outdated: isOutdated path line side: diffSide comments(first: 50) { nodes { author { login } body created_at: createdAt } } } } files(first: 100) { nodes { path viewed: viewerViewedState } } stack { entries(first: 100) { nodes { position pr: pullRequest { number title state is_draft: isDraft base_ref: baseRefName mergeable merge_state: mergeStateStatus } } } } } } }"
+priv const DETAIL: str = "query($$owner: String!, $$name: String!, $$number: Int!) { repo: repository(owner: $$owner, name: $$name) { permission: viewerPermission default_method: viewerDefaultMergeMethod can_merge: mergeCommitAllowed can_squash: squashMergeAllowed can_rebase: rebaseMergeAllowed pr: pullRequest(number: $$number) { id number title body url state is_draft: isDraft mergeable merge_state: mergeStateStatus has_queue: isMergeQueueEnabled is_queued: isInMergeQueue created_at: createdAt additions deletions changed_files: changedFiles head: headRefOid base_ref: baseRefName head_ref: headRefName review_decision: reviewDecision can_update: viewerCanUpdate can_close: viewerCanClose can_reopen: viewerCanReopen author { login } commits(last: 1) { nodes { commit { rollup: statusCheckRollup { state contexts(first: 100) { total: totalCount nodes { ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } } reviews(last: 60) { nodes { author { login } state body created_at: createdAt } } comments(last: 60) { nodes { author { login } body created_at: createdAt } } threads: reviewThreads(first: 100) { nodes { id is_resolved: isResolved is_outdated: isOutdated path line side: diffSide comments(first: 50) { nodes { author { login } body created_at: createdAt } } } } files(first: 100) { nodes { path viewed: viewerViewedState } } stack { entries(first: 100) { nodes { position pr: pullRequest { number title state is_draft: isDraft base_ref: baseRefName mergeable merge_state: mergeStateStatus } } } } } } }"
 
 priv const REPLY: str = "mutation($$id: ID!, $$body: String!) { addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $$id, body: $$body }) { comment { id } } }"
 priv const RESOLVE: str = "mutation($$id: ID!) { resolveReviewThread(input: { threadId: $$id }) { thread { id } } }"
@@ -95,6 +95,18 @@ pub fn resolve_job(thread: str, resolved: bool, seq: u64) -> Job {
 
 pub fn viewed_job(pr_id: str, path: str, viewed: bool, seq: u64) -> Job {
     graphql(.Viewed, seq, if viewed { VIEW.clone() } else { UNVIEW.clone() }, Vars { id: pr_id.clone(), path: path.clone() })
+}
+
+/// Moves a pull request between open, draft and closed. A closed one can need two steps, which run
+/// in order: it reopens as whatever it was, and only then can become a draft or ready.
+pub fn status_job(d: Detail, to: Status) -> Job {
+    let steps: str = ""
+    if to is .Closed { steps.push(" closePullRequest(input: { pullRequestId: $$id }) { clientMutationId }") } else {
+        if d.state == "CLOSED" { steps.push(" reopenPullRequest(input: { pullRequestId: $$id }) { clientMutationId }") }
+        if to is .Draft && !d.is_draft { steps.push(" convertPullRequestToDraft(input: { pullRequestId: $$id }) { clientMutationId }") }
+        if to is .Open && d.is_draft { steps.push(" markPullRequestReadyForReview(input: { pullRequestId: $$id }) { clientMutationId }") }
+    }
+    graphql(.Status, 0, "mutation($$id: ID!) {$steps }", Vars { id: d.id.clone() })
 }
 
 pub fn open_job(url: str) -> Job {

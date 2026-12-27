@@ -6,7 +6,9 @@ It lists the pull requests waiting for you, shows the description, checks and co
 draws the diff with syntax colors. You comment on lines, reply to and resolve threads, then send
 everything as one review. A pull request in a GitHub stack shows the whole stack and steps through it
 without leaving the diff. You can merge from the app too: a stacked pull request takes the open ones
-below it along, and a branch with a merge queue uses it. Large diffs load when you ask for them. Unsent comments are kept on disk until you send or delete them.
+below it along, and a branch with a merge queue uses it. Click the
+state next to the title to make it a draft, close it or reopen it. Large diffs load when you ask for
+them. Unsent comments are kept on disk until you send or delete them.
 
 ## Run it
 
@@ -31,6 +33,7 @@ The app is signed for this Mac only. To give it to someone else, sign and notari
 | `Space` / `Shift Space` | Page down or up in the diff |
 | `R` | Finish your review |
 | `M` | Merge |
+| `S` | Change the status: open, draft or closed |
 | `⌘↩` | Add the comment, submit the review, or merge |
 | `Esc` | Close the comment box or panel |
 | `⌘1` / `⌘2` | Overview or Files |
