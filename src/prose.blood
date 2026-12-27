@@ -80,6 +80,7 @@ pub fn runs_of(masked: str, codes: Vec<str>) -> Vec<Run> {
 }
 
 priv fn add_run(mut to: Vec<Run>, move r: Run) {
+    if r.text.is_empty() { return }
     if to.len() > 0 && to[to.len() - 1].like(r) { to[to.len() - 1].text.push(r.text) } else { to.push(move r) }
 }
 
@@ -103,8 +104,32 @@ priv fn link_at(s: str, at: u64) -> Option<(str, str, u64)> {
     .Some((s[at + 1..i].clone(), move url, j + 1))
 }
 
-/// Text from `mask_code` as runs, with `**bold**`, links and addresses read. An image is its alt text.
-pub fn rich_runs(masked: str, codes: Vec<str>) -> Vec<Run> {
+/// What a run's link starts with when it's a number like `owner/repo#12`, which can be a pull
+/// request or an issue.
+pub const REF: str = "ref:"
+
+priv fn in_word(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' }
+
+/// The `#12` or `owner/repo#12` whose `#` is at `at`: where it starts, where it ends and what it
+/// names. `#12` alone is one of `repo`, and only text when `repo` is empty.
+priv fn ref_at(s: str, from: u64, at: u64, repo: str) -> Option<(u64, u64, PrRef)> {
+    let end = at + 1
+    let n: u64 = 0
+    while end < s.len() && s.byte(end) >= '0' && s.byte(end) <= '9' && end - at < 10 { n = n * 10 + (s.byte(end) - '0').to_u64(); end += 1 }
+    if n == 0 || s.byte(at + 1) == '0' { return .None }
+    if end < s.len() { if in_word(s.byte(end)) { return .None } }
+    let start = at
+    while start > from && (in_word(s.byte(start - 1)) || s.byte(start - 1) == '-' || s.byte(start - 1) == '.' || s.byte(start - 1) == '/') { start -= 1 }
+    // `&#39;` is a character, and `a#1` or `x/y/z#1` name nothing.
+    if start > 0 { let c = s.byte(start - 1); if in_word(c) || c == '&' || c == '#' || c == '@' || c == ':' || c == '=' || c == '?' { return .None } }
+    if start == at { return if repo.is_empty() { .None } else { .Some((at, end, PrRef { repo: repo.clone(), number: n })) } }
+    let name = s[start..at].clone()
+    if is_repo(name) { .Some((start, end, PrRef { repo: move name, number: n })) } else { .None }
+}
+
+/// Text from `mask_code` as runs, with `**bold**`, links, addresses and numbers like `owner/repo#12`
+/// read. A bare `#12` is one of `repo`. An image is its alt text.
+pub fn rich_runs(masked: str, codes: Vec<str>, repo: str) -> Vec<Run> {
     let out: Vec<Run> = []
     let bold = false
     let from: u64 = 0
@@ -124,6 +149,13 @@ pub fn rich_runs(masked: str, codes: Vec<str>) -> Vec<Run> {
             let .Some((text, url, end)) = link_at(masked, if image { at + 1 } else { at }) else { at += 1; continue }
             add_text(mut out, masked[from..at], codes, bold, "")
             add_text(mut out, unlink(text.replace("**", "")), codes, bold, if image { "" } else { url })
+            at = end
+            from = at
+            continue
+        }
+        if c == '#' && ref_at(masked, from, at, repo) is .Some((start, end, pr)) {
+            add_text(mut out, masked[from..start], codes, bold, "")
+            add_text(mut out, masked[start..end], codes, bold, "$REF${pr.repo}#${pr.number}")
             at = end
             from = at
             continue
@@ -246,9 +278,23 @@ pub fn flow(runs: Vec<Run>, width: f32, measure: |Run| -> f32) -> Vec<Vec<Run>> 
 }
 
 /// A comment's lines at 13 points, before the font is measured. Heights and drawing both use it.
-pub fn note_flow(body: str, width: f32) -> Vec<Vec<Run>> {
-    let (masked, codes) = mask_code(body.replace("\r", ""))
-    flow(runs_of(masked, codes), width) { r => guess_width(r) }
+/// `repo` is the one a bare `#12` belongs to.
+pub fn note_flow(body: str, width: f32, repo: str) -> Vec<Vec<Run>> {
+    let runs: Vec<Run> = []
+    let fenced = false
+    let n: u64 = 0
+    for l in body.replace("\r", "").split("\n") {
+        if n > 0 { add_run(mut runs, Run { code: false, text: "\n" }) }
+        n += 1
+        let edge = l.trim().starts_with("```")
+        // A block of code stays as it's written.
+        if fenced || edge { add_run(mut runs, Run { code: false, text: l.clone() }) } else {
+            let (masked, codes) = mask_code(l)
+            for r in rich_runs(masked, codes, repo) { add_run(mut runs, r.clone()) }
+        }
+        if edge { fenced = !fenced }
+    }
+    flow(runs, width) { r => guess_width(r) }
 }
 
 priv fn guess_width(r: Run) -> f32 {
@@ -256,7 +302,7 @@ priv fn guess_width(r: Run) -> f32 {
     let at: u64 = 0
     while at < r.text.len() {
         let d = std.text.decode_char(r.text, at)
-        if d.c != '\n' { w += if r.code { char_cols(d.c).to_f32() * MONO_W } else { em_of(d.c) * 13.0 } }
+        if d.c != '\n' { w += if r.code { char_cols(d.c).to_f32() * MONO_W } else { em_of(d.c) * (if r.bold { 13.9 } else { 13.0 }) } }
         at += d.len
     }
     w

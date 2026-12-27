@@ -126,13 +126,16 @@ pub fn file_icon(s: State, mut v: ui.View<Msg>, key: str, ix: u64, size: f32) {
 /// Where the links of a Markdown file start from.
 pub struct LinkBase { pub repo: str, pub rev: str, pub dir: str }
 
-/// How a paragraph is drawn. Links that lead inside a repository need its `base`.
-pub struct Look { pub size: f32 = 13.0, pub face: u8 = ui.FACE_REGULAR, pub color: u32 = TEXT, pub base: Option<LinkBase> = .None }
+/// How a paragraph is drawn. Links that lead inside a repository need its `base`, and `repo` is the
+/// one a bare `#12` belongs to.
+pub struct Look { pub size: f32 = 13.0, pub face: u8 = ui.FACE_REGULAR, pub color: u32 = TEXT, pub base: Option<LinkBase> = .None, pub repo: str = "" }
 
 /// What following a link does: pages the app has open in it, and the web in your browser.
 pub fn link_msg(url: str, base: Option<LinkBase>) -> Option<Msg> {
+    if url.starts_with(REF) { return .Some(.Follow(parse_ref(url[REF.len()..]) ?? return .None)) }
     if is_web(url) {
-        let ours = url.starts_with("https://github.com/") || url.starts_with("http://github.com/")
+        let host = url[(url.find("://") ?? 0) + 3..].lower()
+        let ours = host.starts_with("github.com/") || host.starts_with("www.github.com/")
         if ours { if parse_place(url) is .Some(p) { return .Some(.Go(p.clone())) } }
         return .Some(.OpenUrl(url.clone()))
     }
@@ -169,7 +172,7 @@ pub fn run_line(mut v: ui.View<Msg>, ix: u64, line: Vec<Run>, h: f32, look: Look
 
 /// Text from `mask_code` that fills `width` points and wraps, with its code on a background.
 priv fn rich(mut v: ui.View<Msg>, key: str, text: str, codes: Vec<str>, width: f32, look: Look) {
-    let runs = rich_runs(text, codes)
+    let runs = rich_runs(text, codes, look.repo)
     let plain = true
     for r in runs { if r.code || r.bold || !r.link.is_empty() { plain = false } }
     if plain {
@@ -185,13 +188,16 @@ priv fn rich(mut v: ui.View<Msg>, key: str, text: str, codes: Vec<str>, width: f
     v.col(key, ui.Box {}) { mut v => for i in 0..lines.len() { run_line(mut v, i, lines[i], look.size * 1.25, look) } }
 }
 
-/// Markdown from outside a repository's files, whose links are all whole addresses.
-pub fn markdown(mut v: ui.View<Msg>, key: str, text: str, width: f32) { markdown_in(mut v, key, text, width, .None) }
+/// Markdown from outside a repository's files, whose links are all whole addresses. A bare `#12` in it
+/// is one of `repo`.
+pub fn markdown(mut v: ui.View<Msg>, key: str, text: str, width: f32, repo: str) { markdown_as(mut v, key, text, width, Look { repo: repo.clone() }) }
+
+/// Markdown from a repository's file. As on github.com, a bare `#12` in it is only text.
+pub fn markdown_in(mut v: ui.View<Msg>, key: str, text: str, width: f32, base: LinkBase) { markdown_as(mut v, key, text, width, Look { base: .Some(base.clone()) }) }
 
 /// A light Markdown reading: headings, lists, quotes, links, bold, code blocks and inline code.
 /// Anything else is text. `width` is the room it has.
-pub fn markdown_in(mut v: ui.View<Msg>, key: str, text: str, width: f32, base: Option<LinkBase>) {
-    let usual = Look { base: base.clone() }
+priv fn markdown_as(mut v: ui.View<Msg>, key: str, text: str, width: f32, usual: Look) {
     v.col(key, ui.Box { gap: 6.0 }) { mut v =>
         let code: str = ""
         let fenced = false
@@ -213,9 +219,10 @@ pub fn markdown_in(mut v: ui.View<Msg>, key: str, text: str, width: f32, base: O
             let (masked, codes) = mask_code(l)
             // What the line is shows before its bold and links are read.
             let clean = masked
-            if clean.starts_with("#") {
-                let i: u64 = 0
-                while i < clean.len() && clean.byte(i) == '#' { i += 1 }
+            let i: u64 = 0
+            while i < clean.len() && clean.byte(i) == '#' { i += 1 }
+            // `#12` starts a sentence, not a heading.
+            if i > 0 && i < 7 && clean[i..].starts_with(" ") {
                 rich(mut v, "h$n", clean[i..].trim(), codes, width, Look { size: if i == 1 { 18.0 } else { 15.0 }, face: ui.FACE_SEMIBOLD, ..usual.clone() })
             } else if clean.starts_with("- ") || clean.starts_with("* ") {
                 let inset: f32 = if raw.starts_with("  ") { 20.0 } else { 2.0 }

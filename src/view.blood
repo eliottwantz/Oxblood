@@ -154,7 +154,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                 say(mut v, "a", "+${d.additions}", 12.0, ui.FACE_MEDIUM, GREEN)
                 say(mut v, "d", "−${d.deletions}", 12.0, ui.FACE_MEDIUM, RED)
             }
-            if plain_body(d.body).is_empty() { say(mut v, "no", "No description", 13.0, ui.FACE_REGULAR, FAINT) } else { markdown(mut v, "md", d.body, inner) }
+            if plain_body(d.body).is_empty() { say(mut v, "no", "No description", 13.0, ui.FACE_REGULAR, FAINT) } else { markdown(mut v, "md", d.body, inner, s.pr_repo()) }
         }
         stack_card(s, d, card, mut v)
         checks(s, d, card, mut v)
@@ -186,7 +186,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                     say(mut v, "w", events[i].what, 12.0, ui.FACE_MEDIUM, events[i].color)
                     say(mut v, "t", ago(s.now, events[i].at), 12.0, ui.FACE_REGULAR, FAINT)
                 }
-                if !plain_body(events[i].body).is_empty() { markdown(mut v, "md", events[i].body, inner) }
+                if !plain_body(events[i].body).is_empty() { markdown(mut v, "md", events[i].body, inner, s.pr_repo()) }
             }
             menu_on(mut v, .Said { url: events[i].url.clone(), body: events[i].body.clone() })
         }
@@ -250,7 +250,7 @@ priv fn checks(s: State, d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
             let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(8.0, 5.0), bg: .Some(ui.Color.clear()), hover_bg: if live { .Some(rgb(RAISED)) } else { .None } })
             v.row_ix(o.1, ui.Box { gap: 9.0, align: .Center, style: st }) { mut v =>
                 // A check run by Actions has its page here; others open in the browser.
-                if live { v.on_click(if parse_place(url) is .Some(p) { .Go(p.clone()) } else { .OpenUrl(url.clone()) }) }
+                if live { v.on_click(link_msg(url, .None) ?? .OpenUrl(url.clone())) }
                 v.system_symbol("s", symbol, 14.0, 12.0, 2, .Color { color: rgb(color) })
                 clipped(mut v, "t", if c.context.is_empty() { c.name } else { c.context }, std.num.min<f32>(s.w - s.side_w() - 200.0, 640.0), 12.5, ui.FACE_REGULAR, TEXT)
                 v.space()

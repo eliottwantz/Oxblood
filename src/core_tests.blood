@@ -81,7 +81,7 @@ test "flow breaks at spaces, keeps line breaks and what touches code" {
     assert shown(flow(runs_of(m, c), 90.0) { r => r.text.len().to_f32() * 10.0 }) == "one two |<ab>, x||four|"
     let (n, d) = mask_code("`aa bb` abcdefgh")
     assert shown(flow(runs_of(n, d), 50.0) { r => r.text.len().to_f32() * 10.0 }) == "<aa>|<bb> |abcde|fgh|"
-    assert note_flow("", 60.0).len() == 1 && note_flow("one two three\nfour", 60.0).len() >= 3
+    assert note_flow("", 60.0, "").len() == 1 && note_flow("one two three\nfour", 60.0, "").len() >= 3
 }
 
 test "lang_of falls back for files with no lexer" {
@@ -165,7 +165,7 @@ priv fn drawn(rs: Vec<Run>) -> str {
     out
 }
 
-priv fn read_runs(t: str) -> str { let (m, c) = mask_code(t); drawn(rich_runs(m, c)) }
+priv fn read_runs(t: str) -> str { let (m, c) = mask_code(t); drawn(rich_runs(m, c, "me/it")) }
 priv fn ranked(p: str, q: str) -> u64 { file_rank(p, q) ?? 999_999 }
 
 test "bold, links and addresses read as what they are" {
@@ -174,6 +174,19 @@ test "bold, links and addresses read as what they are" {
     assert read_runs("see https://x.io/a, or <https://y.io>.") == "see |https://x.io/a→https://x.io/a|, or |https://y.io→https://y.io|.|"
     // What isn't finished stays as it's written.
     assert read_runs("2 ** 3 [x] a[1] [b](") == "2 ** 3 [x] a[1] [b](|"
+}
+
+test "numbers read as links to pull requests" {
+    assert read_runs("#12, (o/r-a.b#3) and **#4**.") == "#12→ref:me/it#12|, (|o/r-a.b#3→ref:o/r-a.b#3|) and |*#4→ref:me/it#4|.|"
+    assert read_runs("[#1](https://x/y) `#2`") == "#1→https://x/y| |`#2|"
+    for t in ["it&#39;s", "a#1", "a/b/c#1", "#0", "#1a", "# 1", "#", "x##1", "#12345678901"] { assert read_runs(t) == "$t|" }
+    let (m, c) = mask_code("#1 a/b#2")
+    assert drawn(rich_runs(m, c, "")) == "#1 |a/b#2→ref:a/b#2|"
+    assert link_msg("ref:a/b#2", .None) is .Some(.Follow(_)) && link_msg("https://www.github.com/o/r/pull/3", .None) is .Some(.Go(.Pr(_)))
+    assert link_msg("https://x.io/?u=github.com/o/r/pull/3", .None) is .Some(.OpenUrl(_))
+    // A comment on a line reads them too, but not in a block of code.
+    let lines = note_flow("**see** #5\n```\n**kw #6\n```", 900.0, "o/r")
+    assert lines.len() == 4 && drawn(lines[0]) == "*see| |#5→ref:o/r#5|" && drawn(lines[2]) == "**kw #6|"
 }
 
 test "a file's links lead to other files, and only the web leaves the app" {

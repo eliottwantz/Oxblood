@@ -198,7 +198,7 @@ pub fn State.picks(s: State) -> Vec<Cmd> {
     if s.picker is .Some(p) { if !(p.from is .All) { return s.picks_in(p.from, q) } }
     let all = s.commands()
     if q.is_empty() { return all }
-    if parse_ref(q) is .Some(pr) { return [Cmd { label: "Open ${pr.label()}", msg: .OpenPr(pr.clone()) }] }
+    if parse_ref(q) is .Some(pr) { return [Cmd { label: "Open ${pr.label()}", msg: .Follow(pr.clone()) }] }
     if parse_place(q) is .Some(p) {
         let to = if p == repo_place(p.repo(), .Code) { s.repo_start(p.repo()) } else { p.clone() }
         return [Cmd { label: "Open ${p.url().replace("https://github.com/", "")}", msg: .Go(move to) }]

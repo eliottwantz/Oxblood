@@ -131,7 +131,7 @@ priv fn code_row(s: State, r: u64, line: u64, from: u64, to: u64, first: bool, g
 
 /// Body lines at the fixed height `thread_h` and `draft_h` count on.
 priv fn note_lines(s: State, body: str, mut v: ui.View<Msg>) {
-    let lines = note_flow(body, s.note_w() - 24.0)
+    let lines = note_flow(body, s.note_w() - 24.0, s.pr_repo())
     v.col("body", ui.Box {}) { mut v => for i in 0..lines.len() { run_line(mut v, i, lines[i], NOTE_LINE_H, Look {}) } }
 }
 
