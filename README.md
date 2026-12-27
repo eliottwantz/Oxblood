@@ -111,14 +111,17 @@ checks, then builds, signs and notarizes it. Intel Macs aren't supported.
 
 Once per Mac, with a paid Apple Developer account:
 
-1. In Xcode › Settings › Accounts › Manage Certificates, add a **Developer ID Application** certificate.
+1. Sign in to Xcode, in Settings › Accounts. Apple can keep the **Developer ID Application** certificate's key and
+   sign with it itself, so the certificate needn't be in your keychain.
 2. Save a login for Apple's notary service, using an [app-specific password](https://support.apple.com/102654):
-   `xcrun notarytool store-credentials oxblood`
+   `xcrun notarytool store-credentials notary-profile`
+
+To sign with another team, set `OXBLOOD_TEAM_ID`.
 
 For each release, raise `version` in `package.blood`, commit, and push if you use `--draft`. Then:
 
 ```sh
-scripts/release.sh --rehearse   # everything but Apple's part; needs no certificate
+scripts/release.sh --rehearse   # everything but Apple's part
 scripts/release.sh              # builds build/release/Oxblood-VERSION.dmg
 scripts/release.sh --draft      # also uploads it to a draft release on GitHub, for you to publish
 ```

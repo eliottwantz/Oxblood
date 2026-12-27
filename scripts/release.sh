@@ -11,10 +11,13 @@ usage: scripts/release.sh [--draft | --rehearse]
   --draft      also uploads it to a draft release on GitHub, for you to publish
   --rehearse   does everything but Apple's part and the upload; the DMG isn't for sharing
 
-OXBLOOD_SIGN_ID          which certificate, if you have several "Developer ID Application" ones
-OXBLOOD_NOTARY_PROFILE   the saved notarization login (default: oxblood)
+OXBLOOD_TEAM_ID          the Apple Developer team that signs it (default: TU3N92HFXF)
+OXBLOOD_NOTARY_PROFILE   the saved notarization login (default: notary-profile)
 TEXT
 }
+PLIST='<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">'
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf 'release: %s\n' "$*" >&2; exit 1; }
 
@@ -35,22 +38,12 @@ TAG=v$VERSION
 OUT=build/release
 APP=$OUT/Oxblood.app
 DMG=$OUT/Oxblood-$VERSION.dmg
-PROFILE=${OXBLOOD_NOTARY_PROFILE:-oxblood}
-SIGN=(--force)
+PROFILE=${OXBLOOD_NOTARY_PROFILE:-notary-profile}
+TEAM=${OXBLOOD_TEAM_ID:-TU3N92HFXF}
 
 # Everything that can be wrong is checked before the slow part.
-if $REHEARSE; then
-  SIGN+=(--sign -)
-else
+if ! $REHEARSE; then
   [[ -z $(git status --porcelain) ]] || die "commit your changes first, so the release matches a commit"
-  ID=${OXBLOOD_SIGN_ID:-}
-  if [[ -z $ID ]]; then
-    IDS=$(security find-identity -v -p codesigning | awk '/"Developer ID Application:/ {print $2}')
-    [[ -n $IDS ]] || die "no \"Developer ID Application\" certificate on this Mac. Make one in Xcode › Settings › Accounts › Manage Certificates, or try --rehearse"
-    [[ $(wc -l <<<"$IDS") -eq 1 ]] || die "you have several Developer ID certificates. Put the one to use in OXBLOOD_SIGN_ID"
-    ID=$IDS
-  fi
-  SIGN+=(--timestamp --sign "$ID")
   xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null ||
     die "can't sign in to Apple's notary service. To save a login: xcrun notarytool store-credentials $PROFILE"
 fi
@@ -71,30 +64,93 @@ blood lint
 say "Building $VERSION"
 scripts/package.sh --out "$OUT"
 
-say "Signing"
-codesign "${SIGN[@]}" --options runtime "$APP"
-codesign --verify --strict --verbose=2 "$APP"
-ARCHS=$(lipo -archs "$APP/Contents/MacOS/Oxblood")
-[[ $ARCHS == arm64 ]] || die "the app should be built for Apple silicon, not $ARCHS"
-
-say "Making the DMG"
-rm -f "$DMG" "$DMG.sha256"
-! $REHEARSE || DMG=$OUT/Oxblood-$VERSION-rehearsal.dmg
 TMP=$(mktemp -d)
 DONE=false
 finish() {
   hdiutil detach -quiet "$TMP/mount" 2>/dev/null || true
-  rm -rf "$TMP/files"
-  rmdir "$TMP/mount" "$TMP" 2>/dev/null || true
+  # A disk image that's still mounted there must not be deleted from.
+  rmdir "$TMP/mount" 2>/dev/null || true
+  [[ -e $TMP/mount ]] || rm -rf "$TMP"
   # One that failed on the way shouldn't be shared by mistake.
   $DONE || rm -f "$DMG"
 }
 trap finish EXIT
+
+# Apple keeps the Developer ID key and signs with it, so codesign can't. Only Xcode can ask for that, when it
+# exports an archive. This one is made by hand, around the app.
+sign_app() {
+  local archive=$TMP/Oxblood.xcarchive id
+  id=$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")
+  mkdir -p "$archive/Products/Applications"
+  ditto "$APP" "$archive/Products/Applications/Oxblood.app"
+  cat > "$archive/Info.plist" <<XML
+$PLIST<dict>
+  <key>ArchiveVersion</key><integer>2</integer>
+  <key>Name</key><string>Oxblood</string>
+  <key>SchemeName</key><string>Oxblood</string>
+  <key>CreationDate</key><date>$(date -u +%Y-%m-%dT%H:%M:%SZ)</date>
+  <key>ApplicationProperties</key><dict>
+    <key>ApplicationPath</key><string>Applications/Oxblood.app</string>
+    <key>Architectures</key><array><string>arm64</string></array>
+    <key>CFBundleIdentifier</key><string>$id</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$VERSION</string>
+    <key>Team</key><string>$TEAM</string>
+  </dict>
+</dict></plist>
+XML
+  cat > "$TMP/export.plist" <<XML
+$PLIST<dict>
+  <key>method</key><string>developer-id</string>
+  <key>destination</key><string>export</string>
+  <key>signingStyle</key><string>automatic</string>
+  <key>teamID</key><string>$TEAM</string>
+</dict></plist>
+XML
+  xcodebuild -exportArchive -quiet -archivePath "$archive" -exportPath "$TMP/export" -exportOptionsPlist "$TMP/export.plist" ||
+    die "Xcode couldn't sign the app. Check that it's signed in to team $TEAM, and that the team's Developer ID Application certificate hasn't expired"
+  rm -rf "$APP"
+  ditto "$TMP/export/Oxblood.app" "$APP"
+  codesign --verify --strict -R "=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists \
+    and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = $TEAM" "$APP" ||
+    die "the app isn't signed with the team's Developer ID"
+}
+
+# notarytool can exit 0 for something refused, so the status decides.
+notarize() {
+  local result
+  result=$(xcrun notarytool submit "$1" --keychain-profile "$PROFILE" --wait --output-format json) || die "notarizing failed: $result"
+  if [[ $(plutil -extract status raw -o - - <<<"$result") != Accepted ]]; then
+    xcrun notarytool log "$(plutil -extract id raw -o - - <<<"$result")" --keychain-profile "$PROFILE" >&2 || true
+    die "Apple refused ${1##*/}. The reasons are above"
+  fi
+}
+
+say "Signing"
+rm -f "$DMG" "$DMG.sha256"
+# Apple only notarizes apps with the hardened runtime. Xcode's export keeps it, but doesn't add it.
+codesign --force --options runtime --sign - "$APP"
+if $REHEARSE; then DMG=$OUT/Oxblood-$VERSION-rehearsal.dmg; else sign_app; fi
+codesign --verify --strict --verbose=2 "$APP"
+SIGNED=$(codesign -dv "$APP" 2>&1)
+[[ $SIGNED =~ flags=[^[:space:]]*runtime ]] || die "the app is signed without the hardened runtime"
+ARCHS=$(lipo -archs "$APP/Contents/MacOS/Oxblood")
+[[ $ARCHS == arm64 ]] || die "the app should be built for Apple silicon, not $ARCHS"
+
+if ! $REHEARSE; then
+  say "Notarizing the app (Apple usually takes a few minutes)"
+  ditto -c -k --keepParent "$APP" "$TMP/Oxblood.zip"
+  notarize "$TMP/Oxblood.zip"
+  # With Apple's answer inside, the app opens offline too, wherever it's copied.
+  xcrun stapler staple "$APP"
+  spctl --assess --type execute --verbose=2 "$APP"
+fi
+
+say "Making the DMG"
 mkdir "$TMP/files" "$TMP/mount"
 ditto "$APP" "$TMP/files/Oxblood.app"
 ln -s /Applications "$TMP/files/Applications"
 hdiutil create -quiet -ov -volname Oxblood -fs HFS+ -format UDZO -srcfolder "$TMP/files" "$DMG"
-codesign "${SIGN[@]}" "$DMG"
 
 # What people will copy out of it has to be intact.
 hdiutil attach -quiet -readonly -nobrowse -mountpoint "$TMP/mount" "$DMG"
@@ -107,15 +163,10 @@ if $REHEARSE; then
   exit 0
 fi
 
-say "Notarizing (Apple usually takes a few minutes)"
-# This covers the app inside too. notarytool can exit 0 for a refused DMG, so the status decides.
-RESULT=$(xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait --output-format json) || die "notarizing failed: $RESULT"
-if [[ $(plutil -extract status raw -o - - <<<"$RESULT") != Accepted ]]; then
-  xcrun notarytool log "$(plutil -extract id raw -o - - <<<"$RESULT")" --keychain-profile "$PROFILE" >&2 || true
-  die "Apple refused the DMG. The reasons are above"
-fi
+say "Notarizing the DMG"
+notarize "$DMG"
 xcrun stapler staple "$DMG"
-spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+xcrun stapler validate "$DMG"
 (cd "$OUT" && shasum -a 256 "${DMG##*/}" > "${DMG##*/}.sha256")
 DONE=true
 say "Ready to share: $DMG"
