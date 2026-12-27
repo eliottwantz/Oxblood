@@ -3,10 +3,10 @@ namespace oxblood
 
 pub fn symbol_button(mut v: ui.View<Msg>, key: str, symbol: str, label: str, on: bool, move msg: Msg) {
     let st = v.style(ui.Style { radius: 6.0, bg: .Some(ui.Color.clear()), hover_bg: if on { .Some(rgb(RAISED)) } else { .None }, opacity: if on { 1.0 } else { 0.35 } })
-    v.row(key, ui.Box { w: .Fixed(26.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: st }) { mut v =>
+    v.row(key, ui.Box { w: .Fixed(30.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: st }) { mut v =>
         if on { v.on_click(move msg) }
         v.describe(if on { 0 } else { ui.DISABLED }, label)
-        v.system_symbol("s", symbol, 16.0, 13.0, 2, .Color { color: rgb(MUTED) })
+        v.system_symbol("s", symbol, 22.0, 15.5, 2, .Color { color: rgb(MUTED) })
     }
 }
 
@@ -100,7 +100,7 @@ priv fn side_slot(s: State, ix: u64, slot: Slot, mut v: ui.View<Msg>) {
 
 pub fn sidebar(s: State, mut v: ui.View<Msg>) {
     v.col("side", ui.Box { w: .Fixed(SIDE_W - 1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)) }) }) { mut v =>
-        v.row("top", ui.Box { h: .Fixed(44.0), align: .Center, gap: 2.0, pad: ui.Insets { left: 10.0, right: 8.0 } }) { mut v =>
+        v.row("top", ui.Box { h: .Fixed(44.0), align: .Center, gap: 2.0, pad: ui.Insets { left: 5.0, right: 8.0 } }) { mut v =>
             symbol_button(mut v, "back", "chevron.left", "Back", s.back.len() > 0, .Back)
             symbol_button(mut v, "on", "chevron.right", "Forward", s.ahead.len() > 0, .Forward)
             v.space()

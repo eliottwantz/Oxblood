@@ -529,6 +529,9 @@ pub fn problem(s: State, why: str, mut v: ui.View<Msg>) {
     }
 }
 
+/// The middle of the window's close, minimize and zoom buttons.
+const LIGHTS_Y: f32 = 16.0
+
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let none = ui.Mods {}
     v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(BG)), color: .Some(rgb(TEXT)) }) }) { mut v =>
@@ -546,7 +549,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             main_pane(s, mut v)
         }
         // Beside the window's own buttons, so it's there while the sidebar isn't.
-        v.row("bar", ui.Box { h: .Fixed(TOP_H), align: .Center, pad: ui.Insets { left: 78.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        v.row("bar", ui.Box { h: .Fixed(LIGHTS_Y * 2.0), align: .Center, pad: ui.Insets { left: 80.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
             symbol_button(mut v, "side", "sidebar.left", if s.prefs.side_hidden { "Show the sidebar" } else { "Hide the sidebar" }, true, .Pref(.Side))
         }
         if s.reviewing { review_panel(s, mut v) }
