@@ -31,7 +31,7 @@ scripts/package.sh             # builds build/Oxblood.app
 scripts/package.sh --install   # also copies it to /Applications
 ```
 
-The app is signed for this Mac only. To give it to someone else, sign and notarize it.
+This build is signed for your Mac only. To share the app, see [Release it](#release-it).
 
 ## Keys
 
@@ -103,6 +103,27 @@ and `look.blood` draw it; `prose.blood` wraps text that has inline code;
 logs, `side_view.blood` draws the sidebar, and `settings.blood` holds what you customize.
 `cache.blood` keeps answers and avatars in `~/Library/Caches/Oxblood`, for a month and up to 300 MB. It's safe to
 delete.
+
+## Release it
+
+`scripts/release.sh` makes a DMG that opens on any Apple silicon Mac with macOS 15 or later. It runs the
+checks, then builds, signs and notarizes it. Intel Macs aren't supported.
+
+Once per Mac, with a paid Apple Developer account:
+
+1. In Xcode › Settings › Accounts › Manage Certificates, add a **Developer ID Application** certificate.
+2. Save a login for Apple's notary service, using an [app-specific password](https://support.apple.com/102654):
+   `xcrun notarytool store-credentials oxblood`
+
+For each release, raise `version` in `package.blood`, commit, and push if you use `--draft`. Then:
+
+```sh
+scripts/release.sh --rehearse   # everything but Apple's part; needs no certificate
+scripts/release.sh              # builds build/release/Oxblood-VERSION.dmg
+scripts/release.sh --draft      # also uploads it to a draft release on GitHub, for you to publish
+```
+
+People who use the app need `gh`, signed in.
 
 ## Limits
 
