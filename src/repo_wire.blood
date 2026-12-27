@@ -67,6 +67,18 @@ pub fn Entry.is_module(e: Entry) -> bool { e.mode == "160000" }
 @derive(std.Json) pub struct PullsData { pub repo: Option<PullsRepo> = .None }
 @derive(std.Json) pub struct PullsReply { pub data: Option<PullsData> = .None }
 
+/// What a tag points at. An annotated tag names a commit through `of`; a plain one is the commit.
+@derive(std.Json) pub struct TagTarget { pub oid: str = "", pub headline: str = "", pub at: str = "", pub of: Option<Commit> = .None }
+@derive(std.Json) pub struct Tag { pub name: str = "", pub target: TagTarget = TagTarget {} }
+/// The tagged commit: its hash, first line and time. Empty when the tag is on something else.
+pub fn Tag.commit(t: Tag) -> Commit {
+    if t.target.of is .Some(c) { c.clone() } else { Commit { oid: t.target.oid.clone(), headline: t.target.headline.clone(), at: t.target.at.clone() } }
+}
+@derive(std.Json) pub struct TagPage { pub page: PageInfo = PageInfo {}, pub nodes: Vec<Tag> = [] }
+@derive(std.Json) pub struct TagsRepo { pub tags: TagPage = TagPage {} }
+@derive(std.Json) pub struct TagsData { pub repo: Option<TagsRepo> = .None }
+@derive(std.Json) pub struct TagsReply { pub data: Option<TagsData> = .None }
+
 @derive(std.Json) pub struct WfRun {
     pub id: u64 = 0
     pub name: Option<str> = .None

@@ -2,13 +2,13 @@
 namespace oxblood
 
 @derive(Copy, Eq, Show)
-pub enum RepoTab { Code, Pulls, Actions, Releases }
+pub enum RepoTab { Code, Pulls, Actions, Releases, Tags }
 
 /// The name saved in the settings.
-pub fn RepoTab.id(t: RepoTab) -> str { match t { .Code => "code", .Pulls => "pulls", .Actions => "actions", .Releases => "releases" } }
-pub fn RepoTab.title(t: RepoTab) -> str { match t { .Code => "Code", .Pulls => "Pull requests", .Actions => "Actions", .Releases => "Releases" } }
+pub fn RepoTab.id(t: RepoTab) -> str { match t { .Code => "code", .Pulls => "pulls", .Actions => "actions", .Releases => "releases", .Tags => "tags" } }
+pub fn RepoTab.title(t: RepoTab) -> str { match t { .Code => "Code", .Pulls => "Pull requests", .Actions => "Actions", .Releases => "Releases", .Tags => "Tags" } }
 pub fn RepoTab.of(id: str) -> Option<RepoTab> {
-    match id { "code" => .Some(.Code), "pulls" => .Some(.Pulls), "actions" => .Some(.Actions), "releases" => .Some(.Releases), _ => .None }
+    match id { "code" => .Some(.Code), "pulls" => .Some(.Pulls), "actions" => .Some(.Actions), "releases" => .Some(.Releases), "tags" => .Some(.Tags), _ => .None }
 }
 
 @derive(Eq, Show)
@@ -56,6 +56,7 @@ pub fn Place.url(p: Place) -> str {
                 .Pulls => "$base/pulls"
                 .Actions => "$base/actions"
                 .Releases => if path.is_empty() { "$base/releases" } else { "$base/releases/tag/${enc_path(path)}" }
+                .Tags => "$base/tags"
             }
         }
     }
@@ -97,6 +98,7 @@ pub fn parse_place(text: str) -> Option<Place> {
     if !linked { return .None }
     match parts[2] {
         "pulls" => .Some(repo_place(name, .Pulls))
+        "tags" => .Some(repo_place(name, .Tags))
         "actions" => {
             if parts.len() > 4 && parts[3] == "runs" {
                 let id = number_of(parts[4])

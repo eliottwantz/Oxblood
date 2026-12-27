@@ -92,8 +92,9 @@ pub fn dot(mut v: ui.View<Msg>, key: str, color: u32) {
     v.rect(key, ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { bg: .Some(rgb(color)), corners: .Circle }) })
 }
 
-/// A login's first letter on a color of its own.
-pub fn face(mut v: ui.View<Msg>, key: str, login: str, size: f32) {
+/// Someone's avatar, or until it's here their first letter on a color of its own.
+pub fn face(s: State, mut v: ui.View<Msg>, key: str, login: str, size: f32) {
+    for f in s.faces { if f.login == login && !f.image.is_none() { ui.kit.avatar_image(mut v, key, f.image, size, .Circle); return } }
     let tints: [u32; 6] = [0x8E3B5E, 0x3F5E9E, 0x2F7A66, 0x8A5A2B, 0x6A4BA3, 0x4B6B2F]
     let sum: u64 = 0
     for i in 0..login.len() { sum += login.byte(i).to_u64() }

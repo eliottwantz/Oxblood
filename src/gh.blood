@@ -6,7 +6,7 @@ namespace oxblood
 @derive(Copy, Eq, Show)
 pub enum Call {
     Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open, Diff, Merge, Status
-    Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Run, Jobs, Log, RunAct
+    Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar
 }
 
 /// One command for a worker. `seq` names the pull request view it belongs to, so an answer that
@@ -19,6 +19,8 @@ pub struct Job {
     pub stdin: str = ""
     /// Names what a read asks for, so its answer can be kept and matched. Empty for a change.
     pub key: str = ""
+    /// Nothing is in memory for it, so what's saved on disk is worth showing meanwhile.
+    pub recall: bool = false
 }
 
 pub struct Answer {
@@ -47,7 +49,7 @@ priv const INBOX: str = "query { viewer { login } requested: search(query: \"is:
 
 priv const SEARCH: str = "query($$q: String!) { found: search(query: $$q, type: ISSUE, first: 50) { nodes { ...brief } } } "
 
-priv const DETAIL: str = "query($$owner: String!, $$name: String!, $$number: Int!) { repo: repository(owner: $$owner, name: $$name) { permission: viewerPermission default_method: viewerDefaultMergeMethod can_merge: mergeCommitAllowed can_squash: squashMergeAllowed can_rebase: rebaseMergeAllowed pr: pullRequest(number: $$number) { id number title body url state is_draft: isDraft mergeable merge_state: mergeStateStatus has_queue: isMergeQueueEnabled is_queued: isInMergeQueue created_at: createdAt additions deletions changed_files: changedFiles head: headRefOid base_ref: baseRefName head_ref: headRefName review_decision: reviewDecision can_update: viewerCanUpdate can_close: viewerCanClose can_reopen: viewerCanReopen author { login } commits(last: 1) { nodes { commit { rollup: statusCheckRollup { state contexts(first: 100) { total: totalCount nodes { ... on CheckRun { name status conclusion url: detailsUrl } ... on StatusContext { context state url: targetUrl } } } } } } } reviews(last: 60) { nodes { author { login } state body url created_at: createdAt } } comments(last: 60) { nodes { author { login } body url created_at: createdAt } } threads: reviewThreads(first: 100) { nodes { id is_resolved: isResolved is_outdated: isOutdated path line side: diffSide comments(first: 50) { nodes { author { login } body url created_at: createdAt } } } } files(first: 100) { nodes { path viewed: viewerViewedState } } stack { entries(first: 100) { nodes { position pr: pullRequest { number title state is_draft: isDraft base_ref: baseRefName mergeable merge_state: mergeStateStatus } } } } } } }"
+priv const DETAIL: str = "query($$owner: String!, $$name: String!, $$number: Int!) { repo: repository(owner: $$owner, name: $$name) { permission: viewerPermission default_method: viewerDefaultMergeMethod can_merge: mergeCommitAllowed can_squash: squashMergeAllowed can_rebase: rebaseMergeAllowed pr: pullRequest(number: $$number) { id number title body url state is_draft: isDraft mergeable merge_state: mergeStateStatus has_queue: isMergeQueueEnabled is_queued: isInMergeQueue created_at: createdAt additions deletions changed_files: changedFiles head: headRefOid base_ref: baseRefName head_ref: headRefName review_decision: reviewDecision can_update: viewerCanUpdate can_close: viewerCanClose can_reopen: viewerCanReopen author { login avatar: avatarUrl(size: 48) } commits(last: 1) { nodes { commit { rollup: statusCheckRollup { state contexts(first: 100) { total: totalCount nodes { ... on CheckRun { name status conclusion url: detailsUrl } ... on StatusContext { context state url: targetUrl } } } } } } } reviews(last: 60) { nodes { author { login avatar: avatarUrl(size: 48) } state body url created_at: createdAt } } comments(last: 60) { nodes { author { login avatar: avatarUrl(size: 48) } body url created_at: createdAt } } threads: reviewThreads(first: 100) { nodes { id is_resolved: isResolved is_outdated: isOutdated path line side: diffSide comments(first: 50) { nodes { author { login avatar: avatarUrl(size: 48) } body url created_at: createdAt } } } } files(first: 100) { nodes { path viewed: viewerViewedState } } stack { entries(first: 100) { nodes { position pr: pullRequest { number title state is_draft: isDraft base_ref: baseRefName mergeable merge_state: mergeStateStatus } } } } } } }"
 
 priv const REPLY: str = "mutation($$id: ID!, $$body: String!) { addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $$id, body: $$body }) { comment { id } } }"
 priv const RESOLVE: str = "mutation($$id: ID!) { resolveReviewThread(input: { threadId: $$id }) { thread { id } } }"
@@ -60,7 +62,7 @@ priv fn graphql(call: Call, seq: u64, move query: str, move variables: Vars) -> 
     Job { call, seq, args: ["api", "graphql", "--input", "-"], stdin: move body }
 }
 
-pub fn inbox_job() -> Job { graphql(.Inbox, 0, "${INBOX}${BRIEF}", Vars {}) }
+pub fn inbox_job() -> Job { read(graphql(.Inbox, 0, "${INBOX}${BRIEF}", Vars {})) }
 
 pub fn search_job(q: str, seq: u64) -> Job {
     graphql(.Search, seq, "${SEARCH}${BRIEF}", Vars { q: q.clone() })
@@ -76,8 +78,11 @@ pub fn files_job(pr: PrRef, seq: u64) -> Job {
 }
 
 /// The whole pull request as one diff. It has the large files that `files_job` leaves out.
-pub fn diff_job(pr: PrRef, seq: u64) -> Job {
-    Job { call: .Diff, seq, args: ["api", "-H", "Accept: application/vnd.github.diff", "repos/${pr.repo}/pulls/${pr.number}"] }
+///
+/// `head` is the commit it's of, so that a kept one never shows with another commit's files.
+pub fn diff_job(pr: PrRef, seq: u64, head: str) -> Job {
+    let key: str = if head.is_empty() { "" } else { "Diff ${pr.label()} at $head" }
+    Job { call: .Diff, seq, key: move key, args: ["api", "-H", "Accept: application/vnd.github.diff", "repos/${pr.repo}/pulls/${pr.number}"] }
 }
 
 /// Starts a merge. This is the only merge request that works for stacks, where it takes the open
@@ -134,7 +139,9 @@ pub fn open_job(url: str) -> Job {
 
 priv const REPOS: str = "query($$after: String) { viewer { repos: repositories(first: 100, after: $$after, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], orderBy: { field: PUSHED_AT, direction: DESC }) { total: totalCount page: pageInfo { more: hasNextPage end: endCursor } nodes { name: nameWithOwner is_private: isPrivate is_archived: isArchived is_fork: isFork description pushed_at: pushedAt stars: stargazerCount language: primaryLanguage { name } } } } }"
 
-priv const INFO: str = "query($$owner: String!, $$name: String!, $$rev: String!) { repo: repository(owner: $$owner, name: $$name) { name: nameWithOwner description permission: viewerPermission is_private: isPrivate is_fork: isFork is_archived: isArchived stars: stargazerCount forks: forkCount language: primaryLanguage { name } license: licenseInfo { name: spdxId } default_ref: defaultBranchRef { name } heads: refs(refPrefix: \"refs/heads/\", first: 100) { total: totalCount nodes { name } } tags: refs(refPrefix: \"refs/tags/\", first: 100, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { total: totalCount nodes { name } } latest: latestRelease { tag: tagName } open_pulls: pullRequests(states: OPEN) { total: totalCount } releases { total: totalCount } commit: object(expression: $$rev) { ... on Commit { oid headline: messageHeadline at: committedDate author { name user { login } } } } } }"
+priv const INFO: str = "query($$owner: String!, $$name: String!, $$rev: String!) { repo: repository(owner: $$owner, name: $$name) { name: nameWithOwner description permission: viewerPermission is_private: isPrivate is_fork: isFork is_archived: isArchived stars: stargazerCount forks: forkCount language: primaryLanguage { name } license: licenseInfo { name: spdxId } default_ref: defaultBranchRef { name } heads: refs(refPrefix: \"refs/heads/\", first: 100) { total: totalCount nodes { name } } tags: refs(refPrefix: \"refs/tags/\", first: 100, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { total: totalCount nodes { name } } latest: latestRelease { tag: tagName } open_pulls: pullRequests(states: OPEN) { total: totalCount } releases { total: totalCount } commit: object(expression: $$rev) { ... on Commit { oid headline: messageHeadline at: committedDate author { name user { login avatar: avatarUrl(size: 48) } } } } } }"
+
+priv const TAG_LIST: str = "query($$owner: String!, $$name: String!, $$after: String) { repo: repository(owner: $$owner, name: $$name) { tags: refs(refPrefix: \"refs/tags/\", first: 50, after: $$after, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { page: pageInfo { more: hasNextPage end: endCursor } nodes { name target { ... on Commit { oid headline: messageHeadline at: committedDate } ... on Tag { of: target { ... on Commit { oid headline: messageHeadline at: committedDate } } } } } } } }"
 
 priv const PULLS: str = "query($$owner: String!, $$name: String!, $$after: String, $$states: [PullRequestState!]) { repo: repository(owner: $$owner, name: $$name) { pulls: pullRequests(states: $$states, first: 50, after: $$after, orderBy: { field: UPDATED_AT, direction: DESC }) { page: pageInfo { more: hasNextPage end: endCursor } nodes { ...brief } } } } "
 
@@ -145,6 +152,11 @@ pub fn info_job(repo: str, rev: str) -> Job {
     let at = PrRef { repo: repo.clone(), number: 0 }
     // `^{commit}` goes from an annotated tag to what it tags.
     read(graphql(.Info, 0, INFO.clone(), Vars { owner: at.owner(), name: at.name(), rev: "${if rev.is_empty() { "HEAD" } else { rev }}^{commit}" }))
+}
+
+pub fn tags_job(repo: str, after: str) -> Job {
+    let at = PrRef { repo: repo.clone(), number: 0 }
+    read(graphql(.Tags, 0, TAG_LIST.clone(), Vars { owner: at.owner(), name: at.name(), after: after.clone() }))
 }
 
 pub fn pulls_job(repo: str, state: str, after: str) -> Job {
@@ -175,6 +187,13 @@ pub fn release_job(repo: str, tag: str) -> Job { get(.Releases, "repos/$repo/rel
 pub fn run_info_job(repo: str, id: u64) -> Job { get(.Run, "repos/$repo/actions/runs/$id") }
 pub fn jobs_job(repo: str, id: u64) -> Job { get(.Jobs, "repos/$repo/actions/runs/$id/jobs?per_page=100") }
 pub fn log_job(repo: str, job: u64) -> Job { get(.Log, "repos/$repo/actions/jobs/$job/logs") }
+
+const AVATARS: str = "https://avatars.githubusercontent.com/"
+
+/// Fetches an avatar. `None` for an address that isn't GitHub's own.
+pub fn avatar_job(url: str) -> Option<Job> {
+    if url.starts_with(AVATARS) { .Some(Job { call: .Avatar, seq: 0, program: "curl", args: [url.clone()], key: url.clone() }) } else { .None }
+}
 
 /// `what` is rerun, rerun-failed-jobs or cancel.
 pub fn run_act_job(repo: str, id: u64, what: str) -> Job { Job { call: .RunAct, seq: id, args: ["api", "--method", "POST", "repos/$repo/actions/runs/$id/$what"] } }

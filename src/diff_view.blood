@@ -140,7 +140,7 @@ priv fn thread_row(s: State, r: u64, t: Thread, mut v: ui.View<Msg>) {
                     let c = t.comments.nodes[i]
                     v.col_ix(i, ui.Box { pad: ui.Insets { bottom: 10.0 } }) { mut v =>
                         v.row("who", ui.Box { h: .Fixed(20.0), gap: 7.0, align: .Center }) { mut v =>
-                            face(mut v, "f", login_of(c.author), 16.0)
+                            face(s, mut v, "f", login_of(c.author), 16.0)
                             say(mut v, "n", login_of(c.author), 12.0, ui.FACE_SEMIBOLD, TEXT)
                             say(mut v, "t", ago(s.now, c.created_at), 11.0, ui.FACE_REGULAR, FAINT)
                             if i == 0 && t.is_outdated { pill(mut v, "old", "Outdated", AMBER) }

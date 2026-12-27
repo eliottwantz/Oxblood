@@ -176,7 +176,12 @@ pub enum Msg {
     StepStack { up: bool }
     Reload
     ClearNotice
+    /// An avatar is ready to draw. One that couldn't be read has no image.
+    Drawn { url: str, image: ui.ImageId }
 }
+
+/// Someone's avatar. `file` is where it's saved once it's here, and `image` is set once it's drawn from.
+pub struct Face { pub login: str, pub url: str, pub file: str = "", pub image: ui.ImageId = ui.ImageId.none() }
 
 pub struct State {
     pub w: f32 = 1360.0
@@ -198,6 +203,9 @@ pub struct State {
     pub pr: Option<PrRef> = .None
     pub detail: Option<Detail> = .None
     pub detail_busy: bool = false
+    /// What shows was kept from earlier, and GitHub hasn't said yet whether it still holds.
+    pub detail_old: bool = false
+    pub files_old: bool = false
     pub files: Vec<File> = []
     pub files_busy: bool = false
     /// Large diffs were asked for, so a reload fetches them again.
@@ -253,6 +261,7 @@ pub struct State {
     pub page: RepoPage = RepoPage {}
     pub run: RunPage = RunPage {}
     pub kept: Vec<Kept> = []
+    pub faces: Vec<Face> = []
     /// When running things were last asked about.
     pub polled: i64 = 0
     /// The checks card lists the ones that passed too.
@@ -306,9 +315,31 @@ pub fn State.is_open(s: State) -> bool {
     d.state == "OPEN"
 }
 
+/// The page shows an earlier copy, so nothing on it may be approved or merged yet.
+pub fn State.is_old(s: State) -> bool { s.detail_old || s.files_old }
+priv fn State.old_text(s: State) -> str { if s.detail_busy || s.files_busy { "Checking for new commits…" } else { "This is an earlier copy. Reload it first." } }
+
+/// Asks for someone's avatar, once.
+pub fn State.want_face(mut s: State, a: Option<Actor>) {
+    let .Some(x) = a else { return }
+    for f in s.faces { if f.login == x.login && f.url == x.avatar { return } }
+    let .Some(job) = avatar_job(x.avatar) else { return }
+    s.faces.retain { f => f.login != x.login }
+    s.faces.push(Face { login: x.login.clone(), url: x.avatar.clone() })
+    s.outbox.push(job.clone())
+}
+
+priv fn State.want_faces(mut s: State, d: Detail) {
+    s.want_face(d.author)
+    for r in d.reviews.nodes { s.want_face(r.author) }
+    for c in d.comments.nodes { s.want_face(c.author) }
+    for t in d.threads.nodes { for c in t.comments.nodes { s.want_face(c.author) } }
+}
+
 /// Why the review can't be sent yet, or "" when it can.
 pub fn State.submit_block(s: State) -> str {
     let body = !s.summary.is_blank()
+    if s.is_old() { return s.old_text() }
     match s.verdict {
         .Approve => if s.is_mine() { "You can't approve your own pull request" } else { "" }
         .RequestChanges => if s.is_mine() { "You can't request changes on your own pull request" } else if body { "" } else { "Say what needs to change" }
@@ -381,6 +412,7 @@ pub fn State.merge_prs(s: State) -> Vec<StackPr> {
 /// Why this can't be merged yet, or "" when GitHub would take it.
 pub fn State.merge_block(s: State) -> str {
     let .Some(d) = s.detail else { return "Still loading" }
+    if s.is_old() { return s.old_text() }
     if s.merging is .Some(m) && s.pr != .Some(m.pr.clone()) { return "#${m.pr.number} is still merging" }
     if d.is_queued { return "This is already in the merge queue" }
     for p in s.merge_prs() {
@@ -627,9 +659,6 @@ priv fn State.load_pr(mut s: State) {
     let b = files_job(pr, s.seq)
     s.ask(move a)
     s.ask(move b)
-    // What was kept is on screen now, and the news is still on its way.
-    s.detail_busy = true
-    s.files_busy = true
 }
 
 /// Leaves the open pull request, so that its late answers are dropped.
@@ -645,6 +674,8 @@ pub fn State.close_pr(mut s: State) {
     s.diff_error = ""
     s.detail_busy = false
     s.files_busy = false
+    s.detail_old = false
+    s.files_old = false
     s.error = ""
     s.merge_open = false
     s.status_open = false
@@ -670,17 +701,19 @@ priv fn State.load_inbox(mut s: State) {
     if s.inbox_busy { return }
     s.inbox_busy = true
     s.refreshed = s.now
-    s.outbox.push(inbox_job())
+    // Later ones go straight to GitHub: the list may have changed here since the last answer.
+    let job = inbox_job()
+    if s.sections.is_empty() { s.ask(move job) } else { s.outbox.push(move job) }
 }
 
 priv fn State.load_diff(mut s: State) {
     let .Some(pr) = s.pr else { return }
     if s.diff_busy { return }
-    let job = diff_job(pr, s.seq)
+    let job = diff_job(pr, s.seq, if s.detail is .Some(d) { d.head } else { "" })
     s.diff_wanted = true
     s.diff_busy = true
     s.diff_error = ""
-    s.outbox.push(move job)
+    s.ask(move job)
 }
 
 /// A file whose changes GitHub counted but didn't send.
@@ -1142,6 +1175,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.outbox.push(move job)
         }
         .ClearNotice => s.notice = ""
+        .Drawn { url, image } => for f in mut s.faces { if f.url == url { f.image = image; f.file = "" } }
     }
 }
 
@@ -1163,7 +1197,7 @@ pub fn State.take(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
     let why = if a.ok { "" } else { failure_text(a.out, a.err) }
     match a.call {
         .Inbox => {
-            s.inbox_busy = false
+            if !a.kept { s.inbox_busy = false }
             // GitHub can answer with data and errors at once, for example when one organization
             // needs a new sign-in. What it did send is still worth showing.
             let got = std.json.decode<InboxReply>(a.out) ?? InboxReply {}
@@ -1191,10 +1225,13 @@ pub fn State.take(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
         }
         .Detail => {
             if a.seq != s.seq { return }
-            s.detail_busy = false
+            if !a.kept { s.detail_busy = false }
             let got = std.json.decode<DetailReply>(a.out) ?? DetailReply {}
             if got.data is .Some(DetailData { repo: .Some(r) }) && r.pr is .Some(d) {
                 let was = if s.detail is .Some(o) { o.head.clone() } else { d.head.clone() }
+                let was_old = s.detail_old
+                s.detail_old = a.kept
+                s.want_faces(d)
                 s.detail = .Some(d.clone())
                 s.rules = r.clone()
                 // The files must be the ones of this head: it's what a review or a merge approves.
@@ -1204,7 +1241,8 @@ pub fn State.take(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
                         s.files_busy = true
                         s.outbox.push(move job)
                     }
-                    s.notice = if s.merge_open && !s.merge_error.is_empty() { "Not merged: new commits arrived. Look them over and try again." } else { "New commits arrived, so the files were loaded again" }
+                    // Coming back to it, new commits are no surprise.
+                    if !was_old { s.notice = if s.merge_open && !s.merge_error.is_empty() { "Not merged: new commits arrived. Look them over and try again." } else { "New commits arrived, so the files were loaded again" } }
                     s.merge_open = false
                 }
                 s.mark_viewed()
@@ -1215,8 +1253,9 @@ pub fn State.take(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
         }
         .Files => {
             if a.seq != s.seq { return }
-            s.files_busy = false
+            if !a.kept { s.files_busy = false }
             if !a.ok { s.error = why.clone(); return }
+            s.files_old = a.kept
             if same && s.files.len() > 0 { return }
             let got = try std.json.decode<Vec<FileWire>>(a.out)
             let .Ok(wires) = got else { s.error = "GitHub sent an answer this app can't read"; return }
@@ -1236,7 +1275,7 @@ pub fn State.take(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
         }
         .Diff => {
             if a.seq != s.seq { return }
-            s.diff_busy = false
+            if !a.kept { s.diff_busy = false }
             if !a.ok { s.diff_error = why.clone(); return }
             for (path, patch) in split_diff(a.out) {
                 for f in mut s.files {
@@ -1322,6 +1361,10 @@ pub fn State.take(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
             // The change was shown before GitHub agreed to it; show what GitHub has instead.
             s.notice = why.clone()
             s.reload_detail()
+        }
+        .Avatar => {
+            // One that didn't come is asked for again the next time its owner shows up.
+            if a.ok { for f in mut s.faces { if f.url == a.key { f.file = a.out.clone() } } } else { s.faces.retain { f => f.url != a.key || !f.image.is_none() } }
         }
         .Open => if !a.ok { s.notice = why.clone() }
         _ => {

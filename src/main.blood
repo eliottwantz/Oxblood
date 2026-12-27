@@ -8,10 +8,12 @@ namespace oxblood.main
 priv fn now_s() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000_000 }
 
 /// Runs jobs until the window closes the channel.
-priv fn work(gh: str, jobs: std.sync.Channel<oxblood.Job>, answers: std.sync.Channel<oxblood.Answer>) needs { std.sys.Process } {
+priv fn work(gh: str, cache: str, save: bool, jobs: std.sync.Channel<oxblood.Job>, answers: std.sync.Channel<oxblood.Answer>) needs { std.sys.Process, std.sys.Fs } {
     loop {
         let job = jobs.recv() ?? return
-        let _ = answers.send(oxblood.run_job(gh, job))
+        let a = if job.call is .Avatar { oxblood.run_avatar(cache, job) } else { oxblood.run_job(gh, job) }
+        if save { oxblood.save_answer(cache, a) }
+        let _ = answers.send(a)
     }
 }
 
@@ -46,8 +48,9 @@ priv fn page_tour(step: u64, name: str) -> Option<(Vec<oxblood.Msg>, str)> {
         7 => .Some(([.Go(oxblood.repo_place(name, .Pulls))], "pulls"))
         8 => .Some(([.Go(oxblood.repo_place(name, .Actions))], "actions"))
         9 => .Some(([.Go(oxblood.repo_place(name, .Releases))], "releases"))
-        10 => .Some(([.Go(.Home)], "home"))
-        11 => .Some(([.Customize(true)], "customize"))
+        10 => .Some(([.Go(oxblood.repo_place(name, .Tags))], "tags"))
+        11 => .Some(([.Go(.Home)], "home"))
+        12 => .Some(([.Customize(true)], "customize"))
         _ => .None
     }
 }
@@ -56,7 +59,7 @@ priv fn page_tour(step: u64, name: str) -> Option<(Vec<oxblood.Msg>, str)> {
 /// rest is `oxblood.update`. `path` is where drafts are kept, or empty to keep none.
 priv fn step(
     mut s: oxblood.State, move msg: oxblood.Msg, mut cmds: ui.Cmds<oxblood.Msg>, host: u64
-    jobs: std.sync.Channel<oxblood.Job>, answers: std.sync.Channel<oxblood.Answer>, path: str, prefs: str
+    jobs: std.sync.Channel<oxblood.Job>, answers: std.sync.Channel<oxblood.Answer>, path: str, prefs: str, cache: str
 ) needs { std.sys.Clock, std.sys.Fs, ui.WindowHost } {
     match move msg {
         .Tick => {
@@ -82,9 +85,19 @@ priv fn step(
         }
         other => oxblood.update(mut s, move other, mut cmds)
     }
-    for j in s.outbox {
+    // What's saved shows at once, and can ask for more.
+    let i: u64 = 0
+    while i < s.outbox.len() {
+        let j = s.outbox[i].clone()
+        i += 1
+        // One that's here needn't queue behind slower requests.
+        if j.call is .Avatar && !cache.is_empty() {
+            if oxblood.saved_avatar(cache, j) is .Some(a) { s.take(a, false, mut cmds); continue }
+        }
         s.waiting += 1
         let _ = jobs.send(j.clone())
+        if cache.is_empty() || !j.recall || !j.call.is_saved() { continue }
+        if oxblood.load_answer(cache, j.key) is .Some(out) { s.recall(j, out.clone(), mut cmds) }
     }
     s.outbox.clear()
     if s.save {
@@ -110,6 +123,10 @@ pub fn main() -> u8 {
         if !path.is_empty() { s.book = oxblood.load_drafts(if std.sys.Fs.exists(path) ?? false { path } else { oxblood.old_drafts_path() }) }
         let prefs = if shots.is_empty() { oxblood.prefs_path() } else { "" }
         if !prefs.is_empty() { s.prefs = oxblood.load_prefs(prefs) }
+        let cache = oxblood.cache_path()
+        // Shots draw what GitHub says now.
+        let saved = if shots.is_empty() { cache.clone() } else { "" }
+        if !saved.is_empty() { oxblood.trim_cache(cache, s.now) }
         let first: Vec<oxblood.Msg> = [.Refresh]
         let to: oxblood.Place = .Home
         if oxblood.parse_place(start) is .Some(p) { to = p.clone() }
@@ -119,10 +136,10 @@ pub fn main() -> u8 {
         let jobs = std.sync.Channel.unbounded<oxblood.Job>()
         let answers = std.sync.Channel.unbounded<oxblood.Answer>()
         scope {
-            let w1 = fork { work(gh, jobs, answers) }
-            let w2 = fork { work(gh, jobs, answers) }
-            let w3 = fork { work(gh, jobs, answers) }
-            let w4 = fork { work(gh, jobs, answers) }
+            let w1 = fork { work(gh, cache, !saved.is_empty(), jobs, answers) }
+            let w2 = fork { work(gh, cache, !saved.is_empty(), jobs, answers) }
+            let w3 = fork { work(gh, cache, !saved.is_empty(), jobs, answers) }
+            let w4 = fork { work(gh, cache, !saved.is_empty(), jobs, answers) }
             let r = if shots.is_empty() { ui.app.Runner.open<ui.app.Main, oxblood.Msg>() } else { ui.app.Runner.open_headless<ui.app.Main, oxblood.Msg>() }
             let host: u64 = 0
             let at: u64 = 0
@@ -138,12 +155,18 @@ pub fn main() -> u8 {
                     if s.waiting > 0 || !shots.is_empty() { sh.every("poll", std.time.millis(50), .Tick) } else if s.is_live() || s.now < s.run.watch { sh.every("live", std.time.seconds(2), .Tick) } else { sh.every("idle", std.time.seconds(30), .Tick) }
                 },
                 { _w, s, mut v => oxblood.draw(s, mut v) },
-                { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs) },
+                { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs, saved) },
             ) {
                 host = r.window_handle(ui.app.MAIN)
                 if !r.is_open(ui.app.MAIN) { continue }
-                for m in first { let _ = r.send(mut s, ui.app.MAIN, m.clone(), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs) }) }
+                for m in first { let _ = r.send(mut s, ui.app.MAIN, m.clone(), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs, saved) }) }
                 first.clear()
+                for f in s.faces.clone() {
+                    if f.file.is_empty() { continue }
+                    let id = ui.ImageId.none()
+                    if oxblood.read_avatar(f.file) is .Some(p) { let _ = r.with_window(ui.app.MAIN) { mut w => id = w.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64()) } }
+                    let _ = r.send(mut s, ui.app.MAIN, .Drawn { url: f.url.clone(), image: id }, { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs, saved) })
+                }
                 // Accents and input methods need to know where our own text boxes have their caret.
                 let next = s.caret_at()
                 if next != caret {
@@ -164,7 +187,7 @@ pub fn main() -> u8 {
                 let (msgs, name) = (if to is .Pr(_) || to is .Home { tour(at) } else { page_tour(at, to.repo()) }) ?? break
                 at += 1
                 shot = name.clone()
-                for m in msgs { let _ = r.send(mut s, ui.app.MAIN, m.clone(), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs) }) }
+                for m in msgs { let _ = r.send(mut s, ui.app.MAIN, m.clone(), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs, saved) }) }
             }
             r.close()
             jobs.close()

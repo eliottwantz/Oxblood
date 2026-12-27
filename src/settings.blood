@@ -22,7 +22,7 @@ pub struct Prefs {
 pub enum Group { Sidebar, Tabs }
 
 pub const SIDE_IDS: [str; 5] = ["pinned", "requested", "mine", "reviewed", "repos"]
-pub const TAB_IDS: [str; 4] = ["code", "pulls", "actions", "releases"]
+pub const TAB_IDS: [str; 5] = ["code", "pulls", "actions", "releases", "tags"]
 
 pub fn slot_title(id: str) -> str {
     match id {
@@ -68,7 +68,7 @@ pub fn Prefs.list(p: Prefs, g: Group) -> Vec<Slot> { if g is .Sidebar { p.sideba
 pub fn Prefs.shown_tabs(p: Prefs) -> Vec<RepoTab> {
     let out: Vec<RepoTab> = []
     for t in p.tabs { if t.on { if RepoTab.of(t.id) is .Some(x) { out.push(x) } } }
-    if out.is_empty() { [.Code, .Pulls, .Actions, .Releases] } else { out }
+    if out.is_empty() { [.Code, .Pulls, .Actions, .Releases, .Tags] } else { out }
 }
 
 /// The last shown tab can't be hidden: a repository would have nothing to show.

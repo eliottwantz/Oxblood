@@ -78,6 +78,10 @@ pub struct RepoPage {
     pub releases: Vec<Release> = []
     pub rel_page: u64 = 1
     pub rel_more: bool = false
+
+    pub tags_got: Fetch = Fetch {}
+    pub tags: Vec<Tag> = []
+    pub tags_next: str = ""
 }
 
 pub struct RunPage {
@@ -103,6 +107,7 @@ pub enum PageOp {
     Flow(u64)
     MoreRuns
     MoreReleases
+    MoreTags
     Raw(bool)
     PickJob(u64)
     /// Goes to a step's lines in the log.
@@ -251,21 +256,33 @@ pub fn State.keep(mut s: State, a: Answer) -> bool {
         let _ = try s.kept.remove(i)
         break
     }
-    if a.out.len() > KEPT_SIZE { return false }
-    if s.kept.len() >= KEPT_MAX { let _ = try s.kept.remove(0) }
-    s.kept.push(Kept { key: a.key.clone(), out: a.out.clone() })
+    if !(a.call is .Avatar) { s.remember(a.key, a.out) }
     false
+}
+
+priv fn State.remember(mut s: State, key: str, out: str) {
+    if out.len() > KEPT_SIZE { return }
+    if s.kept.len() >= KEPT_MAX { let _ = try s.kept.remove(0) }
+    s.kept.push(Kept { key: key.clone(), out: out.clone() })
 }
 
 /// Sends a read, and shows what it answered last time until the news arrives.
 pub fn State.ask(mut s: State, move job: Job) {
     let (call, seq, key) = (job.call, job.seq, job.key.clone())
-    s.outbox.push(move job)
     let old: Option<str> = .None
     for k in s.kept { if k.key == key { old = .Some(k.out.clone()) } }
+    if old is .None && !key.is_empty() { job.recall = true }
+    s.outbox.push(move job)
     let .Some(out) = old else { return }
     let cmds = ui.Cmds.new<Msg>()
     s.take(Answer { call, seq, ok: true, out: move out, err: "", key: move key, kept: true }, false, mut cmds)
+}
+
+/// Shows what `job` answered before the app last quit, until the news arrives.
+pub fn State.recall(mut s: State, job: Job, move out: str, mut cmds: ui.Cmds<Msg>) {
+    for k in s.kept { if k.key == job.key { return } }
+    s.remember(job.key, out)
+    s.take(Answer { call: job.call, seq: job.seq, ok: true, out: move out, err: "", key: job.key.clone(), kept: true }, false, mut cmds)
 }
 
 /// Starts a page's read unless it was the last one asked for.
@@ -299,6 +316,10 @@ pub fn State.need(mut s: State) {
                 .Pulls => {
                     let j = pulls_job(name, s.page.pull_state, "")
                     if s.page.pulls_got.key.is_empty() { s.page.pulls_got = begun(j); s.ask(move j) }
+                }
+                .Tags => {
+                    let j = tags_job(name, "")
+                    if s.page.tags_got.key.is_empty() { s.page.tags_got = begun(j); s.ask(move j) }
                 }
                 .Actions => {
                     let j = runs_job(name, s.page.flow, 1)
@@ -421,6 +442,7 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
                 s.page.got.error = if r.commit is .Some(_) { "" } else if s.page.rev.is_empty() { "This repository is empty" } else { "There's no branch, tag or commit named ${s.page.rev}" }
                 s.page.commit = r.commit.clone()
                 s.page.info = .Some(r.clone())
+                if r.commit is .Some(c) && c.author is .Some(p) { s.want_face(p.user) }
             } else if why.is_empty() { s.page.got.error = UNREAD.clone() }
         }
         .Tree => {
@@ -458,6 +480,14 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
             for b in r.pulls.nodes { if b is .Some(x) { list.push(x.clone()) } }
             s.page.pulls = if first { move list } else { blend(s.page.pulls, list, false) { x, y => x.number == y.number } }
             s.page.pulls_next = if r.pulls.page.more { (r.pulls.page.end ?? "").clone() } else { "" }
+        }
+        .Tags => {
+            if !s.page.tags_got.settle(a, why) { return }
+            let got = std.json.decode<TagsReply>(a.out) ?? TagsReply {}
+            let .Some(TagsData { repo: .Some(r) }) = got.data else { s.page.tags_got.error = UNREAD.clone(); return }
+            let first = a.key == tags_job(s.page.name, "").key
+            s.page.tags = if first { r.tags.nodes.clone() } else { blend(s.page.tags, r.tags.nodes, false) { x, y => x.name == y.name } }
+            s.page.tags_next = if r.tags.page.more { (r.tags.page.end ?? "").clone() } else { "" }
         }
         .Runs => {
             if s.page.runs_got.key != a.key { return }
@@ -596,6 +626,7 @@ pub fn State.reload_page(mut s: State) {
             match tab {
                 .Code => { if !s.page.tree_got.error.is_empty() { s.page.tree_got = Fetch {} }; if !s.page.blob_got.error.is_empty() { s.page.blob_got = Fetch {} }; s.page.level_got = Fetch {} }
                 .Pulls => s.page.pulls_got = Fetch {}
+                .Tags => s.page.tags_got = Fetch {}
                 .Actions => { s.page.runs_got = Fetch {}; s.page.flows_got = Fetch {}; s.page.runs_page = 1 }
                 .Releases => { s.page.rel_got = Fetch {}; s.page.rel_page = 1 }
             }
@@ -641,6 +672,12 @@ pub fn State.page_op(mut s: State, op: PageOp) {
             if s.page.pulls_got.busy || s.page.pulls_next.is_empty() { return }
             let j = pulls_job(s.page.name, s.page.pull_state, s.page.pulls_next)
             s.page.pulls_got = Fetch { done: true, ..begun(j) }
+            s.ask(move j)
+        }
+        .MoreTags => {
+            if s.page.tags_got.busy || s.page.tags_next.is_empty() { return }
+            let j = tags_job(s.page.name, s.page.tags_next)
+            s.page.tags_got = Fetch { done: true, ..begun(j) }
             s.ask(move j)
         }
         .Flow(id) => {

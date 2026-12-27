@@ -135,7 +135,7 @@ priv fn repo_head(s: State, name: str, tab: RepoTab, mut v: ui.View<Msg>) {
             // A link can lead to a tab you've hidden.
             if !tabs.contains(tab) { tabs.push(tab) }
             for i in 0..tabs.len() {
-                let n = if s.page.info is .Some(x) { match tabs[i] { .Pulls => x.open_pulls.total, .Releases => x.releases.total, _ => 0 } } else { 0 }
+                let n = if s.page.info is .Some(x) { match tabs[i] { .Pulls => x.open_pulls.total, .Releases => x.releases.total, .Tags => x.tags.total, _ => 0 } } else { 0 }
                 tab_button(i, if n > 0 { "${tabs[i].title()}  $n" } else { tabs[i].title() }, tabs[i] == tab, .Go(repo_place(name, tabs[i])), mut v)
             }
         }
@@ -152,6 +152,7 @@ priv fn repo_page(s: State, name: str, tab: RepoTab, rev: str, path: str, mut v:
             .Pulls => pulls_tab(s, mut v)
             .Actions => actions_tab(s, name, mut v)
             .Releases => releases_tab(s, name, path, mut v)
+            .Tags => tags_tab(s, name, mut v)
         }
     }
 }
@@ -207,7 +208,7 @@ priv fn code_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) 
     v.scroll("dir:$path", ui.Box { h: .Fill }) { mut v =>
         if p.commit is .Some(c) {
             v.row("last", ui.Box { h: .Fixed(34.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
-                face(mut v, "f", c.who(), 16.0)
+                face(s, mut v, "f", c.who(), 16.0)
                 say(mut v, "w", c.who(), 12.0, ui.FACE_SEMIBOLD, TEXT)
                 clipped(mut v, "h", c.headline, s.w - s.side_w() - 330.0, 12.0, ui.FACE_REGULAR, MUTED)
                 v.space()
@@ -368,6 +369,29 @@ priv fn asset_row(mut v: ui.View<Msg>, key: str, name: str, note: str, url: str,
         if !note.is_empty() { say(mut v, "n", note, 11.5, ui.FACE_REGULAR, FAINT) }
     }
     menu_on(mut v, .Asset_ { name: name.clone(), url: url.clone() })
+}
+
+priv fn tags_tab(s: State, name: str, mut v: ui.View<Msg>) {
+    let p = s.page
+    if p.tags.is_empty() { blank(p.tags_got, "No tags yet", mut v); return }
+    v.scroll("tags", ui.Box { h: .Fill }) { mut v =>
+        for i in 0..p.tags.len() {
+            let t = p.tags[i]
+            let c = t.commit()
+            v.row_ix(i, ui.Box { h: .Fixed(50.0), gap: 12.0, align: .Center, style: v.style(row_style(false, 18.0)) }) { mut v =>
+                v.on_click(code_at(name, t.name, ""))
+                icon(mut v, "i", "tag", 12.0, FAINT)
+                v.col("t", ui.Box { gap: 3.0 }) { mut v =>
+                    clipped(mut v, "t", t.name, s.w - s.side_w() - 260.0, 13.5, ui.FACE_MEDIUM, TEXT)
+                    if !c.headline.is_empty() { clipped(mut v, "m", c.headline, s.w - s.side_w() - 260.0, 11.5, ui.FACE_REGULAR, MUTED) }
+                }
+                say(mut v, "o", c.oid[0..std.num.min(c.oid.len(), 7)], 11.5, ui.FACE_MONO, FAINT)
+                v.text_box("w", if c.at.is_empty() { "" } else { ago(s.now, c.at) }, .Fixed(64.0), .Hug, v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(FAINT)) }))
+            }
+            menu_on(mut v, .Tag_ { name: t.name.clone(), oid: c.oid.clone() })
+        }
+        if !p.tags_next.is_empty() { more(mut v, p.tags_got.busy, .OnPage(.MoreTags)) }
+    }
 }
 
 priv fn releases_tab(s: State, name: str, path: str, mut v: ui.View<Msg>) {

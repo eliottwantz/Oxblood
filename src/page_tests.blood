@@ -166,10 +166,10 @@ test "more runs add to the list, and news updates it in place" {
 test "the order you choose is the order you get" {
     let s = State { repos: RepoList { got: Fetch { key: "x" } } }
     send(mut s, [.Pref(.Move { group: .Tabs, id: "actions", up: true }), .Pref(.Move { group: .Tabs, id: "actions", up: true }), .Pref(.Show { group: .Tabs, id: "releases", on: false })])
-    assert s.prefs.shown_tabs() == [RepoTab.Actions, RepoTab.Code, RepoTab.Pulls] && s.save_prefs
+    assert s.prefs.shown_tabs() == [RepoTab.Actions, RepoTab.Code, RepoTab.Pulls, RepoTab.Tags] && s.save_prefs
     assert s.repo_start("o/r") == repo_place("o/r", .Actions)
     // The last tab stays.
-    for id in ["actions", "code", "pulls"] { send(mut s, [.Pref(.Show { group: .Tabs, id: id.clone(), on: false })]) }
+    for id in ["actions", "code", "tags", "pulls"] { send(mut s, [.Pref(.Show { group: .Tabs, id: id.clone(), on: false })]) }
     assert s.prefs.shown_tabs() == [RepoTab.Pulls]
     // Settings from another version keep what they can.
     let p = std.json.decode<Prefs>("{\"sidebar\":[{\"id\":\"mine\"},{\"id\":\"gone\"},{\"id\":\"mine\"}],\"pinned\":[\"a/b\"]}")?.fixed()
@@ -198,4 +198,55 @@ test "no two shortcuts clash on any page" {
         }
         assert seen.len() > 5
     }
+}
+
+test "a pull request saved on disk shows at once, but nothing is approved until GitHub answers" {
+    let s = State { now: 1000, repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut s, [.OpenPr(PrRef { repo: "o/r", number: 7 })])
+    let detail = "{\"data\":{\"repo\":{\"pr\":{\"number\":7,\"state\":\"OPEN\",\"head\":\"abc\",\"title\":\"Old\",\"author\":{\"login\":\"ann\",\"avatar\":\"https://avatars.githubusercontent.com/u/1?s=48\"},\"comments\":{\"nodes\":[{\"author\":{\"login\":\"ann\",\"avatar\":\"https://avatars.githubusercontent.com/u/1?s=48\"}},{\"author\":{\"login\":\"eve\",\"avatar\":\"https://example.com/x\"}}]}}}}}"
+    let files = "[{\"filename\":\"a.txt\",\"additions\":1,\"deletions\":0,\"patch\":\"@@ -1 +1,2 @@\\n a\\n+b\"}]"
+    let cmds = ui.Cmds.new<Msg>()
+    assert s.outbox.len() == 2
+    for j in s.outbox.clone() {
+        assert j.recall && j.call.is_saved()
+        s.recall(j, if j.call is .Detail { detail.clone() } else { files.clone() }, mut cmds)
+    }
+    assert s.detail is .Some(d) && d.title == "Old" && s.files.len() == 1 && s.detail_busy && s.files_busy
+    // One person's avatar is fetched once, and only from GitHub.
+    assert asked(s, .Avatar) == 1 && s.faces.len() == 1
+    s.verdict = .Approve
+    assert s.submit_block() == "Checking for new commits…" && s.merge_block() == "Checking for new commits…"
+
+    // New commits came since. The files on their way are the ones to show, and that's no news to you.
+    reply(mut s, .Files, files.replace("a.txt", "b.txt"))
+    assert s.files[0].path == "b.txt" && !s.submit_block().is_empty()
+    reply(mut s, .Detail, detail.replace("abc", "def").replace("Old", "New"))
+    assert s.detail is .Some(d) && d.title == "New" && !s.is_old() && s.submit_block().is_empty() && s.notice.is_empty()
+
+    // Asked again, memory answers and disk isn't needed.
+    send(mut s, [.Go(.Home), .OpenPr(PrRef { repo: "o/r", number: 7 })])
+    assert !s.outbox[s.outbox.len() - 1].recall && s.detail is .Some(d) && d.title == "New" && s.is_old()
+}
+
+test "a stale list never comes back over a newer one" {
+    let s = State { now: 1000, repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut s, [.Refresh])
+    assert s.outbox[0].recall
+    reply(mut s, .Inbox, "{\"data\":{\"viewer\":{\"login\":\"me\"},\"requested\":{\"nodes\":[{\"number\":1}]},\"mine\":{\"nodes\":[]},\"reviewed\":{\"nodes\":[]}}}")
+    s.sections[0].items = []
+    send(mut s, [.Refresh])
+    assert s.inbox_busy && s.sections[0].items.is_empty() && !s.outbox[1].recall
+}
+
+test "a repository's tags lead to its files, whether or not they're releases" {
+    let s = browsing()
+    send(mut s, [.Go(repo_place("o/r", .Tags))])
+    reply(mut s, .Tags, "{\"data\":{\"repo\":{\"tags\":{\"page\":{\"more\":true,\"end\":\"c1\"},\"nodes\":[{\"name\":\"v2\",\"target\":{\"of\":{\"oid\":\"aaa\",\"headline\":\"Two\",\"at\":\"\"}}},{\"name\":\"v1\",\"target\":{\"oid\":\"bbb\",\"headline\":\"One\",\"at\":\"\"}}]}}}}")
+    assert [t.commit().oid.clone() for t in s.page.tags] == ["aaa", "bbb"]
+    send(mut s, [.OnPage(.MoreTags)])
+    reply(mut s, .Tags, "{\"data\":{\"repo\":{\"tags\":{\"page\":{\"more\":false},\"nodes\":[{\"name\":\"v0\",\"target\":{}}]}}}}")
+    assert [t.name.clone() for t in s.page.tags] == ["v2", "v1", "v0"] && s.page.tags_next.is_empty()
+    let items = s.page_items(.Tag_ { name: "v2", oid: "aaa" })
+    assert items[0].msg is .Go(p) && p == Place.Repo { name: "o/r", tab: .Code, rev: "v2", path: "" } && items[2].msg is .CopyText { text: "aaa", .. }
+    assert parse_place("https://github.com/o/r/tags") == .Some(repo_place("o/r", .Tags))
 }

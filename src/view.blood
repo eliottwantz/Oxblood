@@ -156,7 +156,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
     v.scroll("over", ui.Box { h: .Fill, pad: ui.Insets.xy(20.0, 18.0), gap: 14.0 }) { mut v =>
         v.col("desc", ui.Box { max_w: 860.0, gap: 10.0, style: card }) { mut v =>
             v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                face(mut v, "f", login_of(d.author), 20.0)
+                face(s, mut v, "f", login_of(d.author), 20.0)
                 say(mut v, "n", login_of(d.author), 13.0, ui.FACE_SEMIBOLD, TEXT)
                 say(mut v, "t", "opened this ${ago(s.now, d.created_at)}", 12.0, ui.FACE_REGULAR, FAINT)
                 v.space()
@@ -190,7 +190,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
         for i in 0..events.len() {
             v.col_ix(i, ui.Box { max_w: 860.0, gap: 8.0, style: card }) { mut v =>
                 v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                    face(mut v, "f", events[i].who, 20.0)
+                    face(s, mut v, "f", events[i].who, 20.0)
                     say(mut v, "n", events[i].who, 13.0, ui.FACE_SEMIBOLD, TEXT)
                     say(mut v, "w", events[i].what, 12.0, ui.FACE_MEDIUM, events[i].color)
                     say(mut v, "t", ago(s.now, events[i].at), 12.0, ui.FACE_REGULAR, FAINT)

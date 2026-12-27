@@ -46,6 +46,7 @@ pub enum Spot {
     /// The Run again button.
     Again
     Release_(str)
+    Tag_ { name: str, oid: str }
     Asset_ { name: str, url: str }
     /// A sidebar section's heading.
     Heading(str)
@@ -331,7 +332,7 @@ pub fn State.menu_items(s: State, on: Spot) -> Vec<Cmd> {
             for c in copies(pr, title, branch, false) { out.push(c.clone()) }
         }
         .File(i) => out = s.file_items(i)
-        .Repo_(_) | .Clone(_) | .Entry_(_) | .Commit_(_) | .DocLine_(_) | .Run_ { .. } | .Job_(_) | .Again | .Release_(_) | .Asset_ { .. } | .Heading(_) => out = s.page_items(on)
+        .Repo_(_) | .Clone(_) | .Entry_(_) | .Commit_(_) | .DocLine_(_) | .Run_ { .. } | .Job_(_) | .Again | .Release_(_) | .Tag_ { .. } | .Asset_ { .. } | .Heading(_) => out = s.page_items(on)
         .Row(r) => out = s.row_items(r)
         .Said { url, body } => out = said_items(url, body)
         .TextBox => {

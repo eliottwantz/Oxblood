@@ -2,7 +2,7 @@
 /// (`gh.blood`), so these structs need no renames; unknown fields are skipped.
 namespace oxblood
 
-@derive(std.Json) pub struct Actor { pub login: str = "ghost" }
+@derive(std.Json) pub struct Actor { pub login: str = "ghost", pub avatar: str = "" }
 @derive(std.Json) pub struct RepoRef { pub name: str = "" }
 @derive(std.Json) pub struct Rollup { pub state: str = "" }
 @derive(std.Json) pub struct Total { pub total: u64 = 0 }

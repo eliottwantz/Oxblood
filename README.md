@@ -1,6 +1,6 @@
 # Oxblood
 
-A native macOS app for GitHub: pull requests, repositories, Actions and releases. Written in
+A native macOS app for GitHub: pull requests, repositories, Actions, releases and tags. Written in
 [Blood](https://github.com/anomalyco/blood).
 
 - **Pull requests.** The sidebar lists the ones waiting for you. Read the description, checks and
@@ -8,12 +8,14 @@ A native macOS app for GitHub: pull requests, repositories, Actions and releases
   everything as one review. Merge, make it a draft, close it or reopen it. A pull request in a GitHub
   stack shows the whole stack, and merging it takes the open ones below it along. Large diffs load when
   you ask for them. Unsent comments are kept on disk until you send or delete them.
+  The ones you've opened are kept on disk, so they open at once and catch up with GitHub a moment later.
 - **Repositories.** Browse folders and files on any branch or tag, with READMEs and other Markdown
   rendered. **Clone** copies a `gh` or `git` clone command. The app never runs git or touches a checkout.
 - **Actions.** See a repository's runs, one workflow at a time if you like. A run opens on the job that
   failed, with its log at the error, and updates while it runs. With write access you can run it again or
   cancel it. A check on a pull request opens its run.
-- **Releases.** Read the notes and download the files, in your browser.
+- **Releases and tags.** Read the notes and download the files, in your browser. Tags lists every tag, released
+  or not, and opens the files as they were.
 
 `⌘K` opens a picker with every command, listed pull request and file, and a right-click opens a menu on
 nearly everything. `⌘,` chooses which sidebar sections and repository tabs show, and in what order. Pin
@@ -52,7 +54,7 @@ In a repository or a run:
 
 | Key | Does |
 |---|---|
-| `⌘1` to `⌘4` | The repository's tabs, in your order |
+| `⌘1` to `⌘5` | The repository's tabs, in your order |
 | `⌘D` | Pin or unpin the repository |
 | `T` | Go to a file |
 | `B` | Switch branch or tag |
@@ -99,6 +101,8 @@ and `look.blood` draw it; `prose.blood` wraps text that has inline code;
 `place.blood` names every page and reads links. `pages.blood` holds the repository and run pages,
 `page_view.blood` draws them and `page_commands.blood` lists their commands. `doc.blood` lays out files and
 logs, `side_view.blood` draws the sidebar, and `settings.blood` holds what you customize.
+`cache.blood` keeps answers and avatars in `~/Library/Caches/Oxblood`, for a month and up to 300 MB. It's safe to
+delete.
 
 ## Limits
 
