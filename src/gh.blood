@@ -6,7 +6,7 @@ namespace oxblood
 @derive(Copy, Eq, Show)
 pub enum Call {
     Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open, Diff, Merge, Status
-    Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar
+    Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar, Folk, News
 }
 
 /// One command for a worker. `seq` names the pull request view it belongs to, so an answer that
@@ -131,6 +131,10 @@ pub fn status_job(d: Detail, to: Status) -> Job {
     graphql(.Status, 0, "mutation($$id: ID!) {$steps }", Vars { id: d.id.clone() })
 }
 
+/// An address that's safe to hand to the browser. Others come from READMEs too, and `open` would
+/// start whatever they name.
+pub fn is_web(url: str) -> bool { url.starts_with("https://") || url.starts_with("http://") }
+
 pub fn open_job(url: str) -> Job {
     Job { call: .Open, seq: 0, program: "/usr/bin/open", args: [url.clone()] }
 }
@@ -139,7 +143,7 @@ pub fn open_job(url: str) -> Job {
 
 priv const REPOS: str = "query($$after: String) { viewer { repos: repositories(first: 100, after: $$after, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], orderBy: { field: PUSHED_AT, direction: DESC }) { total: totalCount page: pageInfo { more: hasNextPage end: endCursor } nodes { name: nameWithOwner is_private: isPrivate is_archived: isArchived is_fork: isFork description pushed_at: pushedAt stars: stargazerCount language: primaryLanguage { name } } } } }"
 
-priv const INFO: str = "query($$owner: String!, $$name: String!, $$rev: String!) { repo: repository(owner: $$owner, name: $$name) { name: nameWithOwner description permission: viewerPermission is_private: isPrivate is_fork: isFork is_archived: isArchived stars: stargazerCount forks: forkCount language: primaryLanguage { name } license: licenseInfo { name: spdxId } default_ref: defaultBranchRef { name } heads: refs(refPrefix: \"refs/heads/\", first: 100) { total: totalCount nodes { name } } tags: refs(refPrefix: \"refs/tags/\", first: 100, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { total: totalCount nodes { name } } latest: latestRelease { tag: tagName } open_pulls: pullRequests(states: OPEN) { total: totalCount } releases { total: totalCount } commit: object(expression: $$rev) { ... on Commit { oid headline: messageHeadline at: committedDate author { name user { login avatar: avatarUrl(size: 48) } } } } } }"
+priv const INFO: str = "query($$owner: String!, $$name: String!, $$rev: String!) { repo: repository(owner: $$owner, name: $$name) { name: nameWithOwner description permission: viewerPermission is_private: isPrivate is_fork: isFork is_archived: isArchived stars: stargazerCount forks: forkCount language: primaryLanguage { name } license: licenseInfo { name: spdxId } default_ref: defaultBranchRef { name } heads: refs(refPrefix: \"refs/heads/\", first: 100) { total: totalCount nodes { name } } tags: refs(refPrefix: \"refs/tags/\", first: 100, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { total: totalCount nodes { name } } latest: latestRelease { tag: tagName name at: publishedAt } homepage: homepageUrl watchers { total: totalCount } topics: repositoryTopics(first: 20) { nodes { topic { name } } } languages(first: 12, orderBy: { field: SIZE, direction: DESC }) { total: totalSize edges { size node { name color } } } open_pulls: pullRequests(states: OPEN) { total: totalCount } releases { total: totalCount } commit: object(expression: $$rev) { ... on Commit { oid headline: messageHeadline at: committedDate author { name user { login avatar: avatarUrl(size: 48) } } } } } }"
 
 priv const TAG_LIST: str = "query($$owner: String!, $$name: String!, $$after: String) { repo: repository(owner: $$owner, name: $$name) { tags: refs(refPrefix: \"refs/tags/\", first: 50, after: $$after, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { page: pageInfo { more: hasNextPage end: endCursor } nodes { name target { ... on Commit { oid headline: messageHeadline at: committedDate } ... on Tag { of: target { ... on Commit { oid headline: messageHeadline at: committedDate } } } } } } } }"
 
@@ -173,6 +177,18 @@ pub fn level_job(repo: str, sha: str) -> Job { get(.Level, "repos/$repo/git/tree
 
 pub fn blob_job(repo: str, oid: str, path: str) -> Job {
     read(Job { call: .Blob, seq: 0, args: ["api", "-H", "Accept: application/vnd.github.raw+json", "repos/$repo/contents/${enc_path(path)}?ref=$oid"] })
+}
+
+pub const FOLK_MAX: u64 = 100
+/// Those who wrote the most commits, first.
+pub fn folk_job(repo: str) -> Job { get(.Folk, "repos/$repo/contributors?per_page=$FOLK_MAX") }
+
+/// The last commit of each of `paths`. GitHub walks the history once for each, so it takes a while.
+pub fn news_job(repo: str, oid: str, paths: Vec<str>) -> Job {
+    let at = PrRef { repo: repo.clone(), number: 0 }
+    let asks: str = ""
+    for i in 0..paths.len() { asks.push(" f$i: history(first: 1, path: ${std.json.encode<str>(paths[i])}) { nodes { oid headline: messageHeadline at: committedDate } }") }
+    read(graphql(.News, 0, "query($$owner: String!, $$name: String!, $$rev: String!) { repo: repository(owner: $$owner, name: $$name) { at: object(expression: $$rev) { ... on Commit {$asks } } } }", Vars { owner: at.owner(), name: at.name(), rev: oid.clone() }))
 }
 
 pub const RUNS_PAGE: u64 = 50

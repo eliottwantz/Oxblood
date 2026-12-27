@@ -4,13 +4,18 @@ namespace oxblood
 
 pub const SIDE_W: f32 = 300.0
 pub const FILES_W: f32 = 264.0
-/// The strip under the window's own close, minimize and zoom buttons; it also drags the window.
-pub const TOP_H: f32 = 28.0
-pub const HEAD_H: f32 = 108.0
+/// The strip with the window's own close, minimize and zoom buttons, the page's title and what it
+/// can do; it also drags the window.
+pub const TOP_H: f32 = 36.0
+/// What's under the title of a pull request or a run, and a repository's tabs.
+pub const HEAD_H: f32 = 70.0
+pub const TABS_H: f32 = 37.0
 pub const BAR_H: f32 = 40.0
 pub const DOCK_H: f32 = 208.0
 pub const ROW_H: f32 = 20.0
 pub const GUTTER_W: f32 = 112.0
+/// Someone's avatars beside a repository: this many at most.
+pub const FACES_MAX: u64 = 21
 /// Advance of the 12 pt monospaced font, rounded up. Drawing measures the real one.
 pub const MONO_W: f32 = 7.3
 pub const NOTE_LINE_H: f32 = 18.0
@@ -79,6 +84,7 @@ pub fn Verdict.wire(v: Verdict) -> str {
 @derive(Copy, Eq, Show)
 pub enum Method { Squash, Merge, Rebase }
 pub fn Method.wire(m: Method) -> str { match m { .Squash => "squash", .Merge => "merge", .Rebase => "rebase" } }
+pub fn Method.of(id: str) -> Option<Method> { match id { "squash" => .Some(.Squash), "merge" => .Some(.Merge), "rebase" => .Some(.Rebase), _ => .None } }
 
 /// Where a pull request stands, short of merged.
 @derive(Copy, Eq, Show)
@@ -159,7 +165,10 @@ pub enum Msg {
     Poll
     OnPage(PageOp)
     Pref(PrefOp)
-    Customize(bool)
+    /// Deletes what's kept on disk to open faster.
+    ClearCache
+    /// The file icons are ready to draw.
+    Icons(Vec<ui.ImageId>)
     /// Opens the picker on one kind of thing.
     PickIn(From)
     AllChecks
@@ -269,7 +278,12 @@ pub struct State {
 
     pub prefs: Prefs = usual_prefs()
     pub save_prefs: bool = false
-    pub customizing: bool = false
+    /// The file icons, in the order of `ICONS`. Empty until they're ready.
+    pub icons: Vec<ui.ImageId> = []
+    /// Bytes the cache holds, measured when Settings opens.
+    pub cache_size: Option<u64> = .None
+    /// The GitHub CLI the app runs.
+    pub gh: str = "gh"
 
     pub notice: str = ""
     pub outbox: Vec<Job> = []
@@ -282,7 +296,7 @@ pub struct State {
 
 /// Something is open over the window, so its shortcuts rest.
 pub fn State.is_covered(s: State) -> bool {
-    s.reviewing || s.merge_open || s.status_open || s.customizing || !(s.picker is .None) || !(s.menu is .None)
+    s.reviewing || s.merge_open || s.status_open || !(s.picker is .None) || !(s.menu is .None)
 }
 
 pub fn State.draft_set(s: State) -> Option<u64> {
@@ -322,11 +336,18 @@ priv fn State.old_text(s: State) -> str { if s.detail_busy || s.files_busy { "Ch
 /// Asks for someone's avatar, once.
 pub fn State.want_face(mut s: State, a: Option<Actor>) {
     let .Some(x) = a else { return }
-    for f in s.faces { if f.login == x.login && f.url == x.avatar { return } }
+    // The one a contributor came with, `?v=4&s=64`, is the same picture.
+    for f in s.faces { if f.login == x.login && (f.url == x.avatar || f.url.contains("?v=4&")) { return } }
     let .Some(job) = avatar_job(x.avatar) else { return }
     s.faces.retain { f => f.login != x.login }
     s.faces.push(Face { login: x.login.clone(), url: x.avatar.clone() })
     s.outbox.push(job.clone())
+}
+
+/// The same for someone whose avatar may already be here from another address.
+pub fn State.want_new_face(mut s: State, login: str, url: str) {
+    for f in s.faces { if f.login == login { return } }
+    s.want_face(.Some(Actor { login: login.clone(), avatar: url.clone() }))
 }
 
 priv fn State.want_faces(mut s: State, d: Detail) {
@@ -453,7 +474,11 @@ pub fn State.diff_h(s: State) -> f32 {
     std.num.max<f32>(s.h - TOP_H - HEAD_H - BAR_H - dock, 60.0)
 }
 
-pub fn State.code_cols(s: State) -> u64 { std.num.max<u64>(((s.diff_w() - GUTTER_W - 20.0) / MONO_W).to_u64(), 20) }
+/// The height of a line of code and the advance of its font, at the size you chose.
+pub fn State.row_h(s: State) -> f32 { ROW_H - 12.0 + s.prefs.code_size.to_f32() }
+pub fn State.mono_w(s: State) -> f32 { MONO_W * s.prefs.code_size.to_f32() / 12.0 }
+
+pub fn State.code_cols(s: State) -> u64 { std.num.max<u64>(((s.diff_w() - GUTTER_W - 20.0) / s.mono_w()).to_u64(), 20) }
 pub fn State.box_cols(s: State) -> u64 { std.num.max<u64>(((s.diff_w() - 56.0) / MONO_W).to_u64(), 20) }
 pub fn State.note_w(s: State) -> f32 { std.num.min<f32>(s.diff_w() - 72.0, 720.0) }
 
@@ -609,7 +634,7 @@ pub fn State.relist(mut s: State, top: bool) {
             let first = true
             for r in wrap_cols(text, 0, text.len(), cols) {
                 rows.push(.Code { line: i, from: r.0, to: r.1, first })
-                heights.push(if s.files[s.file].lines[i].kind is .Hunk { 28.0 } else { ROW_H })
+                heights.push(if s.files[s.file].lines[i].kind is .Hunk { 28.0 } else { s.row_h() })
                 first = false
                 if s.files[s.file].lines[i].kind is .Hunk { break }
             }
@@ -686,6 +711,7 @@ pub fn State.close_pr(mut s: State) {
 
 pub fn State.open_pr(mut s: State, pr: PrRef) {
     s.pr = .Some(pr.clone())
+    if s.prefs.files_first { s.tab = 1 }
     s.load_pr()
 }
 
@@ -861,9 +887,11 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.prefs.change(op)
             s.save_prefs = true
             // Lines wrap to the room they have.
-            if s.side_w() != was { s.menu = .None; s.relist(false); s.lay_docs(false) }
+            if s.side_w() != was || op is .Tree || op is .CodeSize(_) || op is .Reset { s.menu = .None; s.relist(false); s.lay_docs(false) }
+            if op is .Commits || op is .Reset { s.need() }
         }
-        .Customize(on) => { if on && s.is_covered() { return }; s.customizing = on }
+        .ClearCache => { s.kept = []; s.cache_size = .None }
+        .Icons(ids) => s.icons = ids.clone()
         .AllChecks => s.all_checks = !s.all_checks
         .StepStack { up } => {
             let .Some(pr) = s.pr else { return }
@@ -894,7 +922,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let job = viewed_job(id, s.files[s.file].path, now, s.seq)
             s.outbox.push(move job)
             // Marking a file viewed moves on to the next one that isn't.
-            if now {
+            if now && s.prefs.next_file {
                 for i in s.file + 1..s.files.len() { if !s.files[i].viewed { s.pick_file(i); return } }
             }
         }
@@ -1059,17 +1087,21 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .PickIn(from) => {
             if s.is_covered() { return }
-            s.picker = .Some(Picker { from })
+            // Without files to go to, everything else is a fair answer.
+            let none = from is .Files && s.here().repo().is_empty()
+            s.picker = .Some(Picker { from: if none { .All } else { from } })
+            s.fill_picker()
+            s.need()
             cmds.focus(picker_id())
         }
         .ClosePicker => { s.picker = .None; s.refocus(mut cmds) }
-        .PickQuery(q) => if s.picker is .Some(_) { s.picker = .Some(Picker { query: q.clone(), from: (s.picker ?? Picker {}).from }) }
+        .PickQuery(q) => if s.picker is .Some(_) { s.picker = .Some(Picker { query: q.clone(), from: (s.picker ?? Picker {}).from }); s.fill_picker() }
         .MovePick { down } => {
             let .Some(p) = s.picker.clone() else { return }
             let at = step_row(.Some(p.at), s.picks().len(), down)
             let y = at.to_f32() * PICK_ROW_H
             let room = (PICK_ROWS - 1).to_f32() * PICK_ROW_H
-            s.picker = .Some(Picker { from: p.from, query: p.query.clone(), at, off: std.num.max<f32>(std.num.min<f32>(p.off, y), y - room) })
+            s.picker = .Some(Picker { at, off: std.num.max<f32>(std.num.min<f32>(p.off, y), y - room), ..p.clone() })
         }
         .ScrollPicks(dy) => {
             let .Some(p) = s.picker.clone() else { return }
@@ -1087,7 +1119,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             cmds.send(picks[at].msg.clone())
         }
         .OpenMenu { x, y, on } => {
-            if s.merge_open || s.status_open || s.customizing || s.picker is .Some(_) { return }
+            if s.merge_open || s.status_open || s.picker is .Some(_) { return }
             let items = s.menu_items(on)
             if items.is_empty() { return }
             let left = std.num.max<f32>(std.num.min<f32>(x, s.w - MENU_W - 8.0), 8.0)
@@ -1110,7 +1142,11 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             cmds.send(m.items[at].msg.clone())
         }
         .CopyText { .. } => {}
-        .OpenUrl(url) => { let job = open_job(url); s.outbox.push(move job) }
+        .OpenUrl(url) => {
+            if !is_web(url) { s.notice = "That isn't a web address, so it stays closed"; return }
+            let job = open_job(url)
+            s.outbox.push(move job)
+        }
         .FindPr => {
             if s.prefs.side_hidden { update(mut s, .Pref(.Side), mut cmds) }
             cmds.focus(search_id())
@@ -1135,7 +1171,8 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.relist(false)
             s.merge_open = true
             s.merge_error = ""
-            let usual: Method = match s.rules.default_method { "MERGE" => .Merge, "REBASE" => .Rebase, _ => .Squash }
+            let own: Method = match s.rules.default_method { "MERGE" => .Merge, "REBASE" => .Rebase, _ => .Squash }
+            let usual = Method.of(s.prefs.method) ?? own
             let allowed = s.methods()
             s.method = if allowed.contains(usual) || allowed.is_empty() { usual } else { allowed[0] }
         }
@@ -1269,9 +1306,10 @@ pub fn State.take(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
             s.mark_viewed()
             s.drag = .None
             s.relist(kept.is_empty())
+            s.fill_picker()
             let missing = false
             for f in s.files { if f.is_left_out() { missing = true } }
-            if s.diff_wanted && missing { s.load_diff() }
+            if (s.diff_wanted || s.prefs.big_diffs) && missing { s.load_diff() }
         }
         .Diff => {
             if a.seq != s.seq { return }

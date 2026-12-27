@@ -155,6 +155,47 @@ test "a file's hand-wrapped lines join, and nothing else does" {
 }
 
 test "reference links read as their text" {
-    assert drop_refs("see [the page][] and [docs][D], a[1][2]\n\n[the page]: https://x/y\n[d]: z") == "see the page and docs, a[1][2]"
-    assert drop_refs("a [b][c]") == "a [b][c]"
+    assert inline_refs("see [the page][] and [docs][D], a[1][2]\n\n[the page]: https://x/y\n[d]: z") == "see [the page](https://x/y) and [docs](z), a[1][2]"
+    assert inline_refs("a [b][c]") == "a [b][c]"
+}
+
+priv fn drawn(rs: Vec<Run>) -> str {
+    let out: str = ""
+    for r in rs { out.push("${if r.bold { "*" } else { "" }}${if r.code { "`" } else { "" }}${r.text}${if r.link.is_empty() { "" } else { "→${r.link}" }}|") }
+    out
+}
+
+priv fn read_runs(t: str) -> str { let (m, c) = mask_code(t); drawn(rich_runs(m, c)) }
+priv fn ranked(p: str, q: str) -> u64 { file_rank(p, q) ?? 999_999 }
+
+test "bold, links and addresses read as what they are" {
+    assert read_runs("a **b `c`** [d](u \"t\") e") == "a |*b |*`c| |d→u| e|"
+    assert read_runs("[![CI](img)](https://x/y) ![pic](z)") == "CI→https://x/y| |pic|"
+    assert read_runs("see https://x.io/a, or <https://y.io>.") == "see |https://x.io/a→https://x.io/a|, or |https://y.io→https://y.io|.|"
+    // What isn't finished stays as it's written.
+    assert read_runs("2 ** 3 [x] a[1] [b](") == "2 ** 3 [x] a[1] [b](|"
+}
+
+test "a file's links lead to other files, and only the web leaves the app" {
+    assert path_from("docs/a", "../b c.md#x") == .Some("docs/b c.md") && path_from("docs", "/LICENSE") == .Some("LICENSE") && path_from("", "a%20b.md") == .Some("a b.md")
+    for x in ["#top", "mailto:a@b", "../../x", "", "file:///etc/passwd"] { assert path_from("docs", x) is .None }
+    assert link_msg("file:///Applications/Calculator.app", .None) is .None
+    assert link_msg("https://github.com/o/r/pull/3", .None) is .Some(.Go(.Pr(_))) && link_msg("https://github.com/o/r/issues/3", .None) is .Some(.OpenUrl(_))
+}
+
+test "a README's first lines count long ones as what they wrap to" {
+    let (a, more) = first_lines("# T\n\none\ntwo\nthree", 3, 80)
+    assert more && a == "# T\n\none\ntwo\n"
+    assert first_lines("aaaaaaaaaaaaaaaaaaaaaaaaa\nb\nc", 3, 10) == ("aaaaaaaaaaaaaaaaaaaaaaaaa\n", true)
+    assert !first_lines("a\nb", 2, 10).1
+}
+
+test "a file's icon goes by its whole name, then its longest ending" {
+    assert icon_of("Dockerfile") != 0 && icon_of("x.test.ts") != icon_of("x.ts") && icon_of("A.RS") == icon_of("b.rs") && icon_of("what.ever") == 0
+    for x in ICONS { let p = svg.render(std.bytes.of_str(x), 32, 32)?; let any = false; for b in p.pixels { if b != 0 { any = true } }; assert any && p.width == 32 }
+}
+
+test "what you type finds file names before folders" {
+    assert ranked("src/view.blood", "view") < ranked("src/page_view.blood", "view") && ranked("src/page_view.blood", "view") < ranked("view/a.txt", "view")
+    assert ranked("src/page_view.blood", "pgvw") < 999_999 && ranked("src/a.blood", "xyz") == 999_999 && ranked("src/view.blood", "src view") < 999_999
 }

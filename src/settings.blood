@@ -1,4 +1,4 @@
-/// What you've arranged: the sidebar's sections, a repository's tabs, and pinned repositories.
+/// What you've set: how the app starts and reads, and the order of the sidebar and tabs.
 namespace oxblood
 
 /// One sidebar section or repository tab.
@@ -16,7 +16,33 @@ pub struct Prefs {
     pub tabs: Vec<Slot> = []
     pub pinned: Vec<str> = []
     pub side_hidden: bool = false
+    /// Opens where you left off, at `last`, instead of on the list of repositories.
+    pub resume: bool = false
+    pub last: str = ""
+    /// Minutes between looks at the sidebar's lists, or 0 to leave it to you.
+    pub refresh: u64 = 2
+    /// How many lines of a README show above a repository's files. 0 puts all of it under them.
+    pub readme: u64 = README_LINES
+    /// The file tree beside the code.
+    pub tree: bool = true
+    /// Each file's last commit, in the list of files.
+    pub commits: bool = true
+    /// Points of the code's text.
+    pub code_size: u64 = 12
+    /// A pull request opens on Files.
+    pub files_first: bool = false
+    /// Marking a file viewed goes to the next one.
+    pub next_file: bool = true
+    /// Loads the diffs GitHub leaves out for their size, without asking.
+    pub big_diffs: bool = false
+    /// The merge method picked at first: squash, merge or rebase. Empty is the repository's own.
+    pub method: str = ""
 }
+
+pub const README_LINES: u64 = 15
+pub const README_ALL: u64 = 1_000_000
+pub const CODE_SIZES: [u64; 5] = [11, 12, 13, 14, 16]
+pub const REFRESHES: [u64; 5] = [1, 2, 5, 15, 0]
 
 @derive(Copy, Eq, Show)
 pub enum Group { Sidebar, Tabs }
@@ -52,12 +78,24 @@ priv fn complete(have: Vec<Slot>, known: [str]) -> Vec<Slot> {
     out
 }
 
+priv fn one_of(all: [u64], n: u64) -> bool {
+    for a in all { if a == n { return true } }
+    false
+}
+
 pub fn Prefs.fixed(p: Prefs) -> Prefs {
     let tabs = complete(p.tabs, TAB_IDS)
     let any = false
     for t in tabs { if t.on { any = true } }
     if !any { for t in mut tabs { t.on = true } }
-    Prefs { sidebar: complete(p.sidebar, SIDE_IDS), tabs: move tabs, pinned: p.pinned.clone(), side_hidden: p.side_hidden }
+    let good = Method.of(p.method) is .Some(_)
+    Prefs {
+        sidebar: complete(p.sidebar, SIDE_IDS), tabs: move tabs
+        code_size: if one_of(CODE_SIZES, p.code_size) { p.code_size } else { 12 }
+        refresh: if one_of(REFRESHES, p.refresh) { p.refresh } else { 2 }
+        method: if good { p.method.clone() } else { "" }
+        ..p.clone()
+    }
 }
 
 pub fn usual_prefs() -> Prefs { Prefs {}.fixed() }
@@ -103,6 +141,17 @@ pub enum PrefOp {
     Side
     Pin { repo: str, on: bool }
     MovePin { repo: str, up: bool }
+    Resume(bool)
+    Refresh(u64)
+    Readme(u64)
+    Tree
+    Commits
+    CodeSize(u64)
+    FilesFirst(bool)
+    NextFile
+    BigDiffs
+    Usual(str)
+    /// Everything as it first was, but for the pinned repositories.
     Reset
 }
 
@@ -126,6 +175,16 @@ pub fn Prefs.change(mut p: Prefs, op: PrefOp) {
                 return
             }
         }
-        .Reset => { let kept = p.pinned.clone(); p = Prefs { pinned: move kept }.fixed() }
+        .Resume(on) => p.resume = on
+        .Refresh(n) => p.refresh = n
+        .Readme(n) => p.readme = n
+        .Tree => p.tree = !p.tree
+        .Commits => p.commits = !p.commits
+        .CodeSize(n) => p.code_size = n
+        .FilesFirst(on) => p.files_first = on
+        .NextFile => p.next_file = !p.next_file
+        .BigDiffs => p.big_diffs = !p.big_diffs
+        .Usual(m) => p.method = m.clone()
+        .Reset => { let (kept, last) = (p.pinned.clone(), p.last.clone()); p = Prefs { pinned: move kept, last: move last }.fixed() }
     }
 }

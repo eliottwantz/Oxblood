@@ -7,7 +7,18 @@ pub const CODE_PAD: f32 = 4.0
 
 /// A piece of a line in one style.
 @derive(Eq, Show)
-pub struct Run { pub code: bool, pub text: str }
+pub struct Run {
+    pub code: bool
+    pub text: str
+    pub bold: bool = false
+    /// Where it leads, or "".
+    pub link: str = ""
+}
+
+priv fn Run.like(a: Run, b: Run) -> bool { a.code == b.code && a.bold == b.bold && a.link == b.link }
+
+/// This run with other text.
+priv fn Run.with(r: Run, move text: str) -> Run { Run { text: move text, ..r.clone() } }
 
 // Private-use characters around the number of a span that `mask_code` took out.
 priv const MARK: str = "\u{E000}"
@@ -58,7 +69,7 @@ pub fn runs_of(masked: str, codes: Vec<str>) -> Vec<Run> {
     let at: u64 = 0
     while at < masked.len() {
         let from = masked.find_from(MARK, at) ?? masked.len()
-        if from > at { add_run(mut out, false, masked[at..from].clone()) }
+        if from > at { add_run(mut out, Run { code: false, text: masked[at..from].clone() }) }
         if from >= masked.len() { break }
         let end = masked.find_from(MARK_END, from) ?? masked.len()
         let label = masked[from + MARK.len()..end].clone()
@@ -68,8 +79,112 @@ pub fn runs_of(masked: str, codes: Vec<str>) -> Vec<Run> {
     out
 }
 
-priv fn add_run(mut to: Vec<Run>, code: bool, move text: str) {
-    if to.len() > 0 && to[to.len() - 1].code == code { to[to.len() - 1].text.push(text) } else { to.push(Run { code, text: move text }) }
+priv fn add_run(mut to: Vec<Run>, move r: Run) {
+    if to.len() > 0 && to[to.len() - 1].like(r) { to[to.len() - 1].text.push(r.text) } else { to.push(move r) }
+}
+
+/// The link or image whose `[` is at `at`: its text, its address, and where it ends.
+priv fn link_at(s: str, at: u64) -> Option<(str, str, u64)> {
+    let i = closing(s, at)
+    if i + 1 >= s.len() || s.byte(i + 1) != '(' { return .None }
+    let from = i + 2
+    let j = from
+    let deep: u64 = 1
+    while j < s.len() {
+        if s.byte(j) == '(' { deep += 1 }
+        if s.byte(j) == ')' { deep -= 1; if deep == 0 { break } }
+        j += 1
+    }
+    if j >= s.len() { return .None }
+    // A title can follow the address.
+    let whole = s[from..j].trim()
+    let first = whole[0..whole.find(" ") ?? whole.len()].clone()
+    let url = first.replace("<", "").replace(">", "")
+    .Some((s[at + 1..i].clone(), move url, j + 1))
+}
+
+/// Text from `mask_code` as runs, with `**bold**`, links and addresses read. An image is its alt text.
+pub fn rich_runs(masked: str, codes: Vec<str>) -> Vec<Run> {
+    let out: Vec<Run> = []
+    let bold = false
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < masked.len() {
+        let c = masked.byte(at)
+        let two = at + 1 < masked.len() && masked.byte(at + 1) == '*'
+        if c == '*' && two && (bold || (masked.find_from("**", at + 2) ?? masked.len()) < masked.len()) {
+            add_text(mut out, masked[from..at], codes, bold, "")
+            bold = !bold
+            at += 2
+            from = at
+            continue
+        }
+        let image = c == '!' && at + 1 < masked.len() && masked.byte(at + 1) == '['
+        if c == '[' || image {
+            let .Some((text, url, end)) = link_at(masked, if image { at + 1 } else { at }) else { at += 1; continue }
+            add_text(mut out, masked[from..at], codes, bold, "")
+            add_text(mut out, unlink(text.replace("**", "")), codes, bold, if image { "" } else { url })
+            at = end
+            from = at
+            continue
+        }
+        // A bare address, or one in angle brackets.
+        let angled = c == '<'
+        let start = if angled { at + 1 } else { at }
+        let first = at == 0 || masked.byte(at - 1) == ' ' || masked.byte(at - 1) == '('
+        if (angled || (c == 'h' && first)) && is_web(masked[start..]) {
+            let end = start
+            while end < masked.len() && masked.byte(end) != ' ' && masked.byte(end) != '>' && masked.byte(end) != ')' && masked.byte(end) != '\n' { end += 1 }
+            let last = end
+            while last > start && (masked.byte(last - 1) == '.' || masked.byte(last - 1) == ',' || masked.byte(last - 1) == ':' || masked.byte(last - 1) == ';') { last -= 1 }
+            add_text(mut out, masked[from..at], codes, bold, "")
+            let url = masked[start..last].clone()
+            add_text(mut out, url, codes, bold, url)
+            at = if angled && end < masked.len() && masked.byte(end) == '>' { end + 1 } else { last }
+            from = at
+            continue
+        }
+        at += 1
+    }
+    add_text(mut out, masked[from..], codes, bold, "")
+    out
+}
+
+priv fn add_text(mut out: Vec<Run>, text: str, codes: Vec<str>, bold: bool, link: str) {
+    if text.is_empty() { return }
+    for r in runs_of(text, codes) { out.push(Run { code: r.code, text: r.text.clone(), bold, link: link.clone() }) }
+}
+
+/// The first `n` lines of Markdown, and whether anything is left. Blank ones don't count, and one
+/// longer than `cols` counts as the lines it wraps to.
+pub fn first_lines(text: str, n: u64, cols: u64) -> (str, bool) {
+    let out: str = ""
+    let used: u64 = 0
+    for l in text.lines() {
+        if l.trim().is_empty() { out.push("\n"); continue }
+        if used >= n { return (out, true) }
+        out.push(l)
+        out.push("\n")
+        used += (l.len() + cols - 1) / std.num.max<u64>(cols, 1)
+    }
+    (out, false)
+}
+
+/// Where a link in a file of `dir` leads inside its repository, or `None` when it leaves it.
+pub fn path_from(dir: str, link: str) -> Option<str> {
+    if link.is_empty() || link.starts_with("#") || link.contains(":") { return .None }
+    let clean = link[0..std.num.min(link.find("#") ?? link.len(), link.find("?") ?? link.len())].clone()
+    let plain: str = ""
+    std.enc.push_percent_decode(mut plain, clean) ?? return .None
+    let parts: Vec<str> = if plain.starts_with("/") { [] } else { [p.clone() for p in dir.split("/") if !p.is_empty()] }
+    for p in plain.split("/") {
+        if p.is_empty() || p == "." { continue }
+        if p == ".." { let _ = (try parts.pop()).ok() ?? return .None; continue }
+        parts.push(p.clone())
+    }
+    let out: str = ""
+    for i in 0..parts.len() { if i > 0 { out.push("/") }; out.push(parts[i]) }
+    .Some(out)
 }
 
 /// Breaks runs at spaces into lines of about `width` points, keeping their own line breaks. A word
@@ -83,12 +198,12 @@ pub fn flow(runs: Vec<Run>, width: f32, measure: |Run| -> f32) -> Vec<Vec<Run>> 
         for i in 0..r.text.len() {
             let c = r.text.byte(i)
             if c != ' ' && c != '\n' { continue }
-            add_run(mut word, r.code, r.text[from..i + 1].clone())
+            add_run(mut word, r.with(r.text[from..i + 1].clone()))
             words.push(move word)
             word = []
             from = i + 1
         }
-        if from < r.text.len() { add_run(mut word, r.code, r.text[from..].clone()) }
+        if from < r.text.len() { add_run(mut word, r.with(r.text[from..].clone())) }
     }
     if word.len() > 0 { words.push(move word) }
 
@@ -102,7 +217,7 @@ pub fn flow(runs: Vec<Run>, width: f32, measure: |Run| -> f32) -> Vec<Vec<Run>> 
         for r in w { need += measure(r) + (if r.code { CODE_PAD * 2.0 } else { 0.0 }) }
         if used + need > width && line.len() > 0 { out.push(move line); line = []; used = 0.0 }
         if need <= width {
-            for r in w { add_run(mut line, r.code, r.text.replace("\n", "")) }
+            for r in w { add_run(mut line, r.with(r.text.replace("\n", ""))) }
             used += need
         } else {
             for r in w {
@@ -110,10 +225,10 @@ pub fn flow(runs: Vec<Run>, width: f32, measure: |Run| -> f32) -> Vec<Vec<Run>> 
                 if r.code { used += CODE_PAD * 2.0 }
                 while at < r.text.len() {
                     let d = std.text.decode_char(r.text, at)
-                    let one = Run { code: r.code, text: r.text[at..at + d.len].clone().replace("\n", "") }
+                    let one = r.with(r.text[at..at + d.len].clone().replace("\n", ""))
                     let cw = measure(one)
                     if used + cw > width && line.len() > 0 { out.push(move line); line = []; used = if r.code { CODE_PAD * 2.0 } else { 0.0 } }
-                    add_run(mut line, r.code, one.text.clone())
+                    add_run(mut line, one.clone())
                     used += cw
                     at += d.len
                 }
@@ -205,35 +320,62 @@ pub fn callout(l: str) -> Option<str> {
     match l { "[!NOTE]" => .Some("Note"), "[!TIP]" => .Some("Tip"), "[!IMPORTANT]" => .Some("Important"), "[!WARNING]" => .Some("Warning"), "[!CAUTION]" => .Some("Caution"), _ => .None }
 }
 
-/// Markdown with its reference links, `[text][name]`, as plain text, and without the lines that say
-/// where they lead. Only names the text defines count, so `a[1][2]` stays.
-pub fn drop_refs(text: str) -> str {
-    let names: Vec<str> = []
+/// Markdown with its reference links, `[text][name]`, written out as `[text](address)`, and without
+/// the lines that define them. Only names the text defines count, so `a[1][2]` stays.
+pub fn inline_refs(text: str) -> str {
+    let names: Map<str, str> = Map.new()
     let kept: str = ""
     let fenced = false
     for raw in text.lines() {
         let l = raw.trim()
         if l.starts_with("```") { fenced = !fenced }
         let end = l.find("]: ") ?? 0
-        if !fenced && l.starts_with("[") && end > 1 { names.push(l[1..end].lower()); continue }
+        if !fenced && l.starts_with("[") && end > 1 {
+            let to = l[end + 3..].trim()
+            names.insert(l[1..end].lower(), to[0..to.find(" ") ?? to.len()].clone())
+            continue
+        }
         kept.push(raw)
         kept.push("\n")
     }
-    if names.is_empty() { return text.clone() }
+    if names.len() == 0 { text.clone() } else { refs_in(kept, names).trim() }
+}
+
+priv fn refs_in(s: str, names: Map<str, str>) -> str {
     let out: str = ""
+    let from: u64 = 0
     let at: u64 = 0
-    while at < kept.len() {
-        let mid = kept.find_from("][", at) ?? break
-        let end = kept.find_from("]", mid + 2) ?? break
-        let open = mid
-        while open > at && kept.byte(open) != '[' { open -= 1 }
-        let label = kept[open + 1..std.num.max(mid, open + 1)].clone()
-        let name: str = if end == mid + 2 { label.lower() } else { kept[mid + 2..end].lower() }
-        if kept.byte(open) != '[' || !names.contains(name) { out.push(kept[at..mid + 2]); at = mid + 2; continue }
-        out.push(kept[at..open])
-        out.push(label)
-        at = end + 1
+    while at < s.len() {
+        if s.byte(at) != '[' { at += 1; continue }
+        let close = closing(s, at)
+        if close >= s.len() { at += 1; continue }
+        let label = s[at + 1..close].clone()
+        let (name, end) = if close + 1 < s.len() && s.byte(close + 1) == '[' {
+            let e = s.find_from("]", close + 2) ?? break
+            (if e == close + 2 { label.lower() } else { s[close + 2..e].lower() }, e + 1)
+        } else { (label.lower(), close + 1) }
+        let written = close + 1 < s.len() && s.byte(close + 1) == '('
+        if !written && names.lookup(name) is .Some(url) {
+            out.push(s[from..at])
+            out.push("[${refs_in(label, names)}]($url)")
+            at = end
+            from = at
+        } else { at += 1 }
     }
-    out.push(kept[at..])
-    out.trim()
+    out.push(s[from..])
+    out
+}
+
+/// Where the `[` at `at` is closed, or the end when it isn't.
+priv fn closing(s: str, at: u64) -> u64 {
+    let deep: u64 = 0
+    let i = at
+    while i < s.len() {
+        // A link never goes on past its paragraph.
+        if s.byte(i) == '\n' && i + 1 < s.len() && s.byte(i + 1) == '\n' { return s.len() }
+        if s.byte(i) == '[' { deep += 1 }
+        if s.byte(i) == ']' { deep -= 1; if deep == 0 { return i } }
+        i += 1
+    }
+    i
 }

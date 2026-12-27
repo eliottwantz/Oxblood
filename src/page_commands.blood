@@ -41,11 +41,13 @@ pub fn State.page_cmds(s: State) -> Vec<Cmd> {
     if s.pr is .Some(_) { return out }
     let url = s.place.url()
     match s.place {
-        .Home | .Pr(_) => return out
+        .Home | .Pr(_) | .Settings => return out
         .Repo { name, tab, path, .. } => {
             for c in s.tab_cmds(name) { out.push(c.clone()) }
+            out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
             if tab is .Code {
-                if s.page.tree.len() > 0 { out.push(Cmd { label: "Go to file", key: plain('t'), msg: .PickIn(.Files) }) }
+                out.push(Cmd { label: if s.prefs.tree { "Hide the file tree" } else { "Show the file tree" }, key: cmd_shift('e'), msg: .Pref(.Tree) })
+                if s.page.files.open.len() > 0 { out.push(Cmd { label: "Close every folder of the tree", msg: .OnPage(.CloseFolders) }) }
                 out.push(Cmd { label: "Switch branch or tag", key: plain('b'), msg: .PickIn(.Revs) })
                 if !path.is_empty() { out.push(Cmd { key: cmd_shift('p'), ..copy(if s.on_file() { "Copy file path" } else { "Copy folder path" }, "the path", path.clone()) }) }
                 if s.on_file() && !s.page.text.is_empty() { out.push(copy("Copy the whole file", "the file", s.page.text.clone())) }
@@ -57,6 +59,7 @@ pub fn State.page_cmds(s: State) -> Vec<Cmd> {
         }
         .Run { repo, .. } => {
             for c in s.again_cmds() { out.push(c.clone()) }
+            out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
             if s.run.log.lines.len() > 0 {
                 out.push(copy("Copy log", "the log", s.run.log.text()))
                 if s.run.log.first_error() is .Some(_) { out.push(Cmd { label: "Go to the first error", key: plain('e'), msg: .OnPage(.FirstError) }) }
@@ -102,16 +105,58 @@ pub fn State.picks_in(s: State, from: From, q: str) -> Vec<Cmd> {
             if !exact { out.push(Cmd { label: "Go to “$q”", note: "Branch, tag or commit", msg: code_at(name, q, path) }) }
             return out
         }
-        .Files => {
-            let .Repo { name, rev, .. } = s.place else { return [] }
-            for e in s.page.tree { if !e.is_dir() && !e.is_module() && (q.is_empty() || match_rank(e.path, "", q) is .Some(_)) { all.push(Cmd { label: e.path.clone(), msg: .Go(.Repo { name: name.clone(), tab: .Code, rev: rev.clone(), path: e.path.clone() }) }) } }
-        }
+        .Files => return if s.picker is .Some(p) { p.files.clone() } else { [] }
         .Flows => {
             all.push(Cmd { label: "All workflows", msg: .OnPage(.Flow(0)) })
             for f in s.page.flows { all.push(Cmd { label: f.name.clone(), note: if f.state == "active" { "" } else { "Off" }, msg: .OnPage(.Flow(f.id)) }) }
         }
     }
     if q.is_empty() { all } else { ranked_picks(all, q) }
+}
+
+const FILES_MAX: u64 = 200
+
+/// Works out the files the picker lists: the open pull request's, or the repository's.
+pub fn State.fill_picker(mut s: State) {
+    let .Some(p) = s.picker.clone() else { return }
+    if !(p.from is .Files) { return }
+    let (name, rev) = if s.place is .Repo { rev, .. } { (s.here().repo(), rev.clone()) } else { (s.here().repo(), "") }
+    let paths: Vec<str> = if s.pr is .Some(_) { [f.path.clone() for f in s.files] } else { [e.path.clone() for e in s.page.tree if !e.is_dir() && !e.is_module()] }
+    let ranked: Vec<(u64, u64)> = []
+    for i in 0..paths.len() { if file_rank(paths[i], p.query) is .Some(r) { ranked.push((r, i)) } }
+    // Nothing typed yet keeps the order they came in.
+    if !p.query.trim().is_empty() { ranked.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } } }
+    let out: Vec<Cmd> = []
+    for k in 0..std.num.min(ranked.len(), FILES_MAX) {
+        let i = ranked[k].1
+        let path = paths[i].clone()
+        out.push(Cmd { label: name_of(path), note: parent_of(path), icon: .Some(icon_of(name_of(path))), msg: if s.pr is .Some(_) { .PickFile(i) } else { code_at(name, rev, path) } })
+    }
+    s.picker = .Some(Picker { files: move out, ..p.clone() })
+}
+
+/// How well a path answers what was typed; lower is better. Its name counts for more than its folders,
+/// and letters that only appear in order, like `pgvw` for `page_view`, come last.
+pub fn file_rank(path: str, query: str) -> Option<u64> {
+    let (name, whole) = (name_of(path).lower(), path.lower())
+    let total: u64 = 0
+    for w in query.lower().split(" ") {
+        if w.is_empty() { continue }
+        if name == w { continue }
+        if name.starts_with(w) { total += 1 } else if name.contains(w) { total += 2 } else if whole.contains(w) { total += 4 } else if in_order(name, w) { total += 8 } else if in_order(whole, w) { total += 12 } else { return .None }
+    }
+    // Among equals, the shorter path is the likelier one.
+    .Some(total * 1000 + std.num.min<u64>(path.len(), 999))
+}
+
+priv fn in_order(hay: str, letters: str) -> bool {
+    let at: u64 = 0
+    for i in 0..letters.len() {
+        while at < hay.len() && hay.byte(at) != letters.byte(i) { at += 1 }
+        if at >= hay.len() { return false }
+        at += 1
+    }
+    true
 }
 
 /// The repositories Home lists.
@@ -139,7 +184,9 @@ pub fn State.page_items(s: State, on: Spot) -> Vec<Cmd> {
         }
         .Clone(name) => out = clone_cmds(name)
         .Entry_(path) => {
-            out.push(copy("Copy path", "the path", path.clone()))
+            if s.here() != (Place.Repo { name: s.page.name.clone(), tab: .Code, rev: s.page.rev.clone(), path: path.clone() }) { out.push(Cmd { label: "Open", msg: code_at(s.page.name, s.page.rev, path) }) }
+            out.push(Cmd { gap: true, ..copy("Copy path", "the path", path.clone()) })
+            out.push(copy("Copy name", "the name", name_of(path)))
             out.push(copy("Copy link", "the link", s.blob_url(path, 0)))
             out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(s.blob_url(path, 0)) })
         }
@@ -205,7 +252,7 @@ pub fn State.page_items(s: State, on: Spot) -> Vec<Cmd> {
             if at > 0 { out.push(Cmd { label: "Move up", msg: .Pref(.Move { group: .Sidebar, id: id.clone(), up: true }) }) }
             if at + 1 < s.prefs.sidebar.len() { out.push(Cmd { label: "Move down", msg: .Pref(.Move { group: .Sidebar, id: id.clone(), up: false }) }) }
             out.push(Cmd { label: "Hide this section", msg: .Pref(.Show { group: .Sidebar, id: id.clone(), on: false }) })
-            out.push(Cmd { label: "Customize…", msg: .Customize(true), gap: true })
+            out.push(Cmd { label: "Settings…", msg: .Go(.Settings), gap: true })
         }
         _ => {}
     }

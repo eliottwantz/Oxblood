@@ -49,12 +49,24 @@ pub struct RepoPage {
     pub level_dir: str = ""
     /// What the open folder holds, folders first.
     pub dir: Vec<Entry> = []
+    pub files: FileTree = FileTree {}
+    /// The last commit of some of what `dir` holds, by path.
+    pub news_got: Fetch = Fetch {}
+    pub news: Map<str, Commit> = Map.new()
+    pub news_of: Vec<str> = []
+
+    pub folk_got: Fetch = Fetch {}
+    pub folk: Vec<Contributor> = []
 
     /// The open file, or the open folder's README.
     pub blob_got: Fetch = Fetch {}
     pub blob_path: str = ""
     pub text: str = ""
+    /// `text` made ready to draw as Markdown.
+    pub prose: str = ""
     pub doc: Doc = Doc {}
+    /// The whole README shows, not just its first lines.
+    pub more: bool = false
     /// Why the open file can't be shown.
     pub no_text: str = ""
     /// Shows a Markdown file as it's written.
@@ -118,6 +130,11 @@ pub enum PageOp {
     ToggleGroup(u64)
     AllGroups(bool)
     FirstError
+    /// Opens or closes a folder of the tree.
+    Fold(str)
+    CloseFolders
+    ScrollTree(f32)
+    More(bool)
 }
 
 // ---- Reading ----
@@ -131,12 +148,21 @@ pub fn State.title(s: State) -> str {
         .Pr(p) => "${p.label()} — Oxblood"
         .Repo { name, path, .. } => if path.is_empty() { "$name — Oxblood" } else { "${name_of(path)} · $name — Oxblood" }
         .Run { repo, .. } => if s.run.run is .Some(r) { "${r.display_title} · $repo — Oxblood" } else { "$repo — Oxblood" }
+        .Settings => "Settings — Oxblood"
     }
 }
 
-pub fn State.file_cols(s: State) -> u64 { std.num.max<u64>(((s.w - s.side_w() - 90.0) / MONO_W).to_u64(), 20) }
-pub fn State.file_h(s: State) -> f32 { std.num.max<f32>(s.h - TOP_H - HEAD_H - BAR_H - 2.0, 60.0) }
-pub fn State.log_cols(s: State) -> u64 { std.num.max<u64>(((s.w - s.side_w() - FILES_W - 90.0) / MONO_W).to_u64(), 20) }
+/// The file tree's width with its rule, or nothing while it's hidden.
+pub fn State.tree_w(s: State) -> f32 { if s.prefs.tree { TREE_W + 1.0 } else { 0.0 } }
+/// The room Code has beside the tree.
+pub fn State.code_w(s: State) -> f32 { s.w - s.side_w() - s.tree_w() }
+pub fn State.file_cols(s: State) -> u64 { std.num.max<u64>(((s.code_w() - 90.0) / s.mono_w()).to_u64(), 20) }
+/// The height of the open file, the tree and an open log.
+pub fn State.file_h(s: State) -> f32 {
+    let head = if s.place is .Run { .. } { HEAD_H } else { TABS_H }
+    std.num.max<f32>(s.h - TOP_H - head - BAR_H - 2.0, 60.0)
+}
+pub fn State.log_cols(s: State) -> u64 { std.num.max<u64>(((s.w - s.side_w() - FILES_W - 90.0) / s.mono_w()).to_u64(), 20) }
 
 pub fn State.can_write(s: State) -> bool {
     let .Some(i) = s.page.info else { return false }
@@ -174,21 +200,6 @@ pub fn name_of(path: str) -> str {
     let cut: u64 = 0
     for i in 0..path.len() { if path.byte(i) == '/' { cut = i + 1 } }
     path[cut..].clone()
-}
-
-/// The entries right inside `dir`, folders first.
-pub fn list_dir(tree: Vec<Entry>, dir: str) -> Vec<Entry> {
-    let head: str = if dir.is_empty() { "" } else { "$dir/" }
-    let out: Vec<Entry> = []
-    for e in tree {
-        if e.path.len() <= head.len() || !e.path.starts_with(head) { continue }
-        if (e.path.find_from("/", head.len()) ?? e.path.len()) < e.path.len() { continue }
-        out.push(e.clone())
-    }
-    out.sort_by { a, b =>
-        if a.is_dir() != b.is_dir() { if a.is_dir() { Ordering.Less } else { Ordering.Greater } } else { a.path.lower().cmp(b.path.lower()) }
-    }
-    out
 }
 
 priv fn readme_in(dir: Vec<Entry>) -> str {
@@ -307,10 +318,11 @@ pub fn State.need(mut s: State) {
                 s.ask(move j)
             }
         }
-        .Pr(_) => {}
+        .Pr(_) | .Settings => {}
         .Repo { name, tab, rev, path } => {
             let j = info_job(name, rev)
             if fresh(s.page.got, j) { s.page.got = begun(j); s.ask(move j) }
+            if tab != RepoTab.Code && s.wants_files() { s.need_tree(name) }
             match tab {
                 .Code => s.need_code(name, path)
                 .Pulls => {
@@ -341,6 +353,7 @@ pub fn State.need(mut s: State) {
         .Run { repo, id, .. } => {
             let i = info_job(repo, "")
             if s.page.got.key.is_empty() { s.page.got = begun(i); s.ask(move i) }
+            if s.wants_files() { s.need_tree(repo) }
             let j = run_info_job(repo, id)
             if fresh(s.run.got, j) { s.run.got = begun(j); s.ask(move j) }
             let k = jobs_job(repo, id)
@@ -355,10 +368,20 @@ pub fn State.need(mut s: State) {
     }
 }
 
-priv fn State.need_code(mut s: State, name: str, path: str) {
+/// The picker is open on files.
+pub fn State.wants_files(s: State) -> bool { s.picker is .Some(p) && p.from is .Files }
+
+priv fn State.need_tree(mut s: State, name: str) {
     let oid = if s.page.commit is .Some(c) { c.oid.clone() } else { return }
     let j = tree_job(name, oid)
     if fresh(s.page.tree_got, j) { s.page.tree_got = begun(j); s.ask(move j) }
+}
+
+const NEWS_MAX: u64 = 60
+
+priv fn State.need_code(mut s: State, name: str, path: str) {
+    let oid = if s.page.commit is .Some(c) { c.oid.clone() } else { return }
+    s.need_tree(name)
     if s.page.tree_of != oid { return }
     if s.page.cut {
         // From the top down to the open folder, each one's entries give the next one's hash.
@@ -381,7 +404,7 @@ priv fn State.need_code(mut s: State, name: str, path: str) {
     let want: str = ""
     let why: str = ""
     if path.is_empty() || (s.page.entry(path) is .Some(e) && e.is_dir()) {
-        s.page.dir = list_dir(s.page.tree, path)
+        s.page.dir = s.page.inside(path)
         want = readme_in(s.page.dir)
         if s.page.entry(want) is .Some(e) { if !unreadable(e).is_empty() { want = "" } }
     } else {
@@ -389,19 +412,42 @@ priv fn State.need_code(mut s: State, name: str, path: str) {
         let .Some(e) = s.page.entry(path) else { s.page.no_text = "There's no $path here"; s.page.blob_path = path.clone(); return }
         if e.is_module() { why = "This is a submodule: another repository" } else { why = unreadable(e); want = path.clone() }
     }
-    if want != s.page.blob_path || !why.is_empty() { s.page.text = ""; s.page.doc = Doc {}; s.page.raw = false }
+    s.reveal_path(path)
+    if path.is_empty() {
+        let f = folk_job(name)
+        if fresh(s.page.folk_got, f) { s.page.folk_got = begun(f); s.ask(move f) }
+    }
+    if want != s.page.blob_path || !why.is_empty() { s.page.text = ""; s.page.prose = ""; s.page.doc = Doc {}; s.page.raw = false; s.page.more = false }
     s.page.no_text = why.clone()
     s.page.blob_path = want.clone()
-    if want.is_empty() || !why.is_empty() { s.page.blob_got = Fetch {}; return }
-    let b = blob_job(name, oid, want)
-    if fresh(s.page.blob_got, b) { s.page.blob_got = begun(b); s.ask(move b) }
+    if want.is_empty() || !why.is_empty() { s.page.blob_got = Fetch {} } else {
+        let b = blob_job(name, oid, want)
+        if fresh(s.page.blob_got, b) { s.page.blob_got = begun(b); s.ask(move b) }
+    }
+    if s.prefs.commits && s.page.dir.len() > 0 {
+        let of: Vec<str> = [s.page.dir[i].path.clone() for i in 0..std.num.min(s.page.dir.len(), NEWS_MAX)]
+        let n = news_job(name, oid, of)
+        if fresh(s.page.news_got, n) { s.page.news = Map.new(); s.page.news_of = move of; s.page.news_got = begun(n); s.ask(move n) }
+    }
+    // Folders you opened in the tree come last, one at a time.
+    if !s.page.cut || s.page.level_got.busy { return }
+    for d in s.page.files.open.clone() {
+        if s.page.levels.contains(d) { continue }
+        let .Some(e) = s.page.entry(d) else { continue }
+        let l = level_job(name, e.sha)
+        if fresh(s.page.level_got, l) { s.page.level_dir = d.clone(); s.page.level_got = begun(l); s.ask(move l) }
+        return
+    }
 }
 
 /// Lays the open file and log out for the window's size.
 pub fn State.lay_docs(mut s: State, top: bool) {
-    let (fc, fh, lc) = (s.file_cols(), s.file_h(), s.log_cols())
+    let (fc, fh, lc, rh) = (s.file_cols(), s.file_h(), s.log_cols(), s.row_h())
+    s.page.doc.row_h = rh
+    s.run.log.row_h = rh
     if s.page.doc.lines.len() > 0 { s.page.doc.lay(fc, fh, top) }
     if s.run.log.lines.len() > 0 { s.run.log.lay(lc, fh, top) }
+    s.lay_tree()
 }
 
 /// Puts `got` before or after the entries of `had` that it doesn't have.
@@ -453,22 +499,49 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
             s.page.levels = []
             s.page.level_got = Fetch {}
             s.page.tree = if got.truncated { [] } else { got.tree.clone() }
+            s.page.index(0)
+            s.page.files.shown = ""
+            s.fill_picker()
         }
         .Level => {
             if !s.page.level_got.settle(a, why) { return }
             let dir = s.page.level_dir.clone()
             if s.page.levels.contains(dir) { return }
             let got = std.json.decode<TreeReply>(a.out) ?? { s.page.level_got.error = UNREAD.clone(); return }
+            let first = s.page.tree.len()
             for e in got.tree { s.page.tree.push(Entry { path: if dir.is_empty() { e.path.clone() } else { "$dir/${e.path}" }, ..e.clone() }) }
             s.page.levels.push(move dir)
+            s.page.index(first)
+            s.lay_tree()
+            s.fill_picker()
+        }
+        .Folk => {
+            if !s.page.folk_got.settle(a, why) { return }
+            // An empty repository answers with nothing at all.
+            s.page.folk = std.json.decode<Vec<Contributor>>(a.out) ?? []
+            for i in 0..std.num.min(s.page.folk.len(), FACES_MAX) {
+                let c = s.page.folk[i].clone()
+                s.want_new_face(c.login, "${c.avatar_url}&s=64")
+            }
+        }
+        .News => {
+            if !s.page.news_got.settle(a, why) { return }
+            let got = std.json.decode<NewsReply>(a.out) ?? NewsReply {}
+            let .Some(NewsData { repo: .Some(r) }) = got.data else { return }
+            let .Some(all) = r.at else { return }
+            for i in 0..s.page.news_of.len() {
+                if all.lookup("f$i") is .Some(h) { if h.nodes.len() > 0 { s.page.news.insert(s.page.news_of[i].clone(), h.nodes[0].clone()) } }
+            }
         }
         .Blob => {
             if !s.page.blob_got.settle(a, why) || (same && s.page.doc.of == a.key) { return }
             // `gh` writes a zero byte as ^@.
             if a.out.contains("\0") || a.out.contains("^@^@") { s.page.no_text = "This file isn't text"; return }
             s.page.text = a.out.clone()
+            s.page.prose = join_wrapped(inline_refs(plain_body(a.out)))
             s.page.doc = file_doc(a.out, s.page.blob_path, a.key)
             let (c, h) = (s.file_cols(), s.file_h())
+            s.page.doc.row_h = s.row_h()
             s.page.doc.lay(c, h, true)
         }
         .Pulls => {
@@ -534,6 +607,7 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
             if !s.run.log_got.settle(a, why) || (same && s.run.log.of == a.key) { return }
             s.run.log = log_doc(a.out, a.key)
             let (c, h) = (s.log_cols(), s.file_h())
+            s.run.log.row_h = s.row_h()
             s.run.log.lay(c, h, true)
             if s.run.log.first_error() is .Some(i) { s.run.log.go_to(i) }
         }
@@ -600,8 +674,10 @@ pub fn State.visit(mut s: State, to: Place, record: bool) -> bool {
         .Pr(pr) => s.open_pr(pr)
         .Repo { rev, .. } => if s.page.rev != rev { s.page.rev = rev.clone(); s.page.commit = .None }
         .Run { repo, id, job } => if s.run.id != id || s.run.repo != repo { s.run = RunPage { repo: repo.clone(), id, job } } else if job > 0 { s.pick_job(job) }
-        .Home => {}
+        .Home | .Settings => {}
     }
+    s.cache_size = .None
+    if s.prefs.resume && !(to is .Settings) { s.prefs.last = to.url(); s.save_prefs = true }
     s.need()
     true
 }
@@ -620,11 +696,11 @@ pub fn State.retrace(mut s: State, back: bool) {
 pub fn State.reload_page(mut s: State) {
     match s.place.clone() {
         .Home => s.load_repos()
-        .Pr(_) => {}
+        .Pr(_) | .Settings => {}
         .Repo { tab, .. } => {
             s.page.got = Fetch {}
             match tab {
-                .Code => { if !s.page.tree_got.error.is_empty() { s.page.tree_got = Fetch {} }; if !s.page.blob_got.error.is_empty() { s.page.blob_got = Fetch {} }; s.page.level_got = Fetch {} }
+                .Code => { if !s.page.tree_got.error.is_empty() { s.page.tree_got = Fetch {} }; if !s.page.blob_got.error.is_empty() { s.page.blob_got = Fetch {} }; if !s.page.news_got.error.is_empty() { s.page.news_got = Fetch {} }; if !s.page.folk_got.error.is_empty() { s.page.folk_got = Fetch {} }; s.page.level_got = Fetch {} }
                 .Pulls => s.page.pulls_got = Fetch {}
                 .Tags => s.page.tags_got = Fetch {}
                 .Actions => { s.page.runs_got = Fetch {}; s.page.flows_got = Fetch {}; s.page.runs_page = 1 }
@@ -703,6 +779,10 @@ pub fn State.page_op(mut s: State, op: PageOp) {
             s.ask(move j)
         }
         .Raw(on) => s.page.raw = on
+        .More(on) => s.page.more = on
+        .Fold(path) => { s.fold(path); s.need() }
+        .CloseFolders => { s.page.files.open = []; s.lay_tree() }
+        .ScrollTree(dy) => { let _ = s.page.files.list.scroll_by(dy) }
         .PickJob(id) => { s.pick_job(id); s.need() }
         .GoStep { job, step } => {
             if s.run.job != job { s.pick_job(job); s.need(); return }

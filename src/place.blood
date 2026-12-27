@@ -21,13 +21,14 @@ pub enum Place {
     Repo { name: str, tab: RepoTab, rev: str, path: str }
     /// One run of a workflow. `job` is the one a link points at, or 0.
     Run { repo: str, id: u64, job: u64 }
+    Settings
 }
 
 pub fn repo_place(name: str, tab: RepoTab) -> Place { .Repo { name: name.clone(), tab, rev: "", path: "" } }
 
 /// The repository a place belongs to, or "".
 pub fn Place.repo(p: Place) -> str {
-    match p { .Home => "", .Pr(pr) => pr.repo.clone(), .Repo { name, .. } => name.clone(), .Run { repo, .. } => repo.clone() }
+    match p { .Home | .Settings => "", .Pr(pr) => pr.repo.clone(), .Repo { name, .. } => name.clone(), .Run { repo, .. } => repo.clone() }
 }
 
 /// `path` as part of a URL, keeping its slashes.
@@ -46,7 +47,7 @@ pub fn enc_path(path: str) -> str {
 /// The place's page on github.com.
 pub fn Place.url(p: Place) -> str {
     match p {
-        .Home => "https://github.com"
+        .Home | .Settings => "https://github.com"
         .Pr(pr) => pr.url()
         .Run { repo, id, job } => if job > 0 { "https://github.com/$repo/actions/runs/$id/job/$job" } else { "https://github.com/$repo/actions/runs/$id" }
         .Repo { name, tab, rev, path } => {

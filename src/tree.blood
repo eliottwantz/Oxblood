@@ -1,0 +1,130 @@
+/// The file tree beside a repository's code. Its rows are worked out when something changes, and only
+/// the ones on screen are drawn, so it stays quick in repositories with many thousands of files.
+namespace oxblood
+
+pub const TREE_W: f32 = 240.0
+pub const TREE_ROW_H: f32 = 26.0
+
+pub struct TreeRow {
+    pub path: str
+    /// Its name, or `a/b/c` for folders that hold only one another.
+    pub name: str
+    /// The first folder of such a chain.
+    pub from: str
+    pub deep: u64
+    pub is_dir: bool
+    pub open: bool = false
+    pub icon: u64 = 0
+}
+
+pub struct FileTree {
+    /// What each folder holds, as places in the page's `tree`.
+    pub kids: Map<str, Vec<u64>> = Map.new()
+    pub open: Vec<str> = []
+    pub rows: Vec<TreeRow> = []
+    pub list: ui.VList = ui.VList.from(0, 0, [], [], 0.0, 0.0)
+    /// The path it last brought on screen, so that it does so once for each.
+    pub shown: str = ""
+}
+
+/// Puts the entries from `first` on under the folder that holds them.
+pub fn RepoPage.index(mut p: RepoPage, first: u64) {
+    if first == 0 { p.files.kids = Map.new() }
+    let dir: str = ""
+    let held: Vec<u64> = []
+    for i in first..p.tree.len() {
+        let up = parent_of(p.tree[i].path)
+        if up != dir && held.len() > 0 { p.files.hold(dir, move held); held = [] }
+        dir = move up
+        held.push(i)
+    }
+    if held.len() > 0 { p.files.hold(dir, move held) }
+}
+
+priv fn FileTree.hold(mut t: FileTree, dir: str, move more: Vec<u64>) {
+    let all = t.kids.lookup(dir) ?? []
+    for m in more { all.push(m) }
+    t.kids.insert(dir.clone(), move all)
+}
+
+/// The entries right inside `dir`, folders first.
+pub fn RepoPage.inside(p: RepoPage, dir: str) -> Vec<Entry> {
+    let out: Vec<Entry> = []
+    for i in p.files.kids.lookup(dir) ?? [] { if i < p.tree.len() { out.push(p.tree[i].clone()) } }
+    out.sort_by { a, b =>
+        if a.is_dir() != b.is_dir() { if a.is_dir() { Ordering.Less } else { Ordering.Greater } } else { a.path.lower().cmp(b.path.lower()) }
+    }
+    out
+}
+
+/// `dir`, or the last folder of the chain it starts, where each holds only the next.
+priv fn RepoPage.chain_end(p: RepoPage, dir: str) -> str {
+    let at = dir.clone()
+    loop {
+        let held = p.files.kids.lookup(at) ?? return at
+        if held.len() != 1 || !p.tree[held[0]].is_dir() { return at }
+        at = p.tree[held[0]].path.clone()
+    }
+}
+
+priv fn RepoPage.add_rows(p: RepoPage, dir: str, deep: u64, mut out: Vec<TreeRow>) {
+    for e in p.inside(dir) {
+        let end = if e.is_dir() { p.chain_end(e.path) } else { e.path.clone() }
+        let name = if dir.is_empty() { end.clone() } else { end[dir.len() + 1..].clone() }
+        let open = e.is_dir() && p.files.open.contains(end)
+        let icon = if e.is_dir() { if open { 2 } else { 1 } } else { icon_of(name) }
+        out.push(TreeRow { path: end.clone(), name: move name, from: e.path.clone(), deep, is_dir: e.is_dir(), open, icon })
+        if open { p.add_rows(end, deep + 1, mut out) }
+    }
+}
+
+/// The row that stands for `path`. A folder inside a chain has the chain's.
+pub fn FileTree.row_of(t: FileTree, path: str) -> Option<u64> {
+    if path.is_empty() { return .None }
+    for i in 0..t.rows.len() {
+        let r = t.rows[i]
+        if r.path == path || (r.is_dir && path.len() >= r.from.len() && r.path.starts_with("$path/")) { return .Some(i) }
+    }
+    .None
+}
+
+/// Works the rows out again, keeping the scroll offset.
+pub fn State.lay_tree(mut s: State) {
+    let rows: Vec<TreeRow> = []
+    s.page.add_rows("", 0, mut rows)
+    let keep = s.page.files.list.offset()
+    let units: Vec<i64> = Vec.filled(rows.len(), ui.engine.units(TREE_ROW_H))
+    let heads: Vec<bool> = Vec.filled(rows.len(), false)
+    s.page.files.list = ui.VList.from(rows.len(), 0, units, heads, s.file_h(), 240.0)
+    s.page.files.rows = move rows
+    let _ = s.page.files.list.scroll_to(keep)
+}
+
+/// Opens the folders down to `path` and brings it on screen, once each time you go somewhere.
+pub fn State.reveal_path(mut s: State, path: str) {
+    // In a repository that loads folder by folder, its entry can come later.
+    let known: str = if s.page.entry(path) is .Some(_) { "known" } else { "" }
+    let name = "${s.page.tree_of} $known $path"
+    if s.page.files.shown == name { return }
+    s.page.files.shown = move name
+    let at: str = ""
+    for part in path.split("/") {
+        if !at.is_empty() { at.push("/") }
+        at.push(part)
+        let is_dir = s.page.entry(at) is .Some(e) && e.is_dir()
+        if is_dir && !s.page.files.open.contains(at) { s.page.files.open.push(at.clone()) }
+    }
+    // A folder that starts a chain opens as the whole chain.
+    let end = s.page.chain_end(path)
+    if !path.is_empty() && end != path && !s.page.files.open.contains(end) { s.page.files.open.push(move end) }
+    s.lay_tree()
+    let .Some(i) = s.page.files.row_of(path) else { return }
+    let y = i.to_f32() * TREE_ROW_H
+    let off = ui.engine.points(s.page.files.list.offset())
+    if y < off || y > off + s.file_h() - TREE_ROW_H * 2.0 { let _ = s.page.files.list.scroll_to(ui.engine.units(std.num.max<f32>(y - s.file_h() * 0.35, 0.0))) }
+}
+
+pub fn State.fold(mut s: State, path: str) {
+    if s.page.files.open.contains(path) { s.page.files.open.retain { x => x != path } } else { s.page.files.open.push(path.clone()) }
+    s.lay_tree()
+}

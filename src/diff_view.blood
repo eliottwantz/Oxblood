@@ -44,9 +44,10 @@ priv fn file_list(s: State, mut v: ui.View<Msg>) {
                 v.row_ix(i, ui.Box { h: .Fixed(44.0), align: .Center, gap: 9.0, style: if i == s.file { on } else { quiet } }) { mut v =>
                     v.on_click(.PickFile(i))
                     if s.files[i].viewed { say(mut v, "m", "✓", 12.0, ui.FACE_BOLD, FAINT) } else { say(mut v, "m", mark, 11.0, ui.FACE_BOLD, color) }
+                    file_icon(s, mut v, "i", icon_of(name), 16.0)
                     v.col("p", ui.Box { gap: 1.0 }) { mut v =>
-                        clipped(mut v, "name", name, FILES_W - 80.0, 12.5, ui.FACE_MEDIUM, if s.files[i].viewed { FAINT } else { TEXT })
-                        if !dir.is_empty() { clipped(mut v, "dir", dir, FILES_W - 80.0, 11.0, ui.FACE_REGULAR, FAINT) }
+                        clipped(mut v, "name", name, FILES_W - 105.0, 12.5, ui.FACE_MEDIUM, if s.files[i].viewed { FAINT } else { TEXT })
+                        if !dir.is_empty() { clipped(mut v, "dir", dir, FILES_W - 105.0, 11.0, ui.FACE_REGULAR, FAINT) }
                     }
                     if notes > 0 { pill(mut v, "notes", "$notes", RED) }
                 }
@@ -56,8 +57,16 @@ priv fn file_list(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+/// The grid code is drawn on: its font's size, the height of a line and the font's advance.
+@derive(Copy) pub struct Grid { pub size: f32, pub h: f32, pub cw: f32 }
+
+pub fn grid(s: State, mut v: ui.View<Msg>) -> Grid {
+    let size = s.prefs.code_size.to_f32()
+    Grid { size, h: s.row_h(), cw: v.measure_text("0000000000", ui.Font.sized(size, ui.FACE_MONO)) / 10.0 }
+}
+
 /// One wrapped piece of a line, on the fixed grid of the monospaced font.
-pub fn code_text(l: Line, from: u64, to: u64, cw: f32, mark: u32, mut v: ui.View<Msg>) {
+pub fn code_text(l: Line, from: u64, to: u64, g: Grid, mark: u32, mut v: ui.View<Msg>) {
     let at = from
     let ix: u64 = 0
     let k: u64 = 0
@@ -82,19 +91,19 @@ pub fn code_text(l: Line, from: u64, to: u64, cw: f32, mark: u32, mut v: ui.View
         let cols: u64 = 0
         let i = at
         while i < end { let d = std.text.decode_char(l.text, i); cols += char_cols(d.c); i += d.len }
-        let st = ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(rgb(color)), skip_text_measure: true, text_trim: .Cap }
+        let st = ui.Style { font: ui.Font.sized(g.size, ui.FACE_MONO), color: .Some(rgb(color)), skip_text_measure: true, text_trim: .Cap }
         let style = v.style(st)
-        let w = cols.to_f32() * cw
+        let w = cols.to_f32() * g.cw
         if marked {
             // Text draws no background of its own.
-            v.row("s$ix", ui.Box { w: .Fixed(w), h: .Fixed(ROW_H), style: v.style(ui.Style { bg: .Some(rgb(mark)) }) }) { mut v => v.text_box("t", l.text[at..end], .Fixed(w), .Fixed(ROW_H), style) }
-        } else { v.text_box("s$ix", l.text[at..end], .Fixed(w), .Fixed(ROW_H), style) }
+            v.row("s$ix", ui.Box { w: .Fixed(w), h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(rgb(mark)) }) }) { mut v => v.text_box("t", l.text[at..end], .Fixed(w), .Fixed(g.h), style) }
+        } else { v.text_box("s$ix", l.text[at..end], .Fixed(w), .Fixed(g.h), style) }
         ix += 1
         at = end
     }
 }
 
-priv fn code_row(s: State, r: u64, line: u64, from: u64, to: u64, first: bool, cw: f32, mut v: ui.View<Msg>) {
+priv fn code_row(s: State, r: u64, line: u64, from: u64, to: u64, first: bool, g: Grid, mut v: ui.View<Msg>) {
     let l = s.files[s.file].lines[line]
     if l.kind is .Hunk {
         v.row_ix(r, ui.Box { h: .Fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(rgb(0x1B1822)), clip_children: true }) }) { mut v =>
@@ -110,20 +119,20 @@ priv fn code_row(s: State, r: u64, line: u64, from: u64, to: u64, first: bool, c
         _ => (BG, BG, "", FAINT)
     }
     let fill = if picked { ui.Color.over_srgb(rgb(bg), rgb(AMBER), 0.2) } else if hot { ui.Color.over_srgb(rgb(bg), rgb(0xFFFFFF), 0.06) } else { rgb(bg) }
-    v.row_ix(r, ui.Box { h: .Fixed(ROW_H), style: v.style(ui.Style { bg: .Some(fill), clip_children: true }) }) { mut v =>
-        let num = v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_MONO, .Right), color: .Some(rgb(if picked || hot { MUTED } else { 0x625A65 })) })
-        v.text_box("o", if first && l.old > 0 { "${l.old}" } else { "" }, .Fixed(42.0), .Fixed(ROW_H), num)
-        v.text_box("n", if first && l.new > 0 { "${l.new}" } else { "" }, .Fixed(42.0), .Fixed(ROW_H), num)
-        let sg = v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_MONO, .Center), color: .Some(rgb(ink)) })
-        v.text_box("g", if first { sign } else { "" }, .Fixed(28.0), .Fixed(ROW_H), sg)
-        if l.kind is .Meta { say(mut v, "meta", l.text, 11.5, ui.FACE_REGULAR, FAINT) } else { code_text(l, from, to, cw, mark, mut v) }
+    v.row_ix(r, ui.Box { h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(fill), clip_children: true }) }) { mut v =>
+        let num = v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Right), color: .Some(rgb(if picked || hot { MUTED } else { 0x625A65 })) })
+        v.text_box("o", if first && l.old > 0 { "${l.old}" } else { "" }, .Fixed(42.0), .Fixed(g.h), num)
+        v.text_box("n", if first && l.new > 0 { "${l.new}" } else { "" }, .Fixed(42.0), .Fixed(g.h), num)
+        let sg = v.style(ui.Style { font: ui.Font.aligned(g.size, ui.FACE_MONO, .Center), color: .Some(rgb(ink)) })
+        v.text_box("g", if first { sign } else { "" }, .Fixed(28.0), .Fixed(g.h), sg)
+        if l.kind is .Meta { say(mut v, "meta", l.text, 11.5, ui.FACE_REGULAR, FAINT) } else { code_text(l, from, to, g, mark, mut v) }
     }
 }
 
 /// Body lines at the fixed height `thread_h` and `draft_h` count on.
 priv fn note_lines(s: State, body: str, mut v: ui.View<Msg>) {
     let lines = note_flow(body, s.note_w() - 24.0)
-    v.col("body", ui.Box {}) { mut v => for i in 0..lines.len() { run_line(mut v, i, lines[i], NOTE_LINE_H, 13.0, ui.FACE_REGULAR, TEXT) } }
+    v.col("body", ui.Box {}) { mut v => for i in 0..lines.len() { run_line(mut v, i, lines[i], NOTE_LINE_H, Look {}) } }
 }
 
 priv fn note_card(edge: u32) -> ui.Style {
@@ -184,13 +193,13 @@ priv fn draft_row(s: State, r: u64, ix: u64, d: Draft, mut v: ui.View<Msg>) {
 }
 
 priv fn diff_list(s: State, mut v: ui.View<Msg>) {
-    let cw = v.measure_text("0000000000", ui.Font.sized(12.0, ui.FACE_MONO)) / 10.0
+    let g = grid(s, mut v)
     let at = s.list.shown()
     v.col("diff", ui.Box { h: .Fixed(s.diff_h()), style: v.style(ui.Style { bg: .Some(rgb(BG)), clip_children: true }) }) { mut v =>
         v.list("rows", ui.Box { h: .Fill }, at) { mut v =>
             for r in at.first..std.num.min(at.end, s.rows.len()) {
                 match s.rows[r] {
-                    .Code { line, from, to, first } => code_row(s, r, line, from, to, first, cw, mut v)
+                    .Code { line, from, to, first } => code_row(s, r, line, from, to, first, g, mut v)
                     .Thread(t) => if s.detail is .Some(d) { if t < d.threads.nodes.len() { thread_row(s, r, d.threads.nodes[t], mut v) } }
                     .Draft(k) => if s.draft_set() is .Some(i) { if k < s.book.sets[i].comments.len() { draft_row(s, r, k, s.book.sets[i].comments[k], mut v) } }
                 }

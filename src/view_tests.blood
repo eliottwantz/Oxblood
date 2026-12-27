@@ -56,7 +56,7 @@ test "clicking a pull request in the sidebar opens it" {
     let w = ui.Scene.open<Msg>(4096, s.w, s.h)
     w.prefer(.Instant)
     show(mut w, s)
-    click(mut w, mut s, 40.0, TOP_H + 44.0 + 42.0 + 28.0 + 16.0)
+    click(mut w, mut s, 40.0, TOP_H + 46.0 + 28.0 + 16.0)
     assert s.pr == .Some(PrRef { repo: "o/r", number: 3 })
 }
 
@@ -67,11 +67,11 @@ test "the state pill opens a menu that changes the status or goes away" {
     let w = ui.Scene.open<Msg>(4096, s.w, s.h)
     w.prefer(.Instant)
     show(mut w, s)
-    let (x, y) = (SIDE_W + 34.0, TOP_H + 12.0 + 30.0 + 13.0)
+    let (x, y) = (SIDE_W + 34.0, TOP_H + 4.0 + 14.0)
     click(mut w, mut s, x, y)
     assert s.status_open
     // A click elsewhere closes it, and reaches nothing under it.
-    click(mut w, mut s, s.w - 40.0, TOP_H + 12.0 + 15.0)
+    click(mut w, mut s, s.w - 40.0, 16.0)
     assert !s.status_open && !s.reviewing
     click(mut w, mut s, x, y)
     // The second row.
@@ -153,7 +153,7 @@ test "the wheel still scrolls lists whose rows have menus" {
     w.input_with(mut s, .Wheel { x: 40.0, y: 300.0, dy: 400.0 }, draw, on)
     show(mut w, s)
     // The first row's place now holds a later one.
-    click(mut w, mut s, 40.0, TOP_H + 44.0 + 42.0 + 28.0 + 16.0)
+    click(mut w, mut s, 40.0, TOP_H + 46.0 + 28.0 + 16.0)
     let pr = s.pr ?? PrRef { repo: "", number: 0 }
     assert pr.number > 103
 }
@@ -182,4 +182,59 @@ test "⌘B hides the sidebar and gives the page its room, even while you write a
     go(mut s, [.FindPr])
     assert !s.prefs.side_hidden
     assert std.json.decode<Prefs>("{\"side_hidden\":true}")?.fixed().side_hidden
+}
+
+test "the tree's rows, chevrons and wheel work, and so does its key" {
+    let s = browsing()
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    let y = TOP_H + TABS_H + 1.0 + BAR_H + 1.0 + TREE_ROW_H / 2.0
+    // The chevron opens the folder without going there.
+    click(mut w, mut s, SIDE_W + 17.0, y)
+    assert s.page.files.rows[0].open && s.place == repo_place("o/r", .Code)
+    click(mut w, mut s, SIDE_W + 80.0, y + TREE_ROW_H)
+    assert s.place is .Repo { path: "src/a b.go", .. }
+    // The first click on a folder goes there, and the next closes it.
+    click(mut w, mut s, SIDE_W + 80.0, y)
+    assert s.place is .Repo { path: "src", .. } && s.page.files.rows[0].open
+    click(mut w, mut s, SIDE_W + 80.0, y)
+    assert !s.page.files.rows[0].open && s.place is .Repo { path: "src", .. }
+    let wide = s.file_cols()
+    w.input_with(mut s, .Key { key: .Char { ch: 'e' }, mods: ui.Mods { cmd: true, shift: true } }, draw, on)
+    show(mut w, s)
+    assert !s.prefs.tree && s.file_cols() > wide
+    for _i in 0..2 { w.input_with(mut s, .Key { key: .Char { ch: 'p' }, mods: ui.Mods { cmd: true } }, draw, on); show(mut w, s) }
+    press(mut w, mut s, 't')
+    assert s.picker is .Some(p) && p.from is .Files
+}
+
+test "the wheel scrolls a long tree" {
+    let s = browsing()
+    let many: str = ""
+    for i in 0..200 { many.push("${if i > 0 { "," } else { "" }}{\"path\":\"f$i.go\",\"mode\":\"100644\"}") }
+    reply(mut s, .Tree, "{\"tree\":[$many]}")
+    assert s.page.files.rows.len() == 200
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    w.input_with(mut s, .Wheel { x: SIDE_W + 80.0, y: 400.0, dy: 260.0 }, draw, on)
+    assert ui.engine.points(s.page.files.list.offset()) == 260.0
+}
+
+test "the title bar holds the page's buttons, and Escape leaves Settings" {
+    let s = browsing()
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    click(mut w, mut s, s.w - 40.0, 16.0)
+    assert s.menu is .Some(m) && m.items[0].label == "Copy gh clone command"
+    key(mut w, mut s, .Char { ch: 'x' }, ui.Mods {})
+    go(mut s, [.CloseMenu])
+    show(mut w, s)
+    // The gear is the last of the sidebar's buttons.
+    click(mut w, mut s, SIDE_W - 25.0, 16.0)
+    assert s.place is .Settings
+    key(mut w, mut s, .Escape, ui.Mods {})
+    assert s.place == repo_place("o/r", .Code)
 }

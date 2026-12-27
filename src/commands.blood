@@ -11,10 +11,19 @@ pub struct Cmd {
     pub note: str = ""
     /// A menu draws a line above it.
     pub gap: bool = false
+    /// A file's icon, from `icon_of`.
+    pub icon: Option<u64> = .None
 }
 
 /// The command picker: what's typed, the picked row, and how far the list has scrolled in points.
-pub struct Picker { pub query: str = "", pub at: u64 = 0, pub off: f32 = 0.0, pub from: From = .All }
+pub struct Picker {
+    pub query: str = ""
+    pub at: u64 = 0
+    pub off: f32 = 0.0
+    pub from: From = .All
+    /// The files that match, worked out as you type: there can be very many to look through.
+    pub files: Vec<Cmd> = []
+}
 
 /// What the picker looks through.
 @derive(Copy, Eq, Show)
@@ -70,6 +79,7 @@ pub fn key_text(k: (ui.KeyIn, ui.Mods)) -> str {
     if k.1.opt { out.push("⌥") }
     if k.1.shift { out.push("⇧") }
     if k.1.cmd { out.push("⌘") }
+    if k.0 is .Escape { out.push("Esc") }
     if k.0 is .Char { ch } { out.push(std.text.from_scalar(if ch >= 'a' && ch <= 'z' { ch - 32 } else { ch })) }
     out
 }
@@ -135,6 +145,7 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
             out.push(Cmd { label: "Open checks on GitHub", msg: .OpenUrl("${pr.url()}/checks") })
             out.push(Cmd { label: "Show Overview", key: cmd('1'), msg: .Tab(0) })
             out.push(Cmd { label: "Show Files", key: cmd('2'), msg: .Tab(1) })
+            out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
             out.push(Cmd { label: "Next file", key: plain('j'), msg: .StepFile { down: true } })
             out.push(Cmd { label: "Previous file", key: plain('k'), msg: .StepFile { down: false } })
             if s.tab == 1 && s.file < s.files.len() {
@@ -162,7 +173,7 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
     out.push(Cmd { label: "Search pull requests", key: cmd('f'), msg: .FindPr })
     out.push(Cmd { label: if s.prefs.side_hidden { "Show the sidebar" } else { "Hide the sidebar" }, key: cmd('b'), msg: .Pref(.Side) })
     out.push(Cmd { label: "Refresh the sidebar", msg: .Refresh })
-    out.push(Cmd { label: "Customize the sidebar and tabs", key: cmd(','), msg: .Customize(true) })
+    if s.pr is .None && s.place is .Settings { out.push(Cmd { label: "Close settings", key: .Some((.Escape, ui.Mods {})), msg: if s.back.is_empty() { .Go(.Home) } else { .Back } }) } else { out.push(Cmd { label: "Settings", key: cmd(','), msg: .Go(.Settings) }) }
     out
 }
 
@@ -204,7 +215,7 @@ pub fn State.picks(s: State) -> Vec<Cmd> {
             all.push(Cmd { label: b.title.clone(), note: move note, msg: .OpenPr(move pr) })
         }
     }
-    for i in 0..s.files.len() { all.push(Cmd { label: s.files[i].path.clone(), note: "File", msg: .PickFile(i) }) }
+    for i in 0..s.files.len() { all.push(Cmd { label: s.files[i].path.clone(), note: "File", msg: .PickFile(i), icon: .Some(icon_of(name_of(s.files[i].path))) }) }
     for r in s.repos.list { all.push(Cmd { label: r.name.clone(), note: "Repository", msg: .Go(s.repo_start(r.name)) }) }
     for r in s.prefs.pinned { if !s.lists_repo(r) { all.push(Cmd { label: r.clone(), note: "Repository", msg: .Go(s.repo_start(r)) }) } }
     ranked_picks(all, q)

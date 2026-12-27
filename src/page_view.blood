@@ -1,22 +1,22 @@
 /// Draws every page but the pull request: all repositories, one repository's tabs, and an Actions run.
 namespace oxblood
 
-priv const LINK: u32 = 0x8FC7E8
+pub const LINK: u32 = 0x8FC7E8
 
-priv fn icon(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, color: u32) { v.system_symbol(key, symbol, size + 3.0, size, 2, .Color { color: rgb(color) }) }
+pub fn icon(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, color: u32) { v.system_symbol(key, symbol, size + 3.0, size, 2, .Color { color: rgb(color) }) }
 
 /// A row that lights up under the pointer.
-priv fn row_style(on: bool, pad_x: f32) -> ui.Style {
+pub fn row_style(on: bool, pad_x: f32) -> ui.Style {
     ui.Style { pad: ui.Insets.xy(pad_x, 0.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.28) } else { rgb(RAISED) }) }
 }
 
 /// Text that works as a link inside the app.
-priv fn crumb(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u32, move to: Msg) {
+pub fn crumb(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u32, move to: Msg) {
     v.button_styled(key, text, v.style(ui.Style { font: ui.Font.sized(size, face), pad: ui.Insets.xy(4.0, 2.0), radius: 5.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)), color: .Some(rgb(color)) }), move to)
 }
 
 /// A button that opens the picker on one kind of thing.
-priv fn chooser(mut v: ui.View<Msg>, key: str, symbol: str, label: str, room: f32, move msg: Msg) {
+pub fn chooser(mut v: ui.View<Msg>, key: str, symbol: str, label: str, room: f32, move msg: Msg) {
     let st = v.style(ui.Style { radius: 7.0, border_w: 1.0, border: .Some(rgb(0x3A3440)), bg: .Some(rgb(RAISED)), hover_bg: .Some(rgb(0x2D2832)), pad: ui.Insets.xy(9.0, 0.0) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(27.0), gap: 6.0, align: .Center, style: st }) { mut v =>
         v.on_click(move msg)
@@ -26,13 +26,13 @@ priv fn chooser(mut v: ui.View<Msg>, key: str, symbol: str, label: str, room: f3
     }
 }
 
-priv fn bar(mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+pub fn bar(mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
     v.row("bar", ui.Box { h: .Fixed(BAR_H), gap: 8.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 16.0, right: 12.0 } }) }) { mut v => body(mut v) }
     rule(mut v, "br")
 }
 
 /// Loading, empty or broken, when there's nothing else to draw.
-priv fn blank(f: Fetch, empty: str, mut v: ui.View<Msg>) {
+pub fn blank(f: Fetch, empty: str, mut v: ui.View<Msg>) {
     if !f.error.is_empty() {
         v.col("blank", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 10.0, pad: ui.Insets.all(30.0) }) { mut v =>
             clipped(mut v, "t", f.error, 700.0, 13.0, ui.FACE_REGULAR, RED)
@@ -53,6 +53,7 @@ pub fn page(s: State, mut v: ui.View<Msg>) {
         .Pr(_) => {}
         .Repo { name, tab, rev, path } => repo_page(s, name, tab, rev, path, mut v)
         .Run { repo, .. } => run_page(s, repo, mut v)
+        .Settings => settings_page(s, mut v)
     }
 }
 
@@ -61,18 +62,6 @@ pub fn page(s: State, mut v: ui.View<Msg>) {
 priv fn home(s: State, mut v: ui.View<Msg>) {
     let list = s.repo_matches()
     v.col("home", ui.Box { h: .Fill }) { mut v =>
-        v.row("head", ui.Box { h: .Fixed(56.0), align: .Center, gap: 12.0, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(20.0, 0.0) }) }) { mut v =>
-            say(mut v, "t", "Repositories", 17.0, ui.FACE_SEMIBOLD, TEXT)
-            v.describe_heading()
-            let n = s.repos.list.len()
-            say(mut v, "n", if s.repos.filter.trim().is_empty() { if n < s.repos.total { "$n of ${s.repos.total}" } else { "$n" } } else { "${list.len()} of $n" }, 12.0, ui.FACE_REGULAR, FAINT)
-            v.space()
-            v.col("f", ui.Box { w: .Fixed(260.0) }) { mut v =>
-                let fs = v.style(ui.Style { bg: .Some(rgb(BG)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 7.0, color: .Some(rgb(TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
-                v.field("q", "Filter by name", s.repos.filter, ui.FieldSpec { h: .Fixed(30.0), style: fs }) { move q => .OnPage(.Filter(move q)) }
-                v.on_key(.Escape, ui.Mods {}, .OnPage(.Filter("")))
-            }
-        }
         rule(mut v, "hr")
         if list.is_empty() { blank(s.repos.got, "No repositories match", mut v); return }
         v.scroll("list", ui.Box { h: .Fill }) { mut v =>
@@ -102,42 +91,14 @@ priv fn home(s: State, mut v: ui.View<Msg>) {
 
 // ---- One repository ----
 
-priv fn repo_head(s: State, name: str, tab: RepoTab, mut v: ui.View<Msg>) {
-    let mw = s.w - s.side_w()
-    v.col("head", ui.Box { h: .Fixed(HEAD_H), style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 20.0, top: 12.0, right: 16.0 } }) }) { mut v =>
-        v.row("a", ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0 }) { mut v =>
-            repo_name(mut v, "t", name, mw - 440.0, 17.0, ui.FACE_SEMIBOLD)
-            if s.page.info is .Some(i) {
-                if i.is_private { pill(mut v, "p", "Private", MUTED) }
-                if i.is_archived { pill(mut v, "x", "Archived", AMBER) }
-                if i.is_fork { pill(mut v, "f", "Fork", MUTED) }
-            }
-            v.space()
-            push(mut v, "web", "Open on GitHub", .Quiet, true, .OpenInBrowser)
-            let on = s.pinned(name)
-            push(mut v, "pin", if on { "Unpin" } else { "Pin" }, .Soft, true, .Pref(.Pin { repo: name.clone(), on: !on }))
-            push(mut v, "clone", "Clone", .Strong, true, .OpenMenu { x: s.w - MENU_W - 16.0, y: TOP_H + 46.0, on: .Clone(name.clone()) })
-        }
-        v.row("b", ui.Box { h: .Fixed(26.0), align: .Center, gap: 14.0 }) { mut v =>
-            let .Some(i) = s.page.info else { return }
-            let about = (i.description ?? "").trim()
-            if !about.is_empty() { clipped(mut v, "d", about, mw - 420.0, 12.5, ui.FACE_REGULAR, MUTED) }
-            let facts: Vec<str> = []
-            if i.stars > 0 { facts.push("★ ${i.stars}") }
-            if i.forks > 0 { facts.push(plural(i.forks, "fork")) }
-            if i.language is .Some(l) { facts.push(l.name.clone()) }
-            if i.license is .Some(l) { if l.name is .Some(n) { if n != "NOASSERTION" { facts.push(n.clone()) } } }
-            for k in 0..facts.len() { say(mut v, "f$k", facts[k], 12.0, ui.FACE_REGULAR, FAINT) }
-        }
-        v.space()
-        v.row("tabs", ui.Box { gap: 4.0 }) { mut v =>
-            let tabs = s.prefs.shown_tabs()
-            // A link can lead to a tab you've hidden.
-            if !tabs.contains(tab) { tabs.push(tab) }
-            for i in 0..tabs.len() {
-                let n = if s.page.info is .Some(x) { match tabs[i] { .Pulls => x.open_pulls.total, .Releases => x.releases.total, .Tags => x.tags.total, _ => 0 } } else { 0 }
-                tab_button(i, if n > 0 { "${tabs[i].title()}  $n" } else { tabs[i].title() }, tabs[i] == tab, .Go(repo_place(name, tabs[i])), mut v)
-            }
+priv fn repo_tabs(s: State, name: str, tab: RepoTab, mut v: ui.View<Msg>) {
+    v.row("tabs", ui.Box { h: .Fixed(TABS_H), gap: 4.0, align: .End, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 6.0, right: 10.0 } }) }) { mut v =>
+        let tabs = s.prefs.shown_tabs()
+        // A link can lead to a tab you've hidden.
+        if !tabs.contains(tab) { tabs.push(tab) }
+        for i in 0..tabs.len() {
+            let n = if s.page.info is .Some(x) { match tabs[i] { .Pulls => x.open_pulls.total, .Releases => x.releases.total, .Tags => x.tags.total, _ => 0 } } else { 0 }
+            tab_button(i, if n > 0 { "${tabs[i].title()}  $n" } else { tabs[i].title() }, tabs[i] == tab, .Go(repo_place(name, tabs[i])), mut v)
         }
     }
     menu_on(mut v, .Repo_(name.clone()))
@@ -146,7 +107,7 @@ priv fn repo_head(s: State, name: str, tab: RepoTab, mut v: ui.View<Msg>) {
 
 priv fn repo_page(s: State, name: str, tab: RepoTab, rev: str, path: str, mut v: ui.View<Msg>) {
     v.col("repo", ui.Box { h: .Fill }) { mut v =>
-        repo_head(s, name, tab, mut v)
+        repo_tabs(s, name, tab, mut v)
         match tab {
             .Code => code_tab(s, name, rev, path, mut v)
             .Pulls => pulls_tab(s, mut v)
@@ -157,103 +118,11 @@ priv fn repo_page(s: State, name: str, tab: RepoTab, rev: str, path: str, mut v:
     }
 }
 
-priv fn code_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
-    let p = s.page
-    let on_file = s.on_file()
-    bar(mut v) { mut v =>
-        let now: str = if !rev.is_empty() { rev.clone() } else if p.info is .Some(i) && i.default_ref is .Some(d) { d.name.clone() } else { "Branch" }
-        chooser(mut v, "rev", "arrow.triangle.branch", now, 180.0, .PickIn(.Revs))
-        // Only the last few folders of a deep path are named.
-        v.row("path", ui.Box { w: .Hug, gap: 1.0, align: .Center }) { mut v =>
-            crumb(mut v, "root", name_of(name), 12.5, ui.FACE_MEDIUM, if path.is_empty() { TEXT } else { LINK }, code_at(name, rev, ""))
-            if path.is_empty() { return }
-            let parts: Vec<str> = [x.clone() for x in path.split("/")]
-            let from = if parts.len() > 4 { parts.len() - 4 } else { 0 }
-            if from > 0 { say(mut v, "cut", "/ …", 12.5, ui.FACE_REGULAR, FAINT) }
-            let to: str = ""
-            for i in 0..parts.len() {
-                if i > 0 { to.push("/") }
-                to.push(parts[i])
-                if i < from { continue }
-                say(mut v, "s$i", "/", 12.5, ui.FACE_REGULAR, FAINT)
-                let last = i + 1 == parts.len()
-                let short: str = if parts[i].len() > 34 { "${parts[i][0..parts[i].floor_char_boundary(32)]}…" } else { parts[i].clone() }
-                crumb(mut v, "c$i", short, 12.5, if last { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, if last { TEXT } else { LINK }, code_at(name, rev, to))
-            }
-        }
-        v.space()
-        if on_file {
-            if p.entry(path) is .Some(e) { if e.size is .Some(n) { say(mut v, "size", size_text(n), 11.5, ui.FACE_REGULAR, FAINT) } }
-            if is_markdown(path) { push(mut v, "raw", if p.raw { "Show preview" } else { "Show source" }, .Quiet, true, .OnPage(.Raw(!p.raw))) }
-        }
-        push(mut v, "find", "Go to file", .Soft, p.tree.len() > 0, .PickIn(.Files))
-    }
-    if !p.got.error.is_empty() { blank(p.got, "", mut v); return }
-    if p.commit is .None || p.tree_of.is_empty() { blank(if p.tree_got.key.is_empty() { p.got } else { p.tree_got }, "", mut v); return }
-    if !p.no_text.is_empty() {
-        v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
-            say(mut v, "t", p.no_text, 13.0, ui.FACE_REGULAR, MUTED)
-            push(mut v, "web", "Open on GitHub", .Soft, true, .OpenInBrowser)
-        }
-        return
-    }
-    if on_file {
-        if p.blob_path != path || p.blob_got.busy && p.doc.of != p.blob_got.key || !p.blob_got.error.is_empty() { blank(p.blob_got, "", mut v); return }
-        if s.shows_doc() { doc_view(s, p.doc, s.file_h(), false, mut v); return }
-        if p.text.trim().is_empty() { blank(p.blob_got, "This file is empty", mut v); return }
-        v.scroll("read:$path", ui.Box { h: .Fill, pad: ui.Insets.xy(28.0, 22.0) }) { mut v => v.col("w", ui.Box { max_w: 860.0 }) { mut v => markdown(mut v, "md", join_wrapped(drop_refs(plain_body(p.text))), std.num.min<f32>(s.w - s.side_w() - 56.0, 860.0)) } }
-        return
-    }
-    if p.dir.is_empty() { blank(p.level_got, "Nothing here", mut v); return }
-    v.scroll("dir:$path", ui.Box { h: .Fill }) { mut v =>
-        if p.commit is .Some(c) {
-            v.row("last", ui.Box { h: .Fixed(34.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
-                face(s, mut v, "f", c.who(), 16.0)
-                say(mut v, "w", c.who(), 12.0, ui.FACE_SEMIBOLD, TEXT)
-                clipped(mut v, "h", c.headline, s.w - s.side_w() - 330.0, 12.0, ui.FACE_REGULAR, MUTED)
-                v.space()
-                say(mut v, "o", c.oid[0..std.num.min(c.oid.len(), 7)], 11.5, ui.FACE_MONO, FAINT)
-                say(mut v, "a", ago(s.now, c.at), 11.5, ui.FACE_REGULAR, FAINT)
-            }
-            menu_on(mut v, .Commit_(c.oid.clone()))
-            rule(mut v, "lr")
-        }
-        if !path.is_empty() {
-            v.row("up", ui.Box { h: .Fixed(30.0), gap: 9.0, align: .Center, style: v.style(row_style(false, 18.0)) }) { mut v =>
-                v.on_click(code_at(name, rev, parent_of(path)))
-                v.describe_click_label("Parent folder")
-                icon(mut v, "i", "arrow.turn.left.up", 11.0, FAINT)
-                say(mut v, "t", "..", 13.0, ui.FACE_REGULAR, MUTED)
-            }
-        }
-        for i in 0..p.dir.len() {
-            let e = p.dir[i]
-            v.row_ix(i, ui.Box { h: .Fixed(30.0), gap: 9.0, align: .Center, style: v.style(row_style(false, 18.0)) }) { mut v =>
-                v.on_click(code_at(name, rev, e.path))
-                icon(mut v, "i", if e.is_dir() { "folder.fill" } else if e.is_module() { "shippingbox" } else { "doc" }, 12.0, if e.is_dir() { LINK } else { FAINT })
-                clipped(mut v, "t", name_of(e.path), s.w - s.side_w() - 160.0, 13.0, ui.FACE_REGULAR, TEXT)
-                v.space()
-                if e.size is .Some(n) { say(mut v, "z", size_text(n), 11.5, ui.FACE_REGULAR, FAINT) }
-            }
-            menu_on(mut v, .Entry_(e.path.clone()))
-        }
-        if !p.blob_path.is_empty() && !p.text.trim().is_empty() {
-            let card = v.style(ui.Style { bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 10.0, pad: ui.Insets.xy(20.0, 16.0) })
-            v.col("readme", ui.Box { pad: ui.Insets.all(18.0) }) { mut v =>
-                v.col("card", ui.Box { max_w: 900.0, gap: 10.0, style: card }) { mut v =>
-                    say(mut v, "h", name_of(p.blob_path), 12.0, ui.FACE_SEMIBOLD, MUTED)
-                    markdown(mut v, "md", join_wrapped(drop_refs(plain_body(p.text))), std.num.min<f32>(s.w - s.side_w() - 36.0, 900.0) - 40.0)
-                }
-            }
-        }
-    }
-}
-
 priv fn ink_color(k: Ink) -> u32 { match k { .Error => RED, .Warning => AMBER, .Command => LINK, _ => TEXT } }
 
 /// Numbered rows of a file or a log.
 pub fn doc_view(s: State, d: Doc, h: f32, log: bool, mut v: ui.View<Msg>) {
-    let cw = v.measure_text("0000000000", ui.Font.sized(12.0, ui.FACE_MONO)) / 10.0
+    let g = grid(s, mut v)
     let at = d.list.shown()
     v.col("doc", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(rgb(BG)), clip_children: true }) }) { mut v =>
         v.list("rows", ui.Box { h: .Fill }, at) { mut v =>
@@ -262,14 +131,14 @@ pub fn doc_view(s: State, d: Doc, h: f32, log: bool, mut v: ui.View<Msg>) {
                 let l = d.lines[row.line]
                 let head = l.ink is .Group
                 let bg = if d.mark == .Some(row.line) { ui.Color.over_srgb(rgb(BG), rgb(AMBER), 0.14) } else if l.ink is .Error { rgb(0x33161C) } else if head { rgb(PANEL) } else { rgb(BG) }
-                v.row_ix(r, ui.Box { h: .Fixed(ROW_H), style: v.style(ui.Style { bg: .Some(bg), hover_bg: if head { .Some(rgb(RAISED)) } else { .None }, clip_children: true }) }) { mut v =>
-                    let num = v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_MONO, .Right), color: .Some(rgb(0x625A65)) })
-                    v.text_box("n", if row.from == 0 { "${l.line.new}" } else { "" }, .Fixed(50.0), .Fixed(ROW_H), num)
+                v.row_ix(r, ui.Box { h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(bg), hover_bg: if head { .Some(rgb(RAISED)) } else { .None }, clip_children: true }) }) { mut v =>
+                    let num = v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Right), color: .Some(rgb(0x625A65)) })
+                    v.text_box("n", if row.from == 0 { "${l.line.new}" } else { "" }, .Fixed(50.0), .Fixed(g.h), num)
                     let mark: str = if head && row.from == 0 { if d.open.contains(row.line) { "▾" } else { "▸" } } else { "" }
-                    v.text_box("g", mark, .Fixed(22.0), .Fixed(ROW_H), v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_MONO, .Center), color: .Some(rgb(MUTED)) }))
+                    v.text_box("g", mark, .Fixed(22.0), .Fixed(g.h), v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Center), color: .Some(rgb(MUTED)) }))
                     if log {
-                        v.text_box("t", l.line.text[row.from..row.to], .Fill, .Fixed(ROW_H), v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(rgb(if head { MUTED } else { ink_color(l.ink) })), skip_text_measure: true, text_trim: .Cap }))
-                    } else { code_text(l.line, row.from, row.to, cw, BG, mut v) }
+                        v.text_box("t", l.line.text[row.from..row.to], .Fill, .Fixed(g.h), v.style(ui.Style { font: ui.Font.sized(g.size, ui.FACE_MONO), color: .Some(rgb(if head { MUTED } else { ink_color(l.ink) })), skip_text_measure: true, text_trim: .Cap }))
+                    } else { code_text(l.line, row.from, row.to, g, BG, mut v) }
                 }
             }
         }
@@ -284,7 +153,7 @@ pub fn doc_view(s: State, d: Doc, h: f32, log: bool, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn segment(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
+pub fn segment(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
     let st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), radius: 7.0, pad: ui.Insets.xy(11.0, 5.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.3) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.3) } else { rgb(RAISED) }), color: .Some(rgb(if on { TEXT } else { MUTED })) })
     v.button_styled(key, label, st, move msg)
     v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
@@ -426,8 +295,8 @@ priv fn releases_tab(s: State, name: str, path: str, mut v: ui.View<Msg>) {
         let .Some(i) = at else { blank(p.rel_got, "There's no release tagged $path", mut v); return }
         let r = p.releases[i]
         let inner = std.num.min<f32>(s.w - s.side_w() - FILES_W - 56.0, 860.0)
-        v.scroll("one:${r.tag_name}", ui.Box { h: .Fill, pad: ui.Insets.xy(28.0, 20.0) }) { mut v =>
-            v.col("w", ui.Box { max_w: 860.0, gap: 12.0 }) { mut v =>
+        middle(mut v, "one:${r.tag_name}", inner, 12.0) { mut v =>
+            v.col("w", ui.Box { gap: 12.0 }) { mut v =>
                 v.row("t", ui.Box { gap: 9.0, align: .Center }) { mut v =>
                     clipped(mut v, "t", r.title(), inner - 120.0, 20.0, ui.FACE_SEMIBOLD, TEXT)
                     if r.draft { pill(mut v, "x", "Draft", MUTED) } else if r.prerelease { pill(mut v, "x", "Pre-release", AMBER) } else if r.tag_name == latest { pill(mut v, "x", "Latest", GREEN) }
@@ -459,15 +328,7 @@ priv fn releases_tab(s: State, name: str, path: str, mut v: ui.View<Msg>) {
 priv fn run_head(s: State, repo: str, r: WfRun, mut v: ui.View<Msg>) {
     let mw = s.w - s.side_w()
     let (_, label, color) = run_look(r.status ?? "", r.conclusion)
-    v.col("head", ui.Box { h: .Fixed(HEAD_H), gap: 4.0, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 20.0, top: 12.0, right: 16.0 } }) }) { mut v =>
-        v.row("a", ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0 }) { mut v =>
-            clipped(mut v, "t", r.display_title, mw - 330.0, 17.0, ui.FACE_SEMIBOLD, TEXT)
-            v.space()
-            push(mut v, "web", "Open on GitHub", .Quiet, true, .OpenInBrowser)
-            if s.can_write() {
-                if r.is_done() { push(mut v, "re", "Run again", .Soft, s.now >= s.run.watch, .OpenMenu { x: s.w - MENU_W - 16.0, y: TOP_H + 46.0, on: .Again }) } else { push(mut v, "stop", "Cancel run", .Soft, true, .OnPage(.Act { what: "cancel" })) }
-            }
-        }
+    v.col("head", ui.Box { h: .Fixed(HEAD_H), gap: 4.0, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 20.0, top: 6.0, right: 16.0 } }) }) { mut v =>
         v.row("b", ui.Box { h: .Fixed(26.0), align: .Center, gap: 8.0 }) { mut v =>
             pill(mut v, "st", label, color)
             crumb(mut v, "repo", repo, 12.0, ui.FACE_MEDIUM, LINK, .Go(repo_place(repo, .Actions)))

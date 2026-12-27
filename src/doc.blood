@@ -27,6 +27,7 @@ pub struct Doc {
     pub open: Vec<u64> = []
     pub cols: u64 = 0
     pub h: f32 = 0.0
+    pub row_h: f32 = ROW_H
     /// The line to stand out, after a jump to it.
     pub mark: Option<u64> = .None
 }
@@ -40,7 +41,7 @@ pub fn Doc.lay(mut d: Doc, cols: u64, h: f32, top: bool) {
         if g != NO_GROUP && !d.open.contains(g) { continue }
         for r in wrap_cols(d.lines[i].line.text, 0, d.lines[i].line.text.len(), cols) { rows.push(DocRow { line: i, from: r.0, to: r.1 }) }
     }
-    let units: Vec<i64> = Vec.filled(rows.len(), ui.engine.units(ROW_H))
+    let units: Vec<i64> = Vec.filled(rows.len(), ui.engine.units(d.row_h))
     let heads: Vec<bool> = Vec.filled(rows.len(), false)
     d.list = ui.VList.from(rows.len(), 0, units, heads, h, 240.0)
     d.rows = move rows
@@ -51,7 +52,7 @@ pub fn Doc.lay(mut d: Doc, cols: u64, h: f32, top: bool) {
 
 /// The row at `y` points below the top of the view.
 pub fn Doc.row_at(d: Doc, y: f32) -> Option<u64> {
-    let r = ((ui.engine.points(d.list.offset()) + y) / ROW_H).to_u64()
+    let r = ((ui.engine.points(d.list.offset()) + y) / d.row_h).to_u64()
     if y >= 0.0 && r < d.rows.len() { .Some(r) } else { .None }
 }
 
@@ -71,7 +72,7 @@ pub fn Doc.go_to(mut d: Doc, line: u64) {
     d.mark = .Some(line)
     for i in 0..d.rows.len() {
         if d.rows[i].line != line { continue }
-        let _ = d.list.scroll_to(ui.engine.units(std.num.max<f32>(i.to_f32() * ROW_H - d.h * 0.25, 0.0)))
+        let _ = d.list.scroll_to(ui.engine.units(std.num.max<f32>(i.to_f32() * d.row_h - d.h * 0.25, 0.0)))
         return
     }
 }

@@ -50,7 +50,7 @@ priv fn page_tour(step: u64, name: str) -> Option<(Vec<oxblood.Msg>, str)> {
         9 => .Some(([.Go(oxblood.repo_place(name, .Releases))], "releases"))
         10 => .Some(([.Go(oxblood.repo_place(name, .Tags))], "tags"))
         11 => .Some(([.Go(.Home)], "home"))
-        12 => .Some(([.Customize(true)], "customize"))
+        12 => .Some(([.Go(.Settings)], "settings"))
         _ => .None
     }
 }
@@ -69,7 +69,7 @@ priv fn step(
                 oxblood.answer(mut s, a, mut cmds)
             }
             oxblood.update(mut s, .Poll, mut cmds)
-            if s.now - s.refreshed >= 120 { oxblood.update(mut s, .Refresh, mut cmds) }
+            if s.prefs.refresh > 0 && s.now - s.refreshed >= s.prefs.refresh.to_i64() * 60 { oxblood.update(mut s, .Refresh, mut cmds) }
         }
         .Paste => {
             if ui.engine.host_clipboard_read(host) is .Some(t) { oxblood.update(mut s, .Type(.Insert(t.replace("\r\n", "\n"))), mut cmds) }
@@ -83,8 +83,15 @@ priv fn step(
             s.notice = if ok { "Copied $what" } else { "Couldn't reach the clipboard" }
             cmds.after(std.time.seconds(3), .ClearNotice)
         }
+        .ClearCache => {
+            if !cache.is_empty() { oxblood.clear_cache(cache) }
+            oxblood.update(mut s, .ClearCache, mut cmds)
+            s.notice = "Cleared the cache"
+            cmds.after(std.time.seconds(3), .ClearNotice)
+        }
         other => oxblood.update(mut s, move other, mut cmds)
     }
+    if s.here() is .Settings && s.cache_size is .None && !cache.is_empty() { s.cache_size = .Some(oxblood.cache_size(cache)) }
     // What's saved shows at once, and can ask for more.
     let i: u64 = 0
     while i < s.outbox.len() {
@@ -119,7 +126,7 @@ pub fn main() -> u8 {
 
         let gh = oxblood.find_gh()
         let path = if shots.is_empty() { oxblood.drafts_path() } else { "" }
-        let s = oxblood.State { now: now_s() }
+        let s = oxblood.State { now: now_s(), gh: gh.clone() }
         if !path.is_empty() { s.book = oxblood.load_drafts(if std.sys.Fs.exists(path) ?? false { path } else { oxblood.old_drafts_path() }) }
         let prefs = if shots.is_empty() { oxblood.prefs_path() } else { "" }
         if !prefs.is_empty() { s.prefs = oxblood.load_prefs(prefs) }
@@ -129,7 +136,7 @@ pub fn main() -> u8 {
         if !saved.is_empty() { oxblood.trim_cache(cache, s.now) }
         let first: Vec<oxblood.Msg> = [.Refresh]
         let to: oxblood.Place = .Home
-        if oxblood.parse_place(start) is .Some(p) { to = p.clone() }
+        if oxblood.parse_place(if start.is_empty() && s.prefs.resume { s.prefs.last } else { start }) is .Some(p) { to = p.clone() }
         // The window starts on Home already, so only another page is a move.
         if to != oxblood.Place.Home { first.push(.Go(to.clone())) }
 
@@ -161,6 +168,18 @@ pub fn main() -> u8 {
                 if !r.is_open(ui.app.MAIN) { continue }
                 for m in first { let _ = r.send(mut s, ui.app.MAIN, m.clone(), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs, saved) }) }
                 first.clear()
+                if s.icons.is_empty() {
+                    let ids: Vec<ui.ImageId> = []
+                    let _ = r.with_window(ui.app.MAIN) { mut w =>
+                        for x in oxblood.ICONS {
+                            let id = ui.ImageId.none()
+                            // Twice the 16 points they're drawn at, for sharp screens.
+                            if (try svg.render(std.bytes.of_str(x), 32, 32)) is .Ok(p) { id = w.upload_image(p.pixels, p.width, p.height) }
+                            ids.push(id)
+                        }
+                    }
+                    let _ = r.send(mut s, ui.app.MAIN, .Icons(move ids), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs, saved) })
+                }
                 for f in s.faces.clone() {
                     if f.file.is_empty() { continue }
                     let id = ui.ImageId.none()

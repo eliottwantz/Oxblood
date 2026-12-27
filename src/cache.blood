@@ -11,7 +11,7 @@ const CACHE_SIZE: u64 = 300_000_000
 /// Answers worth finding again after a restart. Files, logs and runs aren't among them: they're
 /// many, and quick to fetch.
 pub fn Call.is_saved(c: Call) -> bool {
-    c is .Inbox || c is .Detail || c is .Files || c is .Diff || c is .Pulls || c is .Repos || c is .Info
+    c is .Inbox || c is .Detail || c is .Files || c is .Diff || c is .Pulls || c is .Repos || c is .Info || c is .Folk || c is .News
 }
 
 priv fn name_for(key: str) -> str { std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(key))) }
@@ -64,10 +64,19 @@ pub fn read_avatar(path: str) -> Option<image.Image> needs { std.sys.Fs } {
     .Some(move got)
 }
 
+/// How much the cache holds, in bytes.
+pub fn cache_size(dir: str) -> u64 needs { std.sys.Fs } {
+    let n: u64 = 0
+    for f in cached(dir) { n += f.len }
+    n
+}
+
+/// Deletes everything `cached` finds.
+pub fn clear_cache(dir: str) needs { std.sys.Fs } { for f in cached(dir) { std.sys.Fs.remove(f.path) ?? () } }
+
 priv struct Old { path: str, at: i64, len: u64 }
 
-/// Drops what hasn't been fetched for a month, then the oldest until the rest is small enough.
-pub fn trim_cache(dir: str, now: i64) needs { std.sys.Fs } {
+priv fn cached(dir: str) -> Vec<Old> needs { std.sys.Fs } {
     let all: Vec<Old> = []
     for part in ["answers", "avatars"] {
         let list = std.sys.Fs.list("$dir/$part") ?? []
@@ -78,6 +87,12 @@ pub fn trim_cache(dir: str, now: i64) needs { std.sys.Fs } {
             all.push(Old { path, at: st.modified.ns / 1_000_000_000, len: st.len })
         }
     }
+    all
+}
+
+/// Drops what hasn't been fetched for a month, then the oldest until the rest is small enough.
+pub fn trim_cache(dir: str, now: i64) needs { std.sys.Fs } {
+    let all = cached(dir)
     all.sort_by { a, b => b.at.cmp(a.at) }
     let size: u64 = 0
     for f in all {

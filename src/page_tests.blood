@@ -250,3 +250,100 @@ test "a repository's tags lead to its files, whether or not they're releases" {
     assert items[0].msg is .Go(p) && p == Place.Repo { name: "o/r", tab: .Code, rev: "v2", path: "" } && items[2].msg is .CopyText { text: "aaa", .. }
     assert parse_place("https://github.com/o/r/tags") == .Some(repo_place("o/r", .Tags))
 }
+
+const DEEP: str = "{\"tree\":[{\"path\":\"a\",\"mode\":\"040000\"},{\"path\":\"a/b\",\"mode\":\"040000\"},{\"path\":\"a/b/x.rs\",\"mode\":\"100644\"},{\"path\":\"a/b/y.rs\",\"mode\":\"100644\"},{\"path\":\"docs\",\"mode\":\"040000\"},{\"path\":\"docs/z.md\",\"mode\":\"100644\"},{\"path\":\"Me.txt\",\"mode\":\"100644\"}]}"
+
+test "the tree opens down to where you are, and folders open and close" {
+    let s = State { now: 1000, repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut s, [.Go(repo_place("o/r", .Code))])
+    reply(mut s, .Info, INFO_OUT)
+    reply(mut s, .Tree, DEEP)
+    // Folders that hold only one another share a row.
+    assert [r.name.clone() for r in s.page.files.rows] == ["a/b", "docs", "Me.txt"]
+    send(mut s, [code_at("o/r", "", "a/b/y.rs")])
+    assert [r.name.clone() for r in s.page.files.rows] == ["a/b", "x.rs", "y.rs", "docs", "Me.txt"] && s.page.files.row_of("a/b/y.rs") == .Some(2) && s.page.files.row_of("a") == .Some(0)
+    // Closing the folder you're in lasts, even as more answers come.
+    send(mut s, [.OnPage(.Fold("a/b"))])
+    reply(mut s, .Blob, "fn main() {}")
+    assert s.page.files.rows.len() == 3
+    send(mut s, [.OnPage(.Fold("docs")), .OnPage(.CloseFolders)])
+    assert s.page.files.rows.len() == 3 && s.page.files.open.is_empty()
+}
+
+test "a folder opened in the tree of a very large repository loads on its own" {
+    let s = State { now: 1000, repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut s, [.Go(repo_place("o/r", .Code))])
+    reply(mut s, .Info, INFO_OUT)
+    reply(mut s, .Tree, "{\"truncated\":true,\"tree\":[]}")
+    reply(mut s, .Level, "{\"tree\":[{\"path\":\"src\",\"mode\":\"040000\",\"sha\":\"aa\"}]}")
+    let n = asked(s, .Level)
+    send(mut s, [.OnPage(.Fold("src"))])
+    assert asked(s, .Level) == n + 1
+    reply(mut s, .Level, "{\"tree\":[{\"path\":\"x.go\",\"mode\":\"100644\",\"sha\":\"cc\"}]}")
+    assert [r.path.clone() for r in s.page.files.rows] == ["src", "src/x.go"] && s.place == repo_place("o/r", .Code)
+}
+
+test "⌘P goes to a file from any page of a repository or pull request" {
+    let s = browsing()
+    send(mut s, [.PickIn(.Files), .PickQuery("a b")])
+    assert s.picks().len() == 1 && s.picks()[0].label == "a b.go" && s.picks()[0].note == "src"
+    // Another tab hasn't read the files yet, so asking for them does.
+    let t = State { now: 1000, repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut t, [.Go(repo_place("o/r", .Releases))])
+    reply(mut t, .Info, INFO_OUT)
+    assert asked(t, .Tree) == 0
+    send(mut t, [.PickIn(.Files)])
+    reply(mut t, .Tree, TREE_OUT)
+    assert t.picks().len() == 4 && t.picks()[0].msg is .Go(.Repo { tab: .Code, .. })
+    let u = opened("them")
+    send(mut u, [.PickIn(.Files), .PickQuery("b.t")])
+    assert u.picks().len() == 1 && u.picks()[0].msg is .PickFile(1)
+    // With no files around, it looks through everything.
+    let h = State { repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut h, [.PickIn(.Files)])
+    assert h.picker is .Some(p) && p.from is .All
+}
+
+test "a repository says who wrote it and what last changed" {
+    let s = browsing()
+    assert asked(s, .Folk) == 1 && asked(s, .News) == 1
+    let faces = asked(s, .Avatar)
+    reply(mut s, .Folk, "[{\"login\":\"ann\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/1?v=4\",\"contributions\":5}]")
+    assert s.page.folk[0].contributions == 5 && asked(s, .Avatar) == faces + 1
+    // The same person seen elsewhere needn't be fetched twice.
+    s.want_face(.Some(Actor { login: "ann", avatar: "https://avatars.githubusercontent.com/u/1?s=48&v=4" }))
+    assert asked(s, .Avatar) == faces + 1
+    reply(mut s, .News, "{\"data\":{\"repo\":{\"at\":{\"f0\":{\"nodes\":[{\"oid\":\"9\",\"headline\":\"Move\",\"at\":\"\"}]},\"f1\":{\"nodes\":[]}}}}}")
+    assert s.page.news.lookup("src") is .Some(c) && c.headline == "Move" && s.page.news.len() == 1
+    // Off, it isn't asked for.
+    let q = State { now: 1000, prefs: Prefs { commits: false }.fixed(), repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut q, [.Go(repo_place("o/r", .Code))])
+    reply(mut q, .Info, INFO_OUT)
+    reply(mut q, .Tree, TREE_OUT)
+    assert asked(q, .News) == 0
+    send(mut q, [.Pref(.Commits)])
+    assert asked(q, .News) == 1
+}
+
+test "settings change what they say, and survive a bad file" {
+    let s = browsing()
+    send(mut s, [.Go(.Settings), .Pref(.Resume(true)), .Pref(.CodeSize(14)), .Back])
+    assert s.place == repo_place("o/r", .Code) && s.prefs.last == "https://github.com/o/r" && s.row_h() == 22.0
+    reply(mut s, .Blob, "x")
+    send(mut s, [.Pref(.Pin { repo: "o/r", on: true }), .Pref(.Reset)])
+    assert s.prefs.code_size == 12 && !s.prefs.resume && s.prefs.pinned == ["o/r"]
+    let p = std.json.decode<Prefs>("{\"code_size\":900,\"refresh\":7,\"method\":\"x\",\"readme\":0}")?.fixed()
+    assert p.code_size == 12 && p.refresh == 2 && p.method.is_empty() && p.readme == 0 && p.tree
+    // A pull request opens where you said, and merges the way you said when it can.
+    let t = State { prefs: Prefs { files_first: true, method: "rebase" }.fixed(), repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut t, [.OpenPr(PrRef { repo: "o/r", number: 7 })])
+    assert t.tab == 1
+}
+
+test "only web addresses reach the browser" {
+    let s = State {}
+    send(mut s, [.OpenUrl("file:///Applications/Calculator.app"), .OpenUrl("-a Calculator")])
+    assert s.outbox.is_empty() && !s.notice.is_empty()
+    send(mut s, [.OpenUrl("https://example.com")])
+    assert asked(s, .Open) == 1
+}

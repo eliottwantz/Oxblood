@@ -9,8 +9,9 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
   stack shows the whole stack, and merging it takes the open ones below it along. Large diffs load when
   you ask for them. Unsent comments are kept on disk until you send or delete them.
   The ones you've opened are kept on disk, so they open at once and catch up with GitHub a moment later.
-- **Repositories.** Browse folders and files on any branch or tag, with READMEs and other Markdown
-  rendered. **Clone** copies a `gh` or `git` clone command. The app never runs git or touches a checkout.
+- **Repositories.** A repository opens on its README's first lines, its files with the last commit of each,
+  and what it's about: topics, license, latest release, contributors and languages. A file tree beside the code goes anywhere
+  on any branch or tag. Markdown is rendered, and its links to other files open in the app. **Clone** copies a `gh` or `git` clone command. The app never runs git or touches a checkout.
 - **Actions.** See a repository's runs, one workflow at a time if you like. A run opens on the job that
   failed, with its log at the error, and updates while it runs. With write access you can run it again or
   cancel it. A check on a pull request opens its run.
@@ -18,8 +19,11 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
   or not, and opens the files as they were.
 
 `⌘K` opens a picker with every command, listed pull request and file, and a right-click opens a menu on
-nearly everything. `⌘,` chooses which sidebar sections and repository tabs show, and in what order. Pin
-the repositories you use most with `⌘D`.
+nearly everything. `⌘P` goes to a file by its name, or by some of its letters. Pin the repositories you use most with `⌘D`.
+
+`⌘,` opens the settings: where the app starts, how often the sidebar refreshes, how much of a README shows, the file
+tree, the code's text size, how pull requests open and merge, which sidebar sections and tabs show and in what order, and
+the cache.
 
 ## Run it
 
@@ -41,11 +45,12 @@ Everywhere:
 | Key | Does |
 |---|---|
 | `⌘K` | Find a command, pull request or file |
+| `⌘P` | Go to a file of the repository or pull request |
 | `⌘F` | Search |
 | `⌘[` / `⌘]` | Back or forward |
 | `⌘0` | All repositories |
 | `⌘B` | Show or hide the sidebar |
-| `⌘,` | Customize the sidebar and tabs |
+| `⌘,` | Settings. `Esc` goes back. |
 | `⌘O` | Open the page on GitHub |
 | `⌘R` | Reload |
 | `⇧⌘C` | Copy the page's link |
@@ -57,7 +62,8 @@ In a repository or a run:
 |---|---|
 | `⌘1` to `⌘5` | The repository's tabs, in your order |
 | `⌘D` | Pin or unpin the repository |
-| `T` | Go to a file |
+| `T` | Go to a file, like `⌘P` |
+| `⇧⌘E` | Show or hide the file tree |
 | `B` | Switch branch or tag |
 | `⇧⌘P` | Copy the path |
 | `W` | Show one workflow |
@@ -104,9 +110,13 @@ and `look.blood` draw it; `prose.blood` wraps text that has inline code;
 
 `place.blood` names every page and reads links. `pages.blood` holds the repository and run pages,
 `page_view.blood` draws them and `page_commands.blood` lists their commands. `doc.blood` lays out files and
-logs, `side_view.blood` draws the sidebar, and `settings.blood` holds what you customize.
+logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code tab. `bar_view.blood` draws the title bar,
+`side_view.blood` the sidebar and `settings_view.blood` the settings, which `settings.blood` holds.
 `cache.blood` keeps answers and avatars in `~/Library/Caches/Oxblood`, for a month and up to 300 MB. It's safe to
 delete.
+
+`icons.blood` is written by `scripts/icons.py` from a checkout of
+[Pierre's icons](https://github.com/pierrecomputer/vscode-icons).
 
 ## Release it
 
@@ -143,3 +153,7 @@ People who use the app need `gh`, signed in.
 - Merging can't bypass branch rules or edit the commit message.
 - Diff text can't be selected. The right-click menu copies whole lines. Images aren't shown.
 - VoiceOver doesn't see the comment boxes as text fields. Blood's UI package has no way to say so yet.
+
+## Credits
+
+The file icons are [Pierre's](https://github.com/pierrecomputer/vscode-icons), under the [MIT License](assets/pierre-icons/LICENSE.md).

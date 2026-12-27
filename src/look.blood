@@ -102,6 +102,13 @@ pub fn face(s: State, mut v: ui.View<Msg>, key: str, login: str, size: f32) {
     ui.kit.avatar_initials(mut v, key, letter, size, rgb(tints[sum % 6]), rgb(0xFFFFFF), .Circle)
 }
 
+/// A page that scrolls, with `w` points of it in the middle.
+pub fn middle(mut v: ui.View<Msg>, key: str, w: f32, gap: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.scroll(key, ui.Box { h: .Fill }) { mut v =>
+        v.col("all", ui.Box { align: .Center, pad: ui.Insets.xy(0.0, 20.0) }) { mut v => v.col("w", ui.Box { w: .Fixed(w), gap }) { mut v => body(mut v) } }
+    }
+}
+
 pub fn login_of(a: Option<Actor>) -> str { if a is .Some(x) { x.login.clone() } else { "ghost" } }
 
 pub fn plural(n: u64, one: str) -> str { if n == 1 { "1 $one" } else { "$n ${one}s" } }
@@ -110,34 +117,81 @@ pub fn check_color(state: str) -> u32 {
     match state { "SUCCESS" => GREEN, "FAILURE" | "ERROR" => RED, "PENDING" | "EXPECTED" => AMBER, _ => FAINT }
 }
 
+/// A file's icon at `ix` of `ICONS`, or a plain symbol until the icons are ready.
+pub fn file_icon(s: State, mut v: ui.View<Msg>, key: str, ix: u64, size: f32) {
+    if ix < s.icons.len() && !s.icons[ix].is_none() { v.image(key, ui.Size { w: size, h: size }, s.icons[ix]); return }
+    v.system_symbol(key, match ix { 1 => "folder.fill", 2 => "folder", _ => "doc" }, size, size * 0.75, 2, .Color { color: rgb(FAINT) })
+}
+
+/// Where the links of a Markdown file start from.
+pub struct LinkBase { pub repo: str, pub rev: str, pub dir: str }
+
+/// How a paragraph is drawn. Links that lead inside a repository need its `base`.
+pub struct Look { pub size: f32 = 13.0, pub face: u8 = ui.FACE_REGULAR, pub color: u32 = TEXT, pub base: Option<LinkBase> = .None }
+
+/// What following a link does: pages the app has open in it, and the web in your browser.
+pub fn link_msg(url: str, base: Option<LinkBase>) -> Option<Msg> {
+    if is_web(url) {
+        let ours = url.starts_with("https://github.com/") || url.starts_with("http://github.com/")
+        if ours { if parse_place(url) is .Some(p) { return .Some(.Go(p.clone())) } }
+        return .Some(.OpenUrl(url.clone()))
+    }
+    let .Some(b) = base else { return .None }
+    .Some(code_at(b.repo, b.rev, path_from(b.dir, url) ?? return .None))
+}
+
 /// One line from `flow`.
-pub fn run_line(mut v: ui.View<Msg>, ix: u64, line: Vec<Run>, h: f32, size: f32, face: u8, color: u32) {
-    let prose = v.style(type_style(size, face, color))
+pub fn run_line(mut v: ui.View<Msg>, ix: u64, line: Vec<Run>, h: f32, look: Look) {
+    let (size, color) = (look.size, look.color)
+    let prose = v.style(type_style(size, look.face, color))
+    let bold = v.style(type_style(size, ui.FACE_SEMIBOLD, color))
     let code = v.style(type_style(size - 1.0, ui.FACE_MONO, color))
     let chip = v.style(ui.Style { bg: .Some(rgb(0x352F3B)), radius: 4.0, pad: ui.Insets.xy(CODE_PAD, 0.0) })
     v.row_ix(ix, ui.Box { h: .Fixed(h), align: .Center }) { mut v =>
         for k in 0..line.len() {
+            let r = line[k]
+            let to = if r.link.is_empty() { Option<Msg>.None } else { link_msg(r.link, look.base) }
             // Text draws no background of its own.
-            if line[k].code { v.row_ix(k, ui.Box { w: .Hug, style: chip }) { mut v => v.text("t", line[k].text, code) } } else { v.text("$k", line[k].text, prose) }
+            if r.code {
+                v.row_ix(k, ui.Box { w: .Hug, style: chip }) { mut v =>
+                    if to is .Some(m) { v.on_click(m.clone()) }
+                    v.text("t", r.text, if to is .None { code } else { v.style(type_style(size - 1.0, ui.FACE_MONO, LINK)) })
+                }
+            } else if to is .Some(m) {
+                v.row_ix(k, ui.Box { w: .Hug, style: v.style(ui.Style { radius: 3.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(LINK).with_alpha(0.18)) }) }) { mut v =>
+                    v.on_click(m.clone())
+                    v.text("t", r.text, v.style(type_style(size, if r.bold { ui.FACE_SEMIBOLD } else { look.face }, LINK)))
+                }
+            } else { v.text("$k", r.text, if r.bold { bold } else { prose }) }
         }
     }
 }
 
 /// Text from `mask_code` that fills `width` points and wraps, with its code on a background.
-priv fn rich(mut v: ui.View<Msg>, key: str, text: str, codes: Vec<str>, width: f32, size: f32, face: u8, color: u32) {
-    let runs = runs_of(text, codes)
+priv fn rich(mut v: ui.View<Msg>, key: str, text: str, codes: Vec<str>, width: f32, look: Look) {
+    let runs = rich_runs(text, codes)
     let plain = true
-    for r in runs { if r.code { plain = false } }
-    if plain { para(mut v, key, text, size, face, color); return }
-    let prose = ui.Font.sized(size, face)
-    let mono = ui.Font.sized(size - 1.0, ui.FACE_MONO)
-    let lines = flow(runs, width) { r => v.measure_text(r.text, if r.code { mono } else { prose }) }
-    v.col(key, ui.Box {}) { mut v => for i in 0..lines.len() { run_line(mut v, i, lines[i], size * 1.25, size, face, color) } }
+    for r in runs { if r.code || r.bold || !r.link.is_empty() { plain = false } }
+    if plain {
+        let whole: str = ""
+        for r in runs { whole.push(r.text) }
+        para(mut v, key, whole, look.size, look.face, look.color)
+        return
+    }
+    let prose = ui.Font.sized(look.size, look.face)
+    let bold = ui.Font.sized(look.size, ui.FACE_SEMIBOLD)
+    let mono = ui.Font.sized(look.size - 1.0, ui.FACE_MONO)
+    let lines = flow(runs, width) { r => v.measure_text(r.text, if r.code { mono } else if r.bold { bold } else { prose }) }
+    v.col(key, ui.Box {}) { mut v => for i in 0..lines.len() { run_line(mut v, i, lines[i], look.size * 1.25, look) } }
 }
 
-/// A light Markdown reading: headings, lists, quotes, code blocks and inline code. Anything else is
-/// text. `width` is the room it has.
-pub fn markdown(mut v: ui.View<Msg>, key: str, text: str, width: f32) {
+/// Markdown from outside a repository's files, whose links are all whole addresses.
+pub fn markdown(mut v: ui.View<Msg>, key: str, text: str, width: f32) { markdown_in(mut v, key, text, width, .None) }
+
+/// A light Markdown reading: headings, lists, quotes, links, bold, code blocks and inline code.
+/// Anything else is text. `width` is the room it has.
+pub fn markdown_in(mut v: ui.View<Msg>, key: str, text: str, width: f32, base: Option<LinkBase>) {
+    let usual = Look { base: base.clone() }
     v.col(key, ui.Box { gap: 6.0 }) { mut v =>
         let code: str = ""
         let fenced = false
@@ -157,31 +211,32 @@ pub fn markdown(mut v: ui.View<Msg>, key: str, text: str, width: f32) {
             }
             if l.is_empty() { continue }
             let (masked, codes) = mask_code(l)
-            let clean = unlink(masked.replace("**", ""))
+            // What the line is shows before its bold and links are read.
+            let clean = masked
             if clean.starts_with("#") {
                 let i: u64 = 0
                 while i < clean.len() && clean.byte(i) == '#' { i += 1 }
-                rich(mut v, "h$n", clean[i..].trim(), codes, width, if i == 1 { 18.0 } else { 15.0 }, ui.FACE_SEMIBOLD, TEXT)
+                rich(mut v, "h$n", clean[i..].trim(), codes, width, Look { size: if i == 1 { 18.0 } else { 15.0 }, face: ui.FACE_SEMIBOLD, ..usual.clone() })
             } else if clean.starts_with("- ") || clean.starts_with("* ") {
                 let inset: f32 = if raw.starts_with("  ") { 20.0 } else { 2.0 }
                 v.row("l$n", ui.Box { gap: 8.0, pad: ui.Insets { left: inset } }) { mut v =>
                     if task_of(clean[2..]) is .Some((done, what)) {
                         check_box(mut v, "k", done)
-                        rich(mut v, "t", what, codes, width - inset - 23.0, 13.0, ui.FACE_REGULAR, TEXT)
+                        rich(mut v, "t", what, codes, width - inset - 23.0, usual)
                     } else {
                         say(mut v, "b", "•", 13.0, ui.FACE_REGULAR, FAINT)
-                        rich(mut v, "t", clean[2..], codes, width - inset - 16.0, 13.0, ui.FACE_REGULAR, TEXT)
+                        rich(mut v, "t", clean[2..], codes, width - inset - 16.0, usual)
                     }
                 }
             } else if clean.starts_with("|") {
-                table_row(mut v, "r$n", clean, codes, width)
+                table_row(mut v, "r$n", clean, codes, width, usual)
             } else if clean.starts_with(">") {
                 v.row("q$n", ui.Box { gap: 10.0 }) { mut v =>
                     v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) })
-                    if callout(clean[1..].trim()) is .Some(name) { say(mut v, "t", name, 13.0, ui.FACE_SEMIBOLD, TEXT) } else { rich(mut v, "t", clean[1..].trim(), codes, width - 13.0, 13.0, ui.FACE_REGULAR, MUTED) }
+                    if callout(clean[1..].trim()) is .Some(name) { say(mut v, "t", name, 13.0, ui.FACE_SEMIBOLD, TEXT) } else { rich(mut v, "t", clean[1..].trim(), codes, width - 13.0, Look { color: MUTED, ..usual.clone() }) }
                 }
             } else {
-                rich(mut v, "p$n", clean, codes, width, 13.0, ui.FACE_REGULAR, TEXT)
+                rich(mut v, "p$n", clean, codes, width, usual)
             }
         }
         if !code.is_empty() { code_block(mut v, "end", code) }
@@ -209,7 +264,7 @@ pub fn check_box(mut v: ui.View<Msg>, key: str, done: bool) {
 }
 
 /// A table row as equal columns. The `|---|` line under a heading draws as a rule.
-priv fn table_row(mut v: ui.View<Msg>, key: str, l: str, codes: Vec<str>, width: f32) {
+priv fn table_row(mut v: ui.View<Msg>, key: str, l: str, codes: Vec<str>, width: f32, look: Look) {
     if l.replace("|", "").replace("-", "").replace(":", "").trim().is_empty() { rule(mut v, key); return }
     v.row(key, ui.Box { gap: 14.0 }) { mut v =>
         let i: u64 = 0
@@ -219,7 +274,7 @@ priv fn table_row(mut v: ui.View<Msg>, key: str, l: str, codes: Vec<str>, width:
         let cells: Vec<str> = [c.trim() for c in inner.split("|")]
         let n = cells.len().to_f32()
         for cell in cells {
-            v.col("$i", ui.Box {}) { mut v => rich(mut v, "t", cell, shown, (width - 14.0 * (n - 1.0)) / n, 12.5, ui.FACE_REGULAR, TEXT) }
+            v.col("$i", ui.Box {}) { mut v => rich(mut v, "t", cell, shown, (width - 14.0 * (n - 1.0)) / n, Look { size: 12.5, ..look.clone() }) }
             i += 1
         }
     }

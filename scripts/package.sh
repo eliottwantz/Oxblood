@@ -32,6 +32,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Oxblood"
 cp assets/icon.icns "$APP/Contents/Resources/icon.icns"
+cp assets/pierre-icons/LICENSE.md "$APP/Contents/Resources/pierre-icons-license.md"
 MIN=$(otool -l "$BIN" | awk '/minos/ {print $2; exit}')
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

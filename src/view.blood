@@ -62,22 +62,13 @@ priv fn state_pill(s: State, d: Detail, mut v: ui.View<Msg>) {
     if d.state == "OPEN" && d.mergeable == "CONFLICTING" { pill(mut v, "mc", "Has conflicts", RED) }
 }
 
+/// Above the pull request's state.
+const HEAD_PAD: f32 = 4.0
+
 priv fn header(s: State, d: Detail, mut v: ui.View<Msg>) {
     let mw = s.w - s.side_w()
-    v.col("head", ui.Box { h: .Fixed(HEAD_H), style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 20.0, top: 12.0, right: 16.0 } }) }) { mut v =>
-        v.row("a", ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0 }) { mut v =>
-            clipped(mut v, "t", d.title, mw - (if s.can_merge() { 420.0 } else { 330.0 }), 17.0, ui.FACE_SEMIBOLD, TEXT)
-            v.describe_heading()
-            v.space()
-            push(mut v, "web", "Open on GitHub", .Quiet, true, .OpenInBrowser)
-            if s.can_merge() {
-                let going = s.merging is .Some(m) && s.pr == .Some(m.pr.clone())
-                push(mut v, "merge", if going { "Merging…" } else { "Merge" }, .Soft, true, .StartMerge)
-            }
-            let n = s.draft_count()
-            push(mut v, "rev", if n > 0 { "Review ($n)" } else { "Review" }, .Strong, s.is_open(), .StartReview)
-        }
-        v.row("b", ui.Box { h: .Fixed(26.0), align: .Center, gap: 8.0 }) { mut v =>
+    v.col("head", ui.Box { h: .Fixed(HEAD_H), style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 20.0, top: HEAD_PAD, right: 16.0 } }) }) { mut v =>
+        v.row("b", ui.Box { h: .Fixed(28.0), align: .Center, gap: 8.0 }) { mut v =>
             state_pill(s, d, mut v)
             let who = login_of(d.author)
             let what: str = match d.state {
@@ -153,7 +144,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
     let card = v.style(ui.Style { bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 10.0, pad: ui.Insets.xy(16.0, 14.0) })
     // The cards' width, less the page's padding and their own.
     let inner = std.num.min<f32>(s.w - s.side_w() - 40.0, 860.0) - 32.0
-    v.scroll("over", ui.Box { h: .Fill, pad: ui.Insets.xy(20.0, 18.0), gap: 14.0 }) { mut v =>
+    middle(mut v, "over", inner + 32.0, 14.0) { mut v =>
         v.col("desc", ui.Box { max_w: 860.0, gap: 10.0, style: card }) { mut v =>
             v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                 face(s, mut v, "f", login_of(d.author), 20.0)
@@ -341,7 +332,7 @@ priv fn status_menu(s: State, d: Detail, mut v: ui.View<Msg>) {
         v.rect("away", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.clear()) }) })
         v.on_click(.ToggleStatus)
         v.decorative()
-        v.col("place", ui.Box { h: .Fill, pad: ui.Insets { left: s.side_w() + 20.0, top: TOP_H + 12.0 + 30.0 + 28.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        v.col("place", ui.Box { h: .Fill, pad: ui.Insets { left: s.side_w() + 20.0, top: TOP_H + HEAD_PAD + 28.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
             let look = v.style(ui.Style { overlay: true, bg: .Some(rgb(0x1E1A22)), border_w: 1.0, border: .Some(rgb(0x3A3440)), radius: 10.0, pad: ui.Insets.all(5.0), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.45 })
             v.col("menu", ui.Box { w: .Fixed(264.0), gap: 2.0, style: look }) { mut v =>
                 v.describe_dialog()
@@ -393,19 +384,26 @@ priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
                     v.on_key(.Down, ui.Mods {}, .MovePick { down: true })
                     v.on_key(.Up, ui.Mods {}, .MovePick { down: false })
                     v.on_key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .ClosePicker)
+                    v.on_key(ui.KeyIn.Char { ch: 'p' }, ui.Mods { cmd: true }, .ClosePicker)
                 }
                 rule(mut v, "r")
                 v.col("list", ui.Box { pad: ui.Insets.all(6.0) }) { mut v =>
-                    if picks.is_empty() { v.row("no", ui.Box { h: .Fixed(PICK_ROW_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say(mut v, "t", "Nothing matches", 13.0, ui.FACE_REGULAR, FAINT) } }
+                    let wait = s.wants_files() && s.pr is .None && s.page.tree_got.error.is_empty() && (s.page.tree.is_empty() || s.page.tree_got.busy)
+                    if picks.is_empty() { v.row("no", ui.Box { h: .Fixed(PICK_ROW_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say(mut v, "t", if wait { "Loading the files…" } else { "Nothing matches" }, 13.0, ui.FACE_REGULAR, FAINT) } }
                     for i in first..std.num.min(first + PICK_ROWS, picks.len()) {
                         let on = i == p.at
                         let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(10.0, 0.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.3) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.36) } else { rgb(RAISED) }) })
                         v.row_ix(i, ui.Box { h: .Fixed(PICK_ROW_H), gap: 12.0, align: .Center, style: st }) { mut v =>
                             v.on_click(.RunPick(.Some(i)))
                             v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-                            clipped(mut v, "l", picks[i].label, w - 56.0 - std.num.max<f32>(v.measure_text(picks[i].note, ui.Font.sized(12.0, ui.FACE_REGULAR)), 50.0), 13.5, ui.FACE_REGULAR, TEXT)
+                            if picks[i].icon is .Some(k) { file_icon(s, mut v, "i", k, 16.0) }
+                            let font = ui.Font.sized(12.0, ui.FACE_REGULAR)
+                            // A long folder is cut before the name is.
+                            let named = std.num.min<f32>(v.measure_text(picks[i].label, ui.Font.sized(13.5, ui.FACE_REGULAR)), w * 0.6)
+                            let note = std.num.min<f32>(v.measure_text(picks[i].note, font), w - named - 100.0)
+                            clipped(mut v, "l", picks[i].label, w - 60.0 - std.num.max<f32>(note, 50.0) - (if picks[i].icon is .None { 0.0 } else { 28.0 }), 13.5, ui.FACE_REGULAR, TEXT)
                             v.space()
-                            keycap(picks[i], mut v)
+                            if picks[i].key is .None { clipped(mut v, "k", picks[i].note, std.num.max<f32>(note, 50.0), 12.0, ui.FACE_REGULAR, FAINT) } else { keycap(picks[i], mut v) }
                         }
                     }
                 }
@@ -529,9 +527,6 @@ pub fn problem(s: State, why: str, mut v: ui.View<Msg>) {
     }
 }
 
-/// The middle of the window's close, minimize and zoom buttons.
-const LIGHTS_Y: f32 = 16.0
-
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let none = ui.Mods {}
     v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(BG)), color: .Some(rgb(TEXT)) }) }) { mut v =>
@@ -539,6 +534,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             for c in s.commands() { if c.key is .Some((k, mods)) { v.key(k, mods, c.msg.clone()) } }
             v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .OpenPicker)
             v.key(.Space, none, .Page { down: true })
+            // GitHub's own key for it.
+            if !s.here().repo().is_empty() { v.key(ui.KeyIn.Char { ch: 't' }, none, .PickIn(.Files)) }
             v.key(.Space, ui.Mods { shift: true }, .Page { down: false })
         }
         v.row("app", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { top: TOP_H } }) }) { mut v =>
@@ -548,14 +545,10 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             }
             main_pane(s, mut v)
         }
-        // Beside the window's own buttons, so it's there while the sidebar isn't.
-        v.row("bar", ui.Box { h: .Fixed(LIGHTS_Y * 2.0), align: .Center, pad: ui.Insets { left: 80.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-            symbol_button(mut v, "side", "sidebar.left", if s.prefs.side_hidden { "Show the sidebar" } else { "Hide the sidebar" }, true, .Pref(.Side))
-        }
+        title_bar(s, mut v)
         if s.reviewing { review_panel(s, mut v) }
         if s.merge_open { if s.detail is .Some(d) { merge_panel(s, d, mut v) } }
         if s.status_open { if s.detail is .Some(d) { status_menu(s, d, mut v) } }
-        if s.customizing { arrange_panel(s, mut v) }
         if s.picker is .Some(p) { picker(s, p, mut v) }
         if s.menu is .Some(m) { context_menu(m, mut v) }
         if !s.notice.is_empty() {
