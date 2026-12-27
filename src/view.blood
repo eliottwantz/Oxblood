@@ -89,10 +89,14 @@ priv fn header(s: State, d: Detail, mut v: ui.View<Msg>) {
     let mw = s.w - SIDE_W
     v.col("head", ui.Box { h: .Fixed(HEAD_H), style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 20.0, top: 12.0, right: 16.0 } }) }) { mut v =>
         v.row("a", ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0 }) { mut v =>
-            clipped(mut v, "t", d.title, mw - 330.0, 17.0, ui.FACE_SEMIBOLD, TEXT)
+            clipped(mut v, "t", d.title, mw - (if s.can_merge() { 420.0 } else { 330.0 }), 17.0, ui.FACE_SEMIBOLD, TEXT)
             v.describe_heading()
             v.space()
             push(mut v, "web", "Open on GitHub", .Quiet, true, .OpenInBrowser)
+            if s.can_merge() {
+                let going = s.merging is .Some(m) && s.pr == .Some(m.pr.clone())
+                push(mut v, "merge", if going { "Merging…" } else { "Merge" }, .Soft, true, .StartMerge)
+            }
             let n = s.draft_count()
             push(mut v, "rev", if n > 0 { "Review ($n)" } else { "Review" }, .Strong, s.is_open(), .StartReview)
         }
@@ -100,7 +104,11 @@ priv fn header(s: State, d: Detail, mut v: ui.View<Msg>) {
             state_pill(d, mut v)
             let who = login_of(d.author)
             let what: str = match d.state {
-                "MERGED" => "${d.head_ref} by $who, merged into ${d.base_ref}"
+                "MERGED" => {
+                    // A stack lands on its bottom's base, whatever branch this one was opened against.
+                    let base = if s.stack() is .Some((prs, _)) { prs[0].base_ref.clone() } else { d.base_ref.clone() }
+                    "${d.head_ref} by $who, merged into $base"
+                }
                 "CLOSED" => "$who wanted to merge ${d.head_ref} into ${d.base_ref}"
                 _ => "$who wants to merge ${d.head_ref} into ${d.base_ref}"
             }
@@ -259,30 +267,87 @@ priv fn checks(d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn choice(s: State, key: str, label: str, detail: str, verdict: Verdict, mut v: ui.View<Msg>) {
-    let on = s.verdict == verdict
+priv fn choice(key: str, label: str, detail: str, on: bool, move msg: Msg, mut v: ui.View<Msg>) {
     let st = ui.Style { radius: 8.0, border_w: 1.0, pad: ui.Insets.xy(12.0, 8.0), border: .Some(rgb(if on { BLOOD } else { LINE })), bg: .Some(if on { rgb(BLOOD).with_alpha(0.16) } else { rgb(PANEL) }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.2) } else { rgb(RAISED) }) }
     v.col(key, ui.Box { gap: 2.0, style: v.style(st) }) { mut v =>
-        v.on_click(.PickVerdict(verdict))
+        v.on_click(move msg)
         v.describe_radio(on)
         say(mut v, "l", label, 13.0, ui.FACE_SEMIBOLD, TEXT)
         say(mut v, "d", detail, 11.0, ui.FACE_REGULAR, MUTED)
     }
 }
 
+priv fn method_label(m: Method) -> (str, str) {
+    match m {
+        .Squash => ("Squash and merge", "One commit each")
+        .Merge => ("Merge commit", "Keeps every commit")
+        .Rebase => ("Rebase and merge", "Replays every commit")
+    }
+}
+
+priv fn merge_panel(s: State, d: Detail, mut v: ui.View<Msg>) {
+    let prs = s.merge_prs()
+    if prs.is_empty() { return }
+    let busy = s.merging is .Some(m) && s.pr == .Some(m.pr.clone())
+    v.col("merging", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.srgb(0, 0, 0, 0.6)) }) }) { mut v =>
+        v.col("panel", ui.Box { w: .Fixed(560.0), gap: 12.0, style: panel_style(mut v) }) { mut v =>
+            v.describe_dialog()
+            v.key(.Escape, ui.Mods {}, .CancelMerge)
+            v.key(.Enter, ui.Mods { cmd: true }, .ConfirmMerge)
+            say(mut v, "t", "Merge ${if prs.len() == 1 { "#${prs[0].number}" } else { plural(prs.len(), "pull request") }} into ${prs[0].base_ref}", 16.0, ui.FACE_SEMIBOLD, TEXT)
+            if prs.len() > 1 { para(mut v, "why", "Merging a stacked pull request also merges the open ones below it.", 12.5, ui.FACE_REGULAR, MUTED) }
+            v.scroll("prs", ui.Box { h: .Fixed(std.num.min<f32>(prs.len().to_f32() * 26.0, 182.0)) }) { mut v =>
+                // Top first, like the stack on Overview.
+                for k in 0..prs.len() {
+                    let p = prs[prs.len() - 1 - k]
+                    v.row_ix(k, ui.Box { h: .Fixed(26.0), gap: 9.0, align: .Center }) { mut v =>
+                        dot(mut v, "d", if p.is_draft { FAINT } else if p.mergeable == "CONFLICTING" { RED } else { GREEN })
+                        say(mut v, "n", "#${p.number}", 12.0, ui.FACE_REGULAR, MUTED)
+                        clipped(mut v, "t", p.title, 420.0, 13.0, ui.FACE_REGULAR, TEXT)
+                    }
+                }
+            }
+            let methods = s.methods()
+            if d.has_queue { para(mut v, "queue", "${prs[0].base_ref} uses a merge queue, which merges this when its turn comes.", 12.5, ui.FACE_REGULAR, MUTED) } else if methods.len() > 1 {
+                v.row("pick", ui.Box { gap: 8.0 }) { mut v =>
+                    for m in methods {
+                        let (label, detail) = method_label(m)
+                        choice(m.wire(), label, detail, s.method == m, .PickMethod(m), mut v)
+                    }
+                }
+            }
+            let block = s.merge_block()
+            if !busy && !block.is_empty() { para(mut v, "block", block, 12.5, ui.FACE_REGULAR, AMBER) }
+            if block.is_empty() && d.merge_state == "UNSTABLE" { para(mut v, "checks", "Some checks failed or are still running.", 12.5, ui.FACE_REGULAR, AMBER) }
+            if s.draft_count() > 0 { para(mut v, "unsent", "You have ${plural(s.draft_count(), "comment")} here that you haven't sent.", 12.5, ui.FACE_REGULAR, AMBER) }
+            if !s.merge_error.is_empty() { para(mut v, "err", s.merge_error, 12.5, ui.FACE_REGULAR, RED) }
+            v.row("act", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                let label: str = if busy { "Merging…" } else if d.has_queue { "Add to merge queue" } else { method_label(s.method).0.clone() }
+                push(mut v, "go", label, .Strong, !busy && block.is_empty(), .ConfirmMerge)
+                push(mut v, "cancel", if busy { "Close" } else { "Cancel" }, .Quiet, true, .CancelMerge)
+                v.space()
+                say(mut v, "tip", if busy { "You can close this, the merge goes on" } else { "⌘↩ to merge" }, 11.5, ui.FACE_REGULAR, FAINT)
+            }
+        }
+    }
+}
+
+priv fn panel_style(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style { overlay: true, bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(0x3A3440)), radius: 12.0, pad: ui.Insets.all(20.0), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 })
+}
+
 priv fn review_panel(s: State, mut v: ui.View<Msg>) {
     v.col("review", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.srgb(0, 0, 0, 0.6)) }) }) { mut v =>
-        let st = v.style(ui.Style { overlay: true, bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(0x3A3440)), radius: 12.0, pad: ui.Insets.all(20.0), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 })
-        v.col("panel", ui.Box { w: .Fixed(560.0), gap: 12.0, style: st }) { mut v =>
+        v.col("panel", ui.Box { w: .Fixed(560.0), gap: 12.0, style: panel_style(mut v) }) { mut v =>
             v.describe_dialog()
             v.key(.Escape, ui.Mods {}, .CancelReview)
             v.key(.Enter, ui.Mods { cmd: true }, .SubmitReview)
             say(mut v, "t", "Finish your review", 16.0, ui.FACE_SEMIBOLD, TEXT)
             text_box(mut v, "box", "Review summary", "Summary (Markdown works here)", s.summary, SUMMARY_COLS, SUMMARY_ROWS)
             v.row("pick", ui.Box { gap: 8.0 }) { mut v =>
-                choice(s, "c", "Comment", "No verdict", .Comment, mut v)
-                choice(s, "a", "Approve", "Ready to merge", .Approve, mut v)
-                choice(s, "r", "Request changes", "Blocks merging", .RequestChanges, mut v)
+                choice("c", "Comment", "No verdict", s.verdict is .Comment, .PickVerdict(.Comment), mut v)
+                choice("a", "Approve", "Ready to merge", s.verdict is .Approve, .PickVerdict(.Approve), mut v)
+                choice("r", "Request changes", "Blocks merging", s.verdict is .RequestChanges, .PickVerdict(.RequestChanges), mut v)
             }
             if s.drafts_stale() { para(mut v, "stale", "New commits arrived after you wrote these comments. Check that they still sit on the right lines.", 12.0, ui.FACE_REGULAR, AMBER) }
             if s.draft_set() is .Some(k) {
@@ -346,11 +411,12 @@ priv fn main_pane(s: State, mut v: ui.View<Msg>) {
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let none = ui.Mods {}
     v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(BG)), color: .Some(rgb(TEXT)) }) }) { mut v =>
-        if !s.reviewing {
+        if !s.reviewing && !s.merge_open {
             v.key(ui.KeyIn.Char { ch: 'j' }, none, .StepFile { down: true })
             v.key(ui.KeyIn.Char { ch: 'k' }, none, .StepFile { down: false })
             v.key(ui.KeyIn.Char { ch: 'v' }, none, .ToggleViewed)
             v.key(ui.KeyIn.Char { ch: 'r' }, none, .StartReview)
+            v.key(ui.KeyIn.Char { ch: 'm' }, none, .StartMerge)
             v.key(ui.KeyIn.Char { ch: '[' }, none, .StepStack { up: false })
             v.key(ui.KeyIn.Char { ch: ']' }, none, .StepStack { up: true })
             v.key(ui.KeyIn.Char { ch: '1' }, ui.Mods { cmd: true }, .Tab(0))
@@ -365,6 +431,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             main_pane(s, mut v)
         }
         if s.reviewing { review_panel(s, mut v) }
+        if s.merge_open { if s.detail is .Some(d) { merge_panel(s, d, mut v) } }
         if !s.notice.is_empty() {
             v.col("notice", ui.Box { h: .Fill, justify: .End, align: .Center, pad: ui.Insets.all(20.0), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
                 let st = v.style(ui.Style { overlay: true, bg: .Some(rgb(0x2D2832)), border_w: 1.0, border: .Some(rgb(0x4A4150)), radius: 9.0, pad: ui.Insets.xy(14.0, 9.0) })

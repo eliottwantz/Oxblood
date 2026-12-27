@@ -5,7 +5,8 @@ A native macOS app for reviewing GitHub pull requests, written in [Blood](https:
 It lists the pull requests waiting for you, shows the description, checks and conversations, and
 draws the diff with syntax colors. You comment on lines, reply to and resolve threads, then send
 everything as one review. A pull request in a GitHub stack shows the whole stack and steps through it
-without leaving the diff. Unsent comments are kept on disk until you send or delete them.
+without leaving the diff. You can merge from the app too: a stacked pull request takes the open ones
+below it along, and a branch with a merge queue uses it. Large diffs load when you ask for them. Unsent comments are kept on disk until you send or delete them.
 
 ## Run it
 
@@ -29,8 +30,9 @@ The app is signed for this Mac only. To give it to someone else, sign and notari
 | `[` / `]` | The pull request below or above in the stack |
 | `Space` / `Shift Space` | Page down or up in the diff |
 | `R` | Finish your review |
-| `⌘↩` | Add the comment, or submit the review |
-| `Esc` | Close the comment box or review panel |
+| `M` | Merge |
+| `⌘↩` | Add the comment, submit the review, or merge |
+| `Esc` | Close the comment box or panel |
 | `⌘1` / `⌘2` | Overview or Files |
 | `⌘R` | Reload |
 
@@ -51,5 +53,8 @@ and `look.blood` draw it; `gh.blood` builds and runs the `gh` commands; `main.bl
 
 - github.com only, and one unified diff at a time (no side-by-side view).
 - Conversations, reviews and viewed marks load one page each: 60 to 100, depending on the kind.
+- GitHub sends no full diff past 20,000 lines or 300 files, so a large file in a pull request that size
+  can't be loaded.
+- Merging can't bypass branch rules or edit the commit message.
 - Diff text can't be selected or copied, and images aren't shown.
 - VoiceOver doesn't see the comment boxes as text fields. Blood's UI package has no way to say so yet.

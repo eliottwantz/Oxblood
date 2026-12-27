@@ -100,3 +100,97 @@ test "stepping through a stack keeps the tab and stops at its ends" {
     let t = opened("them")
     assert t.stack() is .None
 }
+
+priv fn layer(n: u64, p: u64) -> StackEntry {
+    StackEntry { position: p, pr: .Some(StackPr { number: n, state: "OPEN", mergeable: "MERGEABLE", base_ref: if p == 1 { "main" } else { "under" } }) }
+}
+
+/// The middle of a stack of three, in a repository you can write to.
+priv fn mergeable() -> State {
+    let s = opened("them")
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { stack: .Some(Stack { entries: StackEntries { nodes: [layer(6, 1), layer(7, 2), layer(8, 3)] } }), ..d.clone() })
+    s.rules = DetailRepo { permission: .Some("WRITE"), can_squash: true, can_rebase: true, default_method: "REBASE" }
+    s
+}
+
+priv fn hear(mut s: State, call: Call, ok: bool, out: str) {
+    let cmds = ui.Cmds.new<Msg>()
+    answer(mut s, Answer { call, seq: s.seq, ok, out: out.clone(), err: if ok { "" } else { "offline" } }, mut cmds)
+}
+
+test "merging a stacked pull request takes the ones below it and follows the merge to its end" {
+    let s = mergeable()
+    s.sections = [Section { title: "", empty: "", items: [Brief { number: 6, repo: RepoRef { name: "o/r" } }, Brief { number: 8, repo: RepoRef { name: "o/r" } }, Brief { number: 6, repo: RepoRef { name: "o/other" } }] }]
+    go(mut s, [.StartMerge])
+    assert s.merge_open && s.method is .Rebase && s.merge_prs().len() == 2 && s.merge_prs()[0].base_ref == "main"
+    go(mut s, [.PickMethod(.Squash), .ConfirmMerge, .ConfirmMerge])
+    assert s.outbox.len() == 1
+    assert s.outbox[0].args[3] == "repos/o/r/pulls/7/merge-async" && s.outbox[0].stdin == "{\"sha\":\"abc\",\"merge_method\":\"squash\"}"
+
+    hear(mut s, .Merge, true, "{\"status\":\"pending\",\"details\":{\"message\":\"m\",\"uuid\":\"u-1\"}}")
+    go(mut s, [.PollMerge])
+    assert s.outbox[1].args[1] == "repos/o/r/pulls/7/merge-async/u-1"
+    // One lost check doesn't end it.
+    hear(mut s, .Merge, false, "")
+    assert s.merging is .Some(_) && s.merge_error.is_empty()
+    hear(mut s, .Merge, true, "{\"status\":\"merged\",\"details\":{\"message\":\"m\",\"sha\":\"f\"}}")
+    assert s.merging is .None && !s.merge_open && s.notice == "Merged #6 and #7"
+    assert s.sections[0].items.len() == 2
+}
+
+test "a refused merge says why, and can be tried again" {
+    let s = mergeable()
+    go(mut s, [.StartMerge, .ConfirmMerge])
+    hear(mut s, .Merge, false, "{\"status\":\"failed\",\"details\":{\"message\":\"Head was changed\"}}")
+    assert s.merging is .None && s.merge_open && s.merge_error == "Head was changed"
+    assert s.outbox[1].call is .Detail
+    let t = s.clone()
+    hear(mut t, .Detail, true, "{\"data\":{\"repo\":{\"pr\":{\"number\":7,\"head\":\"def\"}}}}")
+    assert !t.merge_open && t.notice.starts_with("Not merged")
+    go(mut s, [.ConfirmMerge])
+    assert s.merging is .Some(_)
+    // With the panel closed, the reason still reaches you.
+    go(mut s, [.CancelMerge])
+    hear(mut s, .Merge, false, "")
+    assert s.notice == "#7 wasn't merged: offline"
+}
+
+test "a merge that can't work isn't offered" {
+    let s = mergeable()
+    let d = s.detail ?? Detail {}
+    let k = d.stack ?? Stack {}
+    let low = StackEntry { position: 1, pr: .Some(StackPr { number: 6, state: "OPEN", mergeable: "CONFLICTING" }) }
+    s.detail = .Some(Detail { stack: .Some(Stack { entries: StackEntries { nodes: [low, k.entries.nodes[1].clone()] } }), ..d.clone() })
+    go(mut s, [.StartMerge, .ConfirmMerge])
+    assert s.merge_block().contains("#6 has conflicts") && s.outbox.is_empty()
+    let r = mergeable()
+    r.rules = DetailRepo { permission: .Some("READ"), can_squash: true }
+    go(mut r, [.StartMerge])
+    assert !r.merge_open
+}
+
+test "large diffs load on request and again after a reload" {
+    let files = "[{\"filename\":\"a.txt\",\"additions\":2,\"deletions\":1},{\"filename\":\"b.bin\"}]"
+    let s = opened("them")
+    hear(mut s, .Files, true, files)
+    go(mut s, [.PickFile(0)])
+    assert s.files[0].is_left_out() && !s.files[1].is_left_out() && s.outbox.is_empty()
+    go(mut s, [.LoadDiff, .LoadDiff])
+    assert s.outbox.len() == 1 && s.diff_busy
+    hear(mut s, .Diff, false, "")
+    assert !s.diff_busy && s.diff_error == "offline"
+    go(mut s, [.LoadDiff])
+    hear(mut s, .Diff, true, "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n${TWO_LINES}\n")
+    assert s.rows.len() == 6 && s.diff_error.is_empty()
+    hear(mut s, .Files, true, files)
+    assert s.diff_busy && s.outbox.len() == 3
+}
+
+test "a new head loads the files again" {
+    let s = opened("them")
+    hear(mut s, .Detail, true, "{\"data\":{\"repo\":{\"pr\":{\"number\":7,\"head\":\"abc\"}}}}")
+    assert s.outbox.is_empty()
+    hear(mut s, .Detail, true, "{\"data\":{\"repo\":{\"pr\":{\"number\":7,\"head\":\"def\"}}}}")
+    assert s.files_busy && s.outbox.len() == 1 && s.outbox[0].call is .Files
+}

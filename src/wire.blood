@@ -83,7 +83,15 @@ namespace bloody
 @derive(std.Json) pub struct SeenFiles { pub nodes: Vec<SeenFile> = [] }
 
 /// One pull request of a stack. Position 1 is the bottom, which merges first.
-@derive(std.Json) pub struct StackPr { pub number: u64 = 0, pub title: str = "", pub state: str = "", pub is_draft: bool = false }
+@derive(std.Json) pub struct StackPr {
+    pub number: u64 = 0
+    pub title: str = ""
+    pub state: str = ""
+    pub is_draft: bool = false
+    pub base_ref: str = ""
+    pub mergeable: str = ""
+    pub merge_state: str = ""
+}
 @derive(std.Json) pub struct StackEntry { pub position: u64 = 0, pub pr: Option<StackPr> = .None }
 @derive(std.Json) pub struct StackEntries { pub nodes: Vec<StackEntry> = [] }
 @derive(std.Json) pub struct Stack { pub entries: StackEntries = StackEntries {} }
@@ -97,6 +105,10 @@ namespace bloody
     pub state: str = ""
     pub is_draft: bool = false
     pub mergeable: str = ""
+    pub merge_state: str = ""
+    /// The base branch merges through a queue, and whether this pull request is in it.
+    pub has_queue: bool = false
+    pub is_queued: bool = false
     pub created_at: str = ""
     pub additions: u64 = 0
     pub deletions: u64 = 0
@@ -113,7 +125,15 @@ namespace bloody
     pub files: SeenFiles = SeenFiles {}
     pub stack: Option<Stack> = .None
 }
-@derive(std.Json) pub struct DetailRepo { pub pr: Option<Detail> = .None }
+/// How a repository lets you merge. `default_method` is the one you used last.
+@derive(std.Json) pub struct DetailRepo {
+    pub pr: Option<Detail> = .None
+    pub permission: Option<str> = .None
+    pub default_method: str = ""
+    pub can_merge: bool = false
+    pub can_squash: bool = false
+    pub can_rebase: bool = false
+}
 @derive(std.Json) pub struct DetailData { pub repo: Option<DetailRepo> = .None }
 @derive(std.Json) pub struct DetailReply { pub data: Option<DetailData> = .None }
 
@@ -144,6 +164,15 @@ namespace bloody
     @std.Json(omit_empty: true) pub body: str = ""
 }
 @derive(std.Json) pub struct GqlRequest { pub query: str, pub variables: Vars }
+
+/// Asks for a merge in the background. GitHub refuses it if `sha` is no longer the head.
+@derive(std.Json) pub struct NewMerge {
+    pub sha: str
+    @std.Json(omit_empty: true) pub merge_method: str = ""
+}
+@derive(std.Json) pub struct MergeDetails { pub message: str = "", pub uuid: str = "" }
+/// `status` is pending, merged, enqueued or failed. Only a pending merge has a `uuid`.
+@derive(std.Json) pub struct MergeReply { pub status: str = "", pub details: MergeDetails = MergeDetails {} }
 
 /// A comment of a new review. `start_line` is set only for a range.
 @derive(std.Json) pub struct NewComment {

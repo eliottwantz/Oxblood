@@ -23,7 +23,8 @@ priv fn tour(step: u64) -> Option<(Vec<bloody.Msg>, str)> {
         2 => .Some(([.Press { row: 2, extend: false }, .Release, .Type(.Insert("Could this be a `const`?\nIt never changes."))], "comment"))
         3 => .Some(([.SaveComment], "draft"))
         4 => .Some(([.StartReview, .Type(.Insert("Nice work. One small question inline."))], "review"))
-        5 => .Some(([.CancelReview, .StepFile { down: true }, .Page { down: true }], "next"))
+        5 => .Some(([.CancelReview, .StartMerge], "merge"))
+        6 => .Some(([.CancelMerge, .StepFile { down: true }, .Page { down: true }], "next"))
         _ => .None
     }
 }

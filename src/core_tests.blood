@@ -104,3 +104,20 @@ test "the caret moves between wrapped rows" {
     e.apply(.BackspaceWord, 4)
     assert e.text == "abcdef\n"
 }
+
+test "a whole diff splits into the patches of its files" {
+    let d = "diff --git a/gone.txt b/gone.txt\ndeleted file mode 100644\n--- a/gone.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n--- a/not a header\ndiff --git a/x.bin b/x.bin\nBinary files /dev/null and b/x.bin differ\ndiff --git a/a b.txt b/a b.txt\n--- a/a b.txt\t\n+++ b/a b.txt\t\n@@ -1 +1 @@\n-one\n+two\n@@ -9 +9 @@\n-x\n+y\ndiff --git \"a/\\303\\251.txt\" \"b/\\303\\251.txt\"\n--- /dev/null\n+++ \"b/\\303\\251.txt\"\n@@ -0,0 +1 @@\n+e\n"
+    let got = split_diff(d)
+    assert got.len() == 3
+    assert got[0].0 == "gone.txt" && got[0].1 == "@@ -1 +0,0 @@\n--- a/not a header"
+    assert got[1].0 == "a b.txt" && parse_patch(got[1].1, "").len() == 6
+    assert got[2].0 == "é.txt" && got[2].1.trim() == "@@ -0,0 +1 @@\n+e"
+    assert split_diff("").is_empty()
+}
+
+test "a job's output may be long and hold bytes that aren't UTF-8" {
+    provide { std.sys.Host } {
+        let a = run_job("gh", Job { call: .Diff, seq: 1, program: "/bin/sh", args: ["-c", "printf 'caf\\351\\n'; yes 0123456789 | head -n 300000"] })
+        assert a.ok && a.out.starts_with("caf") && a.out.len() > 3_300_000
+    }
+}
