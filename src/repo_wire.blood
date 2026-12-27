@@ -1,0 +1,126 @@
+/// What GitHub sends about repositories, Actions and releases.
+namespace oxblood
+
+@derive(std.Json) pub struct RepoBrief {
+    pub name: str = ""
+    pub is_private: bool = false
+    pub is_archived: bool = false
+    pub is_fork: bool = false
+    pub description: Option<str> = .None
+    pub pushed_at: Option<str> = .None
+    pub stars: u64 = 0
+    pub language: Option<RepoRef> = .None
+}
+@derive(std.Json) pub struct PageInfo { pub more: bool = false, pub end: Option<str> = .None }
+@derive(std.Json) pub struct RepoBriefs { pub total: u64 = 0, pub page: PageInfo = PageInfo {}, pub nodes: Vec<RepoBrief> = [] }
+@derive(std.Json) pub struct ReposViewer { pub repos: RepoBriefs = RepoBriefs {} }
+@derive(std.Json) pub struct ReposData { pub viewer: ReposViewer = ReposViewer {} }
+@derive(std.Json) pub struct ReposReply { pub data: Option<ReposData> = .None }
+
+@derive(std.Json) pub struct GitPerson { pub name: Option<str> = .None, pub user: Option<Actor> = .None }
+@derive(std.Json) pub struct Commit {
+    pub oid: str = ""
+    pub headline: str = ""
+    pub at: str = ""
+    pub author: Option<GitPerson> = .None
+}
+pub fn Commit.who(c: Commit) -> str {
+    let .Some(a) = c.author else { return "ghost" }
+    if a.user is .Some(u) { u.login.clone() } else { (a.name ?? "ghost").clone() }
+}
+
+@derive(std.Json) pub struct License { pub name: Option<str> = .None }
+@derive(std.Json) pub struct RefNode { pub name: str = "" }
+@derive(std.Json) pub struct RefList { pub total: u64 = 0, pub nodes: Vec<RefNode> = [] }
+@derive(std.Json) pub struct LatestTag { pub tag: str = "" }
+@derive(std.Json) pub struct RepoInfo {
+    pub name: str = ""
+    pub description: Option<str> = .None
+    pub permission: Option<str> = .None
+    pub is_private: bool = false
+    pub is_fork: bool = false
+    pub is_archived: bool = false
+    pub stars: u64 = 0
+    pub forks: u64 = 0
+    pub language: Option<RepoRef> = .None
+    pub license: Option<License> = .None
+    pub default_ref: Option<RefNode> = .None
+    pub heads: RefList = RefList {}
+    pub tags: RefList = RefList {}
+    pub latest: Option<LatestTag> = .None
+    pub open_pulls: Total = Total {}
+    pub releases: Total = Total {}
+    /// The commit that was asked for. Missing when there's no such branch, tag or commit.
+    pub commit: Option<Commit> = .None
+}
+@derive(std.Json) pub struct RepoData { pub repo: Option<RepoInfo> = .None }
+@derive(std.Json) pub struct RepoReply { pub data: Option<RepoData> = .None }
+
+/// A file or folder. `mode` tells which: 040000 is a folder, 160000 a submodule, 120000 a link.
+@derive(std.Json) pub struct Entry { pub path: str = "", pub mode: str = "", pub sha: str = "", pub size: Option<u64> = .None }
+pub fn Entry.is_dir(e: Entry) -> bool { e.mode == "040000" }
+pub fn Entry.is_module(e: Entry) -> bool { e.mode == "160000" }
+@derive(std.Json) pub struct TreeReply { pub tree: Vec<Entry> = [], pub truncated: bool = false }
+
+@derive(std.Json) pub struct PullPage { pub page: PageInfo = PageInfo {}, pub nodes: Vec<Option<Brief>> = [] }
+@derive(std.Json) pub struct PullsRepo { pub pulls: PullPage = PullPage {} }
+@derive(std.Json) pub struct PullsData { pub repo: Option<PullsRepo> = .None }
+@derive(std.Json) pub struct PullsReply { pub data: Option<PullsData> = .None }
+
+@derive(std.Json) pub struct WfRun {
+    pub id: u64 = 0
+    pub name: Option<str> = .None
+    pub display_title: str = ""
+    pub head_branch: Option<str> = .None
+    pub head_sha: str = ""
+    pub run_number: u64 = 0
+    pub run_attempt: u64 = 1
+    pub event: str = ""
+    pub status: Option<str> = .None
+    pub conclusion: Option<str> = .None
+    pub created_at: str = ""
+    pub updated_at: str = ""
+    pub run_started_at: Option<str> = .None
+    pub actor: Option<Actor> = .None
+}
+pub fn WfRun.is_done(r: WfRun) -> bool { (r.status ?? "") == "completed" }
+@derive(std.Json) pub struct RunsReply { pub total_count: u64 = 0, pub workflow_runs: Vec<WfRun> = [] }
+
+@derive(std.Json) pub struct Workflow { pub id: u64 = 0, pub name: str = "", pub state: str = "" }
+@derive(std.Json) pub struct WorkflowsReply { pub workflows: Vec<Workflow> = [] }
+
+@derive(std.Json) pub struct Step {
+    pub name: str = ""
+    pub number: u64 = 0
+    pub status: str = ""
+    pub conclusion: Option<str> = .None
+    pub started_at: Option<str> = .None
+    pub completed_at: Option<str> = .None
+}
+@derive(std.Json) pub struct RunJob {
+    pub id: u64 = 0
+    pub name: str = ""
+    pub status: str = ""
+    pub conclusion: Option<str> = .None
+    pub started_at: Option<str> = .None
+    pub completed_at: Option<str> = .None
+    pub steps: Option<Vec<Step>> = .None
+}
+pub fn RunJob.is_done(j: RunJob) -> bool { j.status == "completed" }
+@derive(std.Json) pub struct JobsReply { pub total_count: u64 = 0, pub jobs: Vec<RunJob> = [] }
+
+@derive(std.Json) pub struct Asset { pub name: str = "", pub size: u64 = 0, pub download_count: u64 = 0, pub browser_download_url: str = "" }
+@derive(std.Json) pub struct Release {
+    pub id: u64 = 0
+    pub name: Option<str> = .None
+    pub tag_name: str = ""
+    pub body: Option<str> = .None
+    pub draft: bool = false
+    pub prerelease: bool = false
+    pub published_at: Option<str> = .None
+    pub created_at: str = ""
+    pub html_url: str = ""
+    pub author: Option<Actor> = .None
+    pub assets: Vec<Asset> = []
+}
+pub fn Release.title(r: Release) -> str { if r.name is .Some(n) { if !n.trim().is_empty() { return n.trim() } }; r.tag_name.clone() }

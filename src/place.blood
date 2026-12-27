@@ -1,0 +1,118 @@
+/// Where the window can be, and how a GitHub link names it.
+namespace oxblood
+
+@derive(Copy, Eq, Show)
+pub enum RepoTab { Code, Pulls, Actions, Releases }
+
+/// The name saved in the settings.
+pub fn RepoTab.id(t: RepoTab) -> str { match t { .Code => "code", .Pulls => "pulls", .Actions => "actions", .Releases => "releases" } }
+pub fn RepoTab.title(t: RepoTab) -> str { match t { .Code => "Code", .Pulls => "Pull requests", .Actions => "Actions", .Releases => "Releases" } }
+pub fn RepoTab.of(id: str) -> Option<RepoTab> {
+    match id { "code" => .Some(.Code), "pulls" => .Some(.Pulls), "actions" => .Some(.Actions), "releases" => .Some(.Releases), _ => .None }
+}
+
+@derive(Eq, Show)
+pub enum Place {
+    /// Every repository you can reach.
+    Home
+    Pr(PrRef)
+    /// `rev` is a branch, tag or commit, or empty for the default branch. `path` is a folder or
+    /// file on Code, and a release's tag on Releases.
+    Repo { name: str, tab: RepoTab, rev: str, path: str }
+    /// One run of a workflow. `job` is the one a link points at, or 0.
+    Run { repo: str, id: u64, job: u64 }
+}
+
+pub fn repo_place(name: str, tab: RepoTab) -> Place { .Repo { name: name.clone(), tab, rev: "", path: "" } }
+
+/// The repository a place belongs to, or "".
+pub fn Place.repo(p: Place) -> str {
+    match p { .Home => "", .Pr(pr) => pr.repo.clone(), .Repo { name, .. } => name.clone(), .Run { repo, .. } => repo.clone() }
+}
+
+/// `path` as part of a URL, keeping its slashes.
+pub fn enc_path(path: str) -> str {
+    let out: str = ""
+    for b in std.bytes.of_str(path) {
+        let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '/' || b == '-' || b == '_' || b == '.' || b == '~'
+        if plain { out.push(std.text.from_scalar(b.to_u32())); continue }
+        out.push("%")
+        out.push(std.text.from_scalar(std.enc.hex_digit_upper(b.to_u64() / 16).to_u32()))
+        out.push(std.text.from_scalar(std.enc.hex_digit_upper(b.to_u64() % 16).to_u32()))
+    }
+    out
+}
+
+/// The place's page on github.com.
+pub fn Place.url(p: Place) -> str {
+    match p {
+        .Home => "https://github.com"
+        .Pr(pr) => pr.url()
+        .Run { repo, id, job } => if job > 0 { "https://github.com/$repo/actions/runs/$id/job/$job" } else { "https://github.com/$repo/actions/runs/$id" }
+        .Repo { name, tab, rev, path } => {
+            let base = "https://github.com/$name"
+            match tab {
+                .Code => if rev.is_empty() && path.is_empty() { base } else { "$base/tree/${enc_path(if rev.is_empty() { "HEAD" } else { rev })}${if path.is_empty() { "" } else { "/${enc_path(path)}" }}" }
+                .Pulls => "$base/pulls"
+                .Actions => "$base/actions"
+                .Releases => if path.is_empty() { "$base/releases" } else { "$base/releases/tag/${enc_path(path)}" }
+            }
+        }
+    }
+}
+
+priv fn number_of(s: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c < '0' || c > '9' || i > 17 { return n }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    n
+}
+
+priv fn join_from(parts: Vec<str>, from: u64) -> str {
+    let out: str = ""
+    for i in from..parts.len() { if i > from { out.push("/") }; out.push(parts[i]) }
+    out
+}
+
+/// Reads a github.com link, `owner/repo` or `owner/repo#12`. A link to anything the app has no page
+/// for is `None`, so that it can open in the browser. In a link to code, the branch is taken to be
+/// the part before the next slash.
+pub fn parse_place(text: str) -> Option<Place> {
+    if parse_ref(text) is .Some(pr) { return .Some(.Pr(pr.clone())) }
+    let s = text.trim()
+    let host = s.find("github.com/") ?? s.len()
+    let linked = host < s.len()
+    if !linked && s.contains("://") { return .None }
+    let tail = if linked { s[host + 11..].clone() } else { s.clone() }
+    let path: str = ""
+    std.enc.push_percent_decode(mut path, tail[0..std.num.min(tail.find("?") ?? tail.len(), tail.find("#") ?? tail.len())]) ?? return .None
+    let parts: Vec<str> = [p.clone() for p in path.split("/") if !p.is_empty()]
+    if parts.len() < 2 { return .None }
+    let name = "${parts[0]}/${if linked && parts[1].ends_with(".git") { parts[1][0..parts[1].len() - 4].clone() } else { parts[1].clone() }}"
+    if !is_repo(name) { return .None }
+    if parts.len() == 2 { return .Some(repo_place(name, .Code)) }
+    if !linked { return .None }
+    match parts[2] {
+        "pulls" => .Some(repo_place(name, .Pulls))
+        "actions" => {
+            if parts.len() > 4 && parts[3] == "runs" {
+                let id = number_of(parts[4])
+                let job = if parts.len() > 6 && parts[5] == "job" { number_of(parts[6]) } else { 0 }
+                return if id > 0 { .Some(.Run { repo: name.clone(), id, job }) } else { .None }
+            }
+            if parts.len() == 3 { .Some(repo_place(name, .Actions)) } else { .None }
+        }
+        "releases" => {
+            if parts.len() == 3 { return .Some(repo_place(name, .Releases)) }
+            if parts.len() > 4 && parts[3] == "tag" { return .Some(.Repo { name: name.clone(), tab: .Releases, rev: "", path: join_from(parts, 4) }) }
+            .None
+        }
+        "tree" | "blob" if parts.len() > 3 => {
+            .Some(.Repo { name: name.clone(), tab: .Code, rev: parts[3].clone(), path: join_from(parts, 4) })
+        }
+        _ => .None
+    }
+}

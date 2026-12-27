@@ -1,0 +1,695 @@
+/// The pages besides pull requests: every repository, one repository, and one Actions run. Moving to
+/// a page asks for what it lacks (`State.need`), and so does each answer, until nothing is missing.
+namespace oxblood
+
+/// One read a page depends on. `key` is the read last asked for; other answers aren't its own.
+pub struct Fetch { pub key: str = "", pub busy: bool = false, pub error: str = "", pub done: bool = false }
+
+/// True when `a` answers this and worked.
+priv fn Fetch.settle(mut f: Fetch, a: Answer, why: str) -> bool {
+    if f.key != a.key { return false }
+    if !a.kept { f.busy = false }
+    f.error = why.clone()
+    if a.ok { f.done = true }
+    a.ok
+}
+
+/// An answer worth showing again at once when you come back.
+pub struct Kept { pub key: str, pub out: str }
+const KEPT_MAX: u64 = 60
+const KEPT_SIZE: u64 = 4_000_000
+
+pub struct RepoList {
+    pub got: Fetch = Fetch {}
+    pub list: Vec<RepoBrief> = []
+    pub total: u64 = 0
+    /// Where the next page starts, or "" when all are here.
+    pub next: str = ""
+    pub filter: str = ""
+}
+
+pub const PULL_STATES: [str; 3] = ["OPEN", "MERGED", "CLOSED"]
+
+pub struct RepoPage {
+    pub name: str = ""
+    pub got: Fetch = Fetch {}
+    pub info: Option<RepoInfo> = .None
+    pub rev: str = ""
+    pub commit: Option<Commit> = .None
+
+    pub tree_got: Fetch = Fetch {}
+    pub tree: Vec<Entry> = []
+    /// The commit `tree` is of.
+    pub tree_of: str = ""
+    /// The whole tree is too large for one answer, so folders load as you open them: the ones in
+    /// `levels` are here, and `level_dir` is on its way.
+    pub cut: bool = false
+    pub levels: Vec<str> = []
+    pub level_got: Fetch = Fetch {}
+    pub level_dir: str = ""
+    /// What the open folder holds, folders first.
+    pub dir: Vec<Entry> = []
+
+    /// The open file, or the open folder's README.
+    pub blob_got: Fetch = Fetch {}
+    pub blob_path: str = ""
+    pub text: str = ""
+    pub doc: Doc = Doc {}
+    /// Why the open file can't be shown.
+    pub no_text: str = ""
+    /// Shows a Markdown file as it's written.
+    pub raw: bool = false
+
+    pub pulls_got: Fetch = Fetch {}
+    pub pulls: Vec<Brief> = []
+    pub pulls_next: str = ""
+    pub pull_state: str = "OPEN"
+
+    pub runs_got: Fetch = Fetch {}
+    pub runs: Vec<WfRun> = []
+    pub runs_page: u64 = 1
+    pub runs_total: u64 = 0
+    pub flows_got: Fetch = Fetch {}
+    pub flows: Vec<Workflow> = []
+    /// Only this workflow's runs, unless it's 0.
+    pub flow: u64 = 0
+
+    pub rel_got: Fetch = Fetch {}
+    pub releases: Vec<Release> = []
+    pub rel_page: u64 = 1
+    pub rel_more: bool = false
+}
+
+pub struct RunPage {
+    pub repo: str = ""
+    pub id: u64 = 0
+    pub got: Fetch = Fetch {}
+    pub run: Option<WfRun> = .None
+    pub jobs_got: Fetch = Fetch {}
+    pub jobs: Vec<RunJob> = []
+    pub job: u64 = 0
+    pub log_got: Fetch = Fetch {}
+    pub log: Doc = Doc {}
+    /// Keeps asking for news until then, since a re-run takes a moment to show.
+    pub watch: i64 = 0
+}
+
+@derive(Eq, Show)
+pub enum PageOp {
+    /// Filters the list of every repository.
+    Filter(str)
+    PullState(str)
+    MorePulls
+    Flow(u64)
+    MoreRuns
+    MoreReleases
+    Raw(bool)
+    PickJob(u64)
+    /// Goes to a step's lines in the log.
+    GoStep { job: u64, step: u64 }
+    /// `what` is rerun, rerun-failed-jobs or cancel.
+    Act { what: str }
+    Scroll(f32)
+    ToggleGroup(u64)
+    AllGroups(bool)
+    FirstError
+}
+
+// ---- Reading ----
+
+pub fn State.here(s: State) -> Place { if s.pr is .Some(p) { .Pr(p.clone()) } else { s.place.clone() } }
+
+/// The window's title.
+pub fn State.title(s: State) -> str {
+    match s.here() {
+        .Home => "Oxblood"
+        .Pr(p) => "${p.label()} — Oxblood"
+        .Repo { name, path, .. } => if path.is_empty() { "$name — Oxblood" } else { "${name_of(path)} · $name — Oxblood" }
+        .Run { repo, .. } => if s.run.run is .Some(r) { "${r.display_title} · $repo — Oxblood" } else { "$repo — Oxblood" }
+    }
+}
+
+pub fn State.file_cols(s: State) -> u64 { std.num.max<u64>(((s.w - SIDE_W - 90.0) / MONO_W).to_u64(), 20) }
+pub fn State.file_h(s: State) -> f32 { std.num.max<f32>(s.h - TOP_H - HEAD_H - BAR_H - 2.0, 60.0) }
+pub fn State.log_cols(s: State) -> u64 { std.num.max<u64>(((s.w - SIDE_W - FILES_W - 90.0) / MONO_W).to_u64(), 20) }
+
+pub fn State.can_write(s: State) -> bool {
+    let .Some(i) = s.page.info else { return false }
+    let p = i.permission ?? ""
+    p == "WRITE" || p == "MAINTAIN" || p == "ADMIN"
+}
+
+pub fn RepoPage.entry(p: RepoPage, path: str) -> Option<Entry> {
+    for e in p.tree { if e.path == path { return .Some(e.clone()) } }
+    .None
+}
+
+/// The open path is a file rather than a folder.
+pub fn State.on_file(s: State) -> bool {
+    if s.place is .Repo { tab: .Code, path, .. } { if s.page.entry(path) is .Some(e) { return !e.is_dir() && !e.is_module() } }
+    false
+}
+
+pub fn is_markdown(path: str) -> bool { let l = path.lower(); l.ends_with(".md") || l.ends_with(".markdown") || l.ends_with(".mdx") }
+
+/// The open file draws as rows of text, so it scrolls and copies by line.
+pub fn State.shows_doc(s: State) -> bool {
+    if s.place is .Run { .. } { return s.run.log.lines.len() > 0 }
+    s.on_file() && s.page.no_text.is_empty() && s.page.doc.lines.len() > 0 && (s.page.raw || !is_markdown(s.page.blob_path))
+}
+
+pub fn State.pinned(s: State, repo: str) -> bool { s.prefs.pinned.contains(repo) }
+
+pub fn parent_of(path: str) -> str {
+    let cut: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { cut = i } }
+    path[0..cut].clone()
+}
+pub fn name_of(path: str) -> str {
+    let cut: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { cut = i + 1 } }
+    path[cut..].clone()
+}
+
+/// The entries right inside `dir`, folders first.
+pub fn list_dir(tree: Vec<Entry>, dir: str) -> Vec<Entry> {
+    let head: str = if dir.is_empty() { "" } else { "$dir/" }
+    let out: Vec<Entry> = []
+    for e in tree {
+        if e.path.len() <= head.len() || !e.path.starts_with(head) { continue }
+        if (e.path.find_from("/", head.len()) ?? e.path.len()) < e.path.len() { continue }
+        out.push(e.clone())
+    }
+    out.sort_by { a, b =>
+        if a.is_dir() != b.is_dir() { if a.is_dir() { Ordering.Less } else { Ordering.Greater } } else { a.path.lower().cmp(b.path.lower()) }
+    }
+    out
+}
+
+priv fn readme_in(dir: Vec<Entry>) -> str {
+    for e in dir { if !e.is_dir() && name_of(e.path).lower() == "readme.md" { return e.path.clone() } }
+    for e in dir { if !e.is_dir() && name_of(e.path).lower().starts_with("readme") { return e.path.clone() } }
+    ""
+}
+
+const BINARY: [str; 34] = [
+    "png", "jpg", "jpeg", "gif", "webp", "ico", "icns", "bmp", "tiff", "heic", "pdf", "zip", "gz", "tgz", "xz", "zst", "7z", "jar"
+    "woff", "woff2", "ttf", "otf", "eot", "mp3", "mp4", "mov", "wav", "ogg", "webm", "a", "o", "so", "dylib", "exe"
+]
+const FILE_MAX: u64 = 2_000_000
+
+/// Why a file's text isn't fetched, or "".
+priv fn unreadable(e: Entry) -> str {
+    let name = name_of(e.path).lower()
+    for b in BINARY { if name.ends_with(".$b") { return "This file isn't text" } }
+    if (e.size ?? 0) > FILE_MAX { return "This file is too large to show here (${size_text(e.size ?? 0)})" }
+    ""
+}
+
+pub fn size_text(n: u64) -> str {
+    if n < 1000 { return "$n B" }
+    let (unit, name): (u64, str) = if n < 1_000_000 { (1000, "KB") } else if n < 1_000_000_000 { (1_000_000, "MB") } else { (1_000_000_000, "GB") }
+    let tenths = n * 10 / unit
+    if tenths >= 100 { "${tenths / 10} $name" } else { "${tenths / 10}.${tenths % 10} $name" }
+}
+
+/// "1m 20s" between two RFC 3339 times. An empty `to` means now.
+pub fn took(now: i64, from: str, to: str) -> str {
+    let a = std.time.parse_rfc3339(from) ?? return ""
+    let end = if to.is_empty() { now } else { (std.time.parse_rfc3339(to) ?? return "").ns / 1_000_000_000 }
+    let n = std.num.max<i64>(end - a.ns / 1_000_000_000, 0)
+    if n < 60 { return "${n}s" }
+    if n < 3600 { return "${n / 60}m ${n % 60}s" }
+    "${n / 3600}h ${n % 3600 / 60}m"
+}
+
+/// Something on this page is still running, so it's worth asking again soon.
+pub fn State.is_live(s: State) -> bool {
+    if s.pr is .Some(_) {
+        let .Some(d) = s.detail else { return false }
+        if d.state != "OPEN" || d.commits.nodes.is_empty() { return false }
+        return d.commits.nodes[0].commit.rollup is .Some(r) && r.state == "PENDING"
+    }
+    match s.place {
+        .Run { .. } => { if s.run.run is .Some(r) { !r.is_done() || s.now < s.run.watch } else { false } }
+        .Repo { tab: .Actions, .. } => {
+            for r in s.page.runs { if !r.is_done() { return true } }
+            false
+        }
+        _ => false
+    }
+}
+
+// ---- Asking ----
+
+/// Keeps a read's answer. True when it's the same as the one kept before.
+pub fn State.keep(mut s: State, a: Answer) -> bool {
+    if !a.ok || a.key.is_empty() || a.kept { return false }
+    for i in 0..s.kept.len() {
+        if s.kept[i].key != a.key { continue }
+        if s.kept[i].out == a.out { return true }
+        let _ = try s.kept.remove(i)
+        break
+    }
+    if a.out.len() > KEPT_SIZE { return false }
+    if s.kept.len() >= KEPT_MAX { let _ = try s.kept.remove(0) }
+    s.kept.push(Kept { key: a.key.clone(), out: a.out.clone() })
+    false
+}
+
+/// Sends a read, and shows what it answered last time until the news arrives.
+pub fn State.ask(mut s: State, move job: Job) {
+    let (call, seq, key) = (job.call, job.seq, job.key.clone())
+    s.outbox.push(move job)
+    let old: Option<str> = .None
+    for k in s.kept { if k.key == key { old = .Some(k.out.clone()) } }
+    let .Some(out) = old else { return }
+    let cmds = ui.Cmds.new<Msg>()
+    s.take(Answer { call, seq, ok: true, out: move out, err: "", key: move key, kept: true }, false, mut cmds)
+}
+
+/// Starts a page's read unless it was the last one asked for.
+priv fn fresh(f: Fetch, j: Job) -> bool { f.key != j.key }
+priv fn begun(j: Job) -> Fetch { Fetch { key: j.key.clone(), busy: true } }
+
+pub fn State.load_repos(mut s: State) {
+    let j = repos_job("")
+    s.repos.got = begun(j)
+    s.ask(move j)
+}
+
+/// Asks for whatever the open page still lacks.
+pub fn State.need(mut s: State) {
+    if s.pr is .Some(_) { return }
+    match s.place.clone() {
+        .Home => {
+            if s.repos.got.key.is_empty() { s.load_repos() } else if !s.repos.got.busy && !s.repos.next.is_empty() && s.repos.got.error.is_empty() {
+                let j = repos_job(s.repos.next)
+                s.repos.next = ""
+                s.repos.got = begun(j)
+                s.ask(move j)
+            }
+        }
+        .Pr(_) => {}
+        .Repo { name, tab, rev, path } => {
+            let j = info_job(name, rev)
+            if fresh(s.page.got, j) { s.page.got = begun(j); s.ask(move j) }
+            match tab {
+                .Code => s.need_code(name, path)
+                .Pulls => {
+                    let j = pulls_job(name, s.page.pull_state, "")
+                    if s.page.pulls_got.key.is_empty() { s.page.pulls_got = begun(j); s.ask(move j) }
+                }
+                .Actions => {
+                    let j = runs_job(name, s.page.flow, 1)
+                    if s.page.runs_got.key.is_empty() { s.page.runs_got = begun(j); s.ask(move j) }
+                    let k = workflows_job(name)
+                    if fresh(s.page.flows_got, k) { s.page.flows_got = begun(k); s.ask(move k) }
+                }
+                .Releases => {
+                    let j = releases_job(name, 1)
+                    if s.page.rel_got.key.is_empty() { s.page.rel_got = begun(j); s.ask(move j) }
+                    if path.is_empty() || !s.page.rel_got.done || s.page.rel_got.busy { return }
+                    for r in s.page.releases { if r.tag_name == path { return } }
+                    // Older than the ones listed.
+                    let one = release_job(name, path)
+                    if fresh(s.page.rel_got, one) { s.page.rel_got = begun(one); s.ask(move one) }
+                }
+            }
+        }
+        .Run { repo, id, .. } => {
+            let i = info_job(repo, "")
+            if s.page.got.key.is_empty() { s.page.got = begun(i); s.ask(move i) }
+            let j = run_info_job(repo, id)
+            if fresh(s.run.got, j) { s.run.got = begun(j); s.ask(move j) }
+            let k = jobs_job(repo, id)
+            if fresh(s.run.jobs_got, k) { s.run.jobs_got = begun(k); s.ask(move k) }
+            for x in s.run.jobs {
+                if x.id != s.run.job || !x.is_done() || (x.conclusion ?? "") == "skipped" { continue }
+                let l = log_job(repo, x.id)
+                if fresh(s.run.log_got, l) { s.run.log_got = begun(l); s.ask(move l) }
+                return
+            }
+        }
+    }
+}
+
+priv fn State.need_code(mut s: State, name: str, path: str) {
+    let oid = if s.page.commit is .Some(c) { c.oid.clone() } else { return }
+    let j = tree_job(name, oid)
+    if fresh(s.page.tree_got, j) { s.page.tree_got = begun(j); s.ask(move j) }
+    if s.page.tree_of != oid { return }
+    if s.page.cut {
+        // From the top down to the open folder, each one's entries give the next one's hash.
+        let at: str = ""
+        let sha = oid.clone()
+        loop {
+            if !s.page.levels.contains(at) {
+                let l = level_job(name, sha)
+                if fresh(s.page.level_got, l) { s.page.level_dir = at.clone(); s.page.level_got = begun(l); s.ask(move l) }
+                return
+            }
+            if at == path { break }
+            let from = if at.is_empty() { 0 } else { at.len() + 1 }
+            at = path[0..path.find_from("/", from) ?? path.len()].clone()
+            let .Some(e) = s.page.entry(at) else { break }
+            if !e.is_dir() { break }
+            sha = e.sha.clone()
+        }
+    }
+    let want: str = ""
+    let why: str = ""
+    if path.is_empty() || (s.page.entry(path) is .Some(e) && e.is_dir()) {
+        s.page.dir = list_dir(s.page.tree, path)
+        want = readme_in(s.page.dir)
+        if s.page.entry(want) is .Some(e) { if !unreadable(e).is_empty() { want = "" } }
+    } else {
+        s.page.dir = []
+        let .Some(e) = s.page.entry(path) else { s.page.no_text = "There's no $path here"; s.page.blob_path = path.clone(); return }
+        if e.is_module() { why = "This is a submodule: another repository" } else { why = unreadable(e); want = path.clone() }
+    }
+    if want != s.page.blob_path || !why.is_empty() { s.page.text = ""; s.page.doc = Doc {}; s.page.raw = false }
+    s.page.no_text = why.clone()
+    s.page.blob_path = want.clone()
+    if want.is_empty() || !why.is_empty() { s.page.blob_got = Fetch {}; return }
+    let b = blob_job(name, oid, want)
+    if fresh(s.page.blob_got, b) { s.page.blob_got = begun(b); s.ask(move b) }
+}
+
+/// Lays the open file and log out for the window's size.
+pub fn State.lay_docs(mut s: State, top: bool) {
+    let (fc, fh, lc) = (s.file_cols(), s.file_h(), s.log_cols())
+    if s.page.doc.lines.len() > 0 { s.page.doc.lay(fc, fh, top) }
+    if s.run.log.lines.len() > 0 { s.run.log.lay(lc, fh, top) }
+}
+
+/// Puts `got` before or after the entries of `had` that it doesn't have.
+priv fn blend<T: std.Clone>(had: Vec<T>, got: Vec<T>, first: bool, same: |T, T| -> bool) -> Vec<T> {
+    let rest: Vec<T> = []
+    for h in had {
+        let twice = false
+        for g in got { if same(h, g) { twice = true } }
+        if !twice { rest.push(h.clone()) }
+    }
+    let out: Vec<T> = []
+    if first { for g in got { out.push(g.clone()) } }
+    for r in rest { out.push(r.clone()) }
+    if !first { for g in got { out.push(g.clone()) } }
+    out
+}
+
+const UNREAD: str = "GitHub sent an answer this app can't read"
+
+/// Takes the answer to a page's read. `same` means it says what the page already shows.
+pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
+    match a.call {
+        .Repos => {
+            if !s.repos.got.settle(a, why) { return }
+            let got = std.json.decode<ReposReply>(a.out) ?? ReposReply {}
+            let .Some(d) = got.data else { s.repos.got.error = UNREAD.clone(); return }
+            let page = d.viewer.repos.clone()
+            s.repos.total = page.total
+            s.repos.list = blend(s.repos.list, page.nodes, a.key == repos_job("").key) { x, y => x.name == y.name }
+            s.repos.next = if page.page.more { (page.page.end ?? "").clone() } else { "" }
+        }
+        .Info => {
+            if s.page.got.key != a.key { return }
+            let _ = s.page.got.settle(a, why)
+            let got = std.json.decode<RepoReply>(a.out) ?? RepoReply {}
+            if got.data is .Some(RepoData { repo: .Some(r) }) {
+                s.page.got.done = true
+                s.page.got.error = if r.commit is .Some(_) { "" } else if s.page.rev.is_empty() { "This repository is empty" } else { "There's no branch, tag or commit named ${s.page.rev}" }
+                s.page.commit = r.commit.clone()
+                s.page.info = .Some(r.clone())
+            } else if why.is_empty() { s.page.got.error = UNREAD.clone() }
+        }
+        .Tree => {
+            if !s.page.tree_got.settle(a, why) || (same && s.page.tree.len() > 0) { return }
+            let got = std.json.decode<TreeReply>(a.out) ?? { s.page.tree_got.error = UNREAD.clone(); return }
+            s.page.tree_of = if s.page.commit is .Some(c) { c.oid.clone() } else { "" }
+            s.page.cut = got.truncated
+            s.page.levels = []
+            s.page.level_got = Fetch {}
+            s.page.tree = if got.truncated { [] } else { got.tree.clone() }
+        }
+        .Level => {
+            if !s.page.level_got.settle(a, why) { return }
+            let dir = s.page.level_dir.clone()
+            if s.page.levels.contains(dir) { return }
+            let got = std.json.decode<TreeReply>(a.out) ?? { s.page.level_got.error = UNREAD.clone(); return }
+            for e in got.tree { s.page.tree.push(Entry { path: if dir.is_empty() { e.path.clone() } else { "$dir/${e.path}" }, ..e.clone() }) }
+            s.page.levels.push(move dir)
+        }
+        .Blob => {
+            if !s.page.blob_got.settle(a, why) || (same && s.page.doc.of == a.key) { return }
+            // `gh` writes a zero byte as ^@.
+            if a.out.contains("\0") || a.out.contains("^@^@") { s.page.no_text = "This file isn't text"; return }
+            s.page.text = a.out.clone()
+            s.page.doc = file_doc(a.out, s.page.blob_path, a.key)
+            let (c, h) = (s.file_cols(), s.file_h())
+            s.page.doc.lay(c, h, true)
+        }
+        .Pulls => {
+            if !s.page.pulls_got.settle(a, why) { return }
+            let got = std.json.decode<PullsReply>(a.out) ?? PullsReply {}
+            let .Some(PullsData { repo: .Some(r) }) = got.data else { s.page.pulls_got.error = UNREAD.clone(); return }
+            let first = a.key == pulls_job(s.page.name, s.page.pull_state, "").key
+            let list: Vec<Brief> = []
+            for b in r.pulls.nodes { if b is .Some(x) { list.push(x.clone()) } }
+            s.page.pulls = if first { move list } else { blend(s.page.pulls, list, false) { x, y => x.number == y.number } }
+            s.page.pulls_next = if r.pulls.page.more { (r.pulls.page.end ?? "").clone() } else { "" }
+        }
+        .Runs => {
+            if s.page.runs_got.key != a.key { return }
+            let ok = s.page.runs_got.settle(a, why)
+            if !ok { return }
+            let got = std.json.decode<RunsReply>(a.out) ?? { s.page.runs_got.error = UNREAD.clone(); return }
+            let first = a.key == runs_job(s.page.name, s.page.flow, 1).key
+            s.page.runs_total = got.total_count
+            s.page.runs = blend(s.page.runs, got.workflow_runs, first) { x, y => x.id == y.id }
+        }
+        .Workflows => {
+            if !s.page.flows_got.settle(a, why) { return }
+            s.page.flows = (std.json.decode<WorkflowsReply>(a.out) ?? WorkflowsReply {}).workflows.clone()
+        }
+        .Releases => {
+            if !s.page.rel_got.settle(a, why) { return }
+            // Asking for a tag answers with one release rather than a list.
+            if a.out.trim().starts_with("{") {
+                let one = std.json.decode<Release>(a.out) ?? { s.page.rel_got.error = UNREAD.clone(); return }
+                s.page.releases = blend(s.page.releases, [one.clone()], false) { x, y => x.id == y.id }
+                return
+            }
+            let got = std.json.decode<Vec<Release>>(a.out) ?? { s.page.rel_got.error = UNREAD.clone(); return }
+            let first = a.key == releases_job(s.page.name, 1).key
+            s.page.rel_more = got.len() >= RUNS_PAGE
+            s.page.releases = blend(s.page.releases, got, first) { x, y => x.id == y.id }
+        }
+        .Run => {
+            if !s.run.got.settle(a, why) { return }
+            s.run.run = .Some((std.json.decode<WfRun>(a.out) ?? { s.run.got.error = UNREAD.clone(); return }).clone())
+        }
+        .Jobs => {
+            if !s.run.jobs_got.settle(a, why) { return }
+            s.run.jobs = (std.json.decode<JobsReply>(a.out) ?? { s.run.jobs_got.error = UNREAD.clone(); return }).jobs.clone()
+            for j in s.run.jobs { if j.id == s.run.job { s.need(); return } }
+            // The one that needs a look: the first that failed, or that's running, or simply the first.
+            let pick: u64 = 0
+            for j in s.run.jobs { if pick == 0 && run_look(j.status, j.conclusion).2 == RED { pick = j.id } }
+            for j in s.run.jobs { if pick == 0 && !j.is_done() { pick = j.id } }
+            if pick == 0 && s.run.jobs.len() > 0 { pick = s.run.jobs[0].id }
+            s.pick_job(pick)
+        }
+        .Log => {
+            if !s.run.log_got.settle(a, why) || (same && s.run.log.of == a.key) { return }
+            s.run.log = log_doc(a.out, a.key)
+            let (c, h) = (s.log_cols(), s.file_h())
+            s.run.log.lay(c, h, true)
+            if s.run.log.first_error() is .Some(i) { s.run.log.go_to(i) }
+        }
+        .RunAct => {
+            if !a.ok { s.notice = why.clone(); return }
+            if s.run.id != a.seq { return }
+            s.run.watch = s.now + 30
+            s.polled = 0
+            s.poll()
+        }
+        _ => {}
+    }
+    s.need()
+}
+
+/// How a run, job or step stands: its symbol, what to call it, and a color.
+pub fn run_look(status: str, conclusion: Option<str>) -> (str, str, u32) {
+    if status != "completed" {
+        return match status {
+            "in_progress" => ("circle.dotted", "Running", AMBER)
+            "waiting" => ("pause.circle", "Waiting for approval", AMBER)
+            _ => ("clock", "Queued", AMBER)
+        }
+    }
+    match conclusion ?? "" {
+        "success" => ("checkmark.circle.fill", "Succeeded", GREEN)
+        "failure" => ("xmark.circle.fill", "Failed", RED)
+        "timed_out" => ("xmark.circle.fill", "Timed out", RED)
+        "startup_failure" => ("xmark.circle.fill", "Couldn't start", RED)
+        "cancelled" => ("slash.circle", "Cancelled", MUTED)
+        "skipped" => ("minus.circle", "Skipped", FAINT)
+        "action_required" => ("exclamationmark.circle", "Needs approval", AMBER)
+        "neutral" => ("minus.circle", "Neutral", MUTED)
+        _ => ("minus.circle", "Done", MUTED)
+    }
+}
+
+priv fn State.pick_job(mut s: State, id: u64) {
+    if s.run.job == id && s.run.log_got.error.is_empty() { return }
+    s.run.job = id
+    s.run.log = Doc {}
+    s.run.log_got = Fetch {}
+}
+
+// ---- Moving ----
+
+const TRAIL_MAX: u64 = 100
+
+/// Goes to a page. False when an unsent reply is in the way.
+pub fn State.visit(mut s: State, to: Place, record: bool) -> bool {
+    let from = s.here()
+    if from == to { return true }
+    if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return false }
+    if record {
+        s.back.push(from.clone())
+        if s.back.len() > TRAIL_MAX { let _ = try s.back.remove(0) }
+        s.ahead = []
+    }
+    s.place = to.clone()
+    s.close_pr()
+    let repo = to.repo()
+    if !(to is .Pr(_)) && !repo.is_empty() && s.page.name != repo { s.page = RepoPage { name: repo.clone() } }
+    match to {
+        .Pr(pr) => s.open_pr(pr)
+        .Repo { rev, .. } => if s.page.rev != rev { s.page.rev = rev.clone(); s.page.commit = .None }
+        .Run { repo, id, job } => if s.run.id != id || s.run.repo != repo { s.run = RunPage { repo: repo.clone(), id, job } } else if job > 0 { s.pick_job(job) }
+        .Home => {}
+    }
+    s.need()
+    true
+}
+
+pub fn State.retrace(mut s: State, back: bool) {
+    let from = s.here()
+    let to = (if back { try s.back.pop() } else { try s.ahead.pop() }).ok() ?? return
+    if !s.visit(to, false) {
+        if back { s.back.push(to.clone()) } else { s.ahead.push(to.clone()) }
+        return
+    }
+    if back { s.ahead.push(move from) } else { s.back.push(move from) }
+}
+
+/// Reads the open page again.
+pub fn State.reload_page(mut s: State) {
+    match s.place.clone() {
+        .Home => s.load_repos()
+        .Pr(_) => {}
+        .Repo { tab, .. } => {
+            s.page.got = Fetch {}
+            match tab {
+                .Code => { if !s.page.tree_got.error.is_empty() { s.page.tree_got = Fetch {} }; if !s.page.blob_got.error.is_empty() { s.page.blob_got = Fetch {} }; s.page.level_got = Fetch {} }
+                .Pulls => s.page.pulls_got = Fetch {}
+                .Actions => { s.page.runs_got = Fetch {}; s.page.flows_got = Fetch {}; s.page.runs_page = 1 }
+                .Releases => { s.page.rel_got = Fetch {}; s.page.rel_page = 1 }
+            }
+        }
+        .Run { .. } => { s.run.got = Fetch {}; s.run.jobs_got = Fetch {}; if !s.run.log_got.error.is_empty() { s.run.log_got = Fetch {} } }
+    }
+    s.need()
+}
+
+/// Asks again about what's still running, at most every few seconds.
+pub fn State.poll(mut s: State) {
+    if !s.is_live() && s.now >= s.run.watch { return }
+    let every: i64 = if s.pr is .Some(_) { 20 } else if s.place is .Run { .. } { 5 } else { 12 }
+    if s.now - s.polled < every { return }
+    s.polled = s.now
+    if s.pr is .Some(_) { if !s.detail_busy { s.reload_detail() }; return }
+    match s.place.clone() {
+        .Run { repo, id, .. } => {
+            let (a, b) = (run_info_job(repo, id), jobs_job(repo, id))
+            if !s.run.got.busy { s.run.got = Fetch { done: true, ..begun(a) }; s.outbox.push(move a) }
+            if !s.run.jobs_got.busy { s.run.jobs_got = Fetch { done: true, ..begun(b) }; s.outbox.push(move b) }
+        }
+        .Repo { name, tab: .Actions, .. } => {
+            let a = runs_job(name, s.page.flow, 1)
+            if !s.page.runs_got.busy { s.page.runs_got = Fetch { done: true, ..begun(a) }; s.outbox.push(move a) }
+        }
+        _ => {}
+    }
+}
+
+pub fn State.page_op(mut s: State, op: PageOp) {
+    match op {
+        .Filter(q) => s.repos.filter = q.clone()
+        .PullState(x) => {
+            if s.page.pull_state == x { return }
+            s.page.pull_state = x.clone()
+            s.page.pulls = []
+            s.page.pulls_next = ""
+            s.page.pulls_got = Fetch {}
+            s.need()
+        }
+        .MorePulls => {
+            if s.page.pulls_got.busy || s.page.pulls_next.is_empty() { return }
+            let j = pulls_job(s.page.name, s.page.pull_state, s.page.pulls_next)
+            s.page.pulls_got = Fetch { done: true, ..begun(j) }
+            s.ask(move j)
+        }
+        .Flow(id) => {
+            if s.page.flow == id { return }
+            s.page.flow = id
+            s.page.runs = []
+            s.page.runs_page = 1
+            s.page.runs_got = Fetch {}
+            s.need()
+        }
+        .MoreRuns => {
+            if s.page.runs_got.busy { return }
+            s.page.runs_page += 1
+            let j = runs_job(s.page.name, s.page.flow, s.page.runs_page)
+            s.page.runs_got = Fetch { done: true, ..begun(j) }
+            s.ask(move j)
+        }
+        .MoreReleases => {
+            if s.page.rel_got.busy { return }
+            s.page.rel_page += 1
+            let j = releases_job(s.page.name, s.page.rel_page)
+            s.page.rel_got = Fetch { done: true, ..begun(j) }
+            s.ask(move j)
+        }
+        .Raw(on) => s.page.raw = on
+        .PickJob(id) => { s.pick_job(id); s.need() }
+        .GoStep { job, step } => {
+            if s.run.job != job { s.pick_job(job); s.need(); return }
+            for j in s.run.jobs.clone() {
+                if j.id != job { continue }
+                for x in j.steps ?? [] {
+                    if x.number != step { continue }
+                    if s.run.log.line_at(x.started_at ?? "") is .Some(i) { s.run.log.go_to(i) }
+                }
+            }
+        }
+        .Act { what } => {
+            if s.run.id == 0 || !s.can_write() { return }
+            let j = run_act_job(s.run.repo, s.run.id, what)
+            s.outbox.push(move j)
+            s.notice = if what == "cancel" { "Cancelling…" } else { "Starting again…" }
+        }
+        .Scroll(dy) => { if s.place is .Run { .. } { let _ = s.run.log.list.scroll_by(dy) } else { let _ = s.page.doc.list.scroll_by(dy) } }
+        .FirstError => if s.run.log.first_error() is .Some(i) { s.run.log.go_to(i) }
+        .ToggleGroup(line) => s.run.log.toggle(line)
+        .AllGroups(on) => {
+            s.run.log.open = []
+            if on { for i in 0..s.run.log.lines.len() { if s.run.log.is_head(i) { s.run.log.open.push(i) } } }
+            s.lay_docs(false)
+        }
+    }
+}

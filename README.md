@@ -1,15 +1,23 @@
 # Oxblood
 
-A native macOS app for reviewing GitHub pull requests, written in [Blood](https://github.com/anomalyco/blood).
+A native macOS app for GitHub: pull requests, repositories, Actions and releases. Written in
+[Blood](https://github.com/anomalyco/blood).
 
-It lists the pull requests waiting for you, shows the description, checks and conversations, and
-draws the diff with syntax colors. You comment on lines, reply to and resolve threads, then send
-everything as one review. A pull request in a GitHub stack shows the whole stack and steps through it
-without leaving the diff. You can merge from the app too: a stacked pull request takes the open ones
-below it along, and a branch with a merge queue uses it. Click the
-state next to the title to make it a draft, close it or reopen it. Large diffs load when you ask for
-them. `⌘K` opens a picker with every command, listed pull request and file, and a right-click opens a
-menu on pull requests, files, diff lines, comments and text boxes. Unsent comments are kept on disk until you send or delete them.
+- **Pull requests.** The sidebar lists the ones waiting for you. Read the description, checks and
+  conversations, comment on lines of a diff with syntax colors, reply to and resolve threads, then send
+  everything as one review. Merge, make it a draft, close it or reopen it. A pull request in a GitHub
+  stack shows the whole stack, and merging it takes the open ones below it along. Large diffs load when
+  you ask for them. Unsent comments are kept on disk until you send or delete them.
+- **Repositories.** Browse folders and files on any branch or tag, with READMEs and other Markdown
+  rendered. **Clone** copies a `gh` or `git` clone command. The app never runs git or touches a checkout.
+- **Actions.** See a repository's runs, one workflow at a time if you like. A run opens on the job that
+  failed, with its log at the error, and updates while it runs. With write access you can run it again or
+  cancel it. A check on a pull request opens its run.
+- **Releases.** Read the notes and download the files, in your browser.
+
+`⌘K` opens a picker with every command, listed pull request and file, and a right-click opens a menu on
+nearly everything. `⌘,` chooses which sidebar sections and repository tabs show, and in what order. Pin
+the repositories you use most with `⌘D`.
 
 ## Run it
 
@@ -25,6 +33,34 @@ The app is signed for this Mac only. To give it to someone else, sign and notari
 
 ## Keys
 
+Everywhere:
+
+| Key | Does |
+|---|---|
+| `⌘K` | Find a command, pull request or file |
+| `⌘F` | Search |
+| `⌘[` / `⌘]` | Back or forward |
+| `⌘0` | All repositories |
+| `⌘,` | Customize the sidebar and tabs |
+| `⌘O` | Open the page on GitHub |
+| `⌘R` | Reload |
+| `⇧⌘C` | Copy the page's link |
+| Right-click or Control-click | Open the menu for what's under the pointer |
+
+In a repository or a run:
+
+| Key | Does |
+|---|---|
+| `⌘1` to `⌘4` | The repository's tabs, in your order |
+| `⌘D` | Pin or unpin the repository |
+| `T` | Go to a file |
+| `B` | Switch branch or tag |
+| `⇧⌘P` | Copy the path |
+| `W` | Show one workflow |
+| `E` | Go to the first error in a log |
+
+In a pull request:
+
 | Key | Does |
 |---|---|
 | Click or drag over lines | Comment on them. Shift-click extends the range. |
@@ -38,18 +74,12 @@ The app is signed for this Mac only. To give it to someone else, sign and notari
 | `⌘↩` | Add the comment, submit the review, or merge |
 | `Esc` | Close the comment box or panel |
 | `⌘1` / `⌘2` | Overview or Files |
-| `⌘K` | Find a command, pull request or file |
-| `⌘F` | Search pull requests |
-| `⌘O` | Open the pull request on GitHub |
-| `⌘R` | Reload |
-| `⇧⌘C` | Copy the pull request's link |
 | `⇧⌘M` | Copy the link as Markdown |
 | `⇧⌘B` | Copy the branch name |
-| `⇧⌘X` | Copy the `gh pr checkout` command |
 | `⇧⌘P` | Copy the file's path |
-| Right-click or Control-click | Open the menu for what's under the pointer |
 
-The search field takes words, GitHub search terms, `owner/repo`, `owner/repo#12` or a link.
+The search field finds pull requests by words or GitHub search terms. `owner/repo`, `owner/repo#12` or a
+GitHub link opens that page.
 
 ## Work on it
 
@@ -57,6 +87,7 @@ The search field takes words, GitHub search terms, `owner/repo`, `owner/repo#12`
 blood check && blood lint && blood test
 blood build -o build/oxblood
 build/oxblood --shots build/shots owner/repo#12   # draws the main screens to PNG files, sends nothing
+build/oxblood --shots build/shots owner/repo      # the same for a repository's pages
 ```
 
 `state.blood` holds the state and the pure `update`; `commands.blood` lists every
@@ -64,8 +95,14 @@ command once, for the shortcuts, the picker and the menus; `view.blood`, `diff_v
 and `look.blood` draw it; `prose.blood` wraps text that has inline code;
 `gh.blood` builds and runs the `gh` commands; `main.blood` connects them.
 
+`place.blood` names every page and reads links. `pages.blood` holds the repository and run pages,
+`page_view.blood` draws them and `page_commands.blood` lists their commands. `doc.blood` lays out files and
+logs, `side_view.blood` draws the sidebar, and `settings.blood` holds what you customize.
+
 ## Limits
 
+- No issues, notifications, code search or profiles. `⌘O` opens the page on GitHub.
+- GitHub sends a job's log only once the job ends.
 - github.com only, and one unified diff at a time (no side-by-side view).
 - Conversations, reviews and viewed marks load one page each: 60 to 100, depending on the kind.
 - GitHub sends no full diff past 20,000 lines or 300 files, so a large file in a pull request that size

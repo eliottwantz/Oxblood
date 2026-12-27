@@ -18,7 +18,7 @@ priv fn status_mark(f: File) -> (str, u32) {
     match f.status { "added" => ("A", GREEN), "removed" => ("D", RED), "renamed" => ("R", VIOLET), _ => ("M", AMBER) }
 }
 
-priv fn split_path(p: str) -> (str, str) {
+pub fn split_path(p: str) -> (str, str) {
     let cut: u64 = 0
     for i in 0..p.len() { if p.byte(i) == '/' { cut = i + 1 } }
     (p[cut..].clone(), p[0..cut].clone())
@@ -57,7 +57,7 @@ priv fn file_list(s: State, mut v: ui.View<Msg>) {
 }
 
 /// One wrapped piece of a line, on the fixed grid of the monospaced font.
-priv fn code_text(l: Line, from: u64, to: u64, cw: f32, mark: u32, mut v: ui.View<Msg>) {
+pub fn code_text(l: Line, from: u64, to: u64, cw: f32, mark: u32, mut v: ui.View<Msg>) {
     let at = from
     let ix: u64 = 0
     let k: u64 = 0

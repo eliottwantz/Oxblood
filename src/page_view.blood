@@ -1,0 +1,524 @@
+/// Draws every page but the pull request: all repositories, one repository's tabs, and an Actions run.
+namespace oxblood
+
+priv const LINK: u32 = 0x8FC7E8
+
+priv fn icon(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, color: u32) { v.system_symbol(key, symbol, size + 3.0, size, 2, .Color { color: rgb(color) }) }
+
+/// A row that lights up under the pointer.
+priv fn row_style(on: bool, pad_x: f32) -> ui.Style {
+    ui.Style { pad: ui.Insets.xy(pad_x, 0.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.28) } else { rgb(RAISED) }) }
+}
+
+/// Text that works as a link inside the app.
+priv fn crumb(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u32, move to: Msg) {
+    v.button_styled(key, text, v.style(ui.Style { font: ui.Font.sized(size, face), pad: ui.Insets.xy(4.0, 2.0), radius: 5.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)), color: .Some(rgb(color)) }), move to)
+}
+
+/// A button that opens the picker on one kind of thing.
+priv fn chooser(mut v: ui.View<Msg>, key: str, symbol: str, label: str, room: f32, move msg: Msg) {
+    let st = v.style(ui.Style { radius: 7.0, border_w: 1.0, border: .Some(rgb(0x3A3440)), bg: .Some(rgb(RAISED)), hover_bg: .Some(rgb(0x2D2832)), pad: ui.Insets.xy(9.0, 0.0) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(27.0), gap: 6.0, align: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        icon(mut v, "s", symbol, 11.0, MUTED)
+        clipped(mut v, "t", label, room, 12.0, ui.FACE_MEDIUM, TEXT)
+        icon(mut v, "v", "chevron.down", 8.0, MUTED)
+    }
+}
+
+priv fn bar(mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    v.row("bar", ui.Box { h: .Fixed(BAR_H), gap: 8.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 16.0, right: 12.0 } }) }) { mut v => body(mut v) }
+    rule(mut v, "br")
+}
+
+/// Loading, empty or broken, when there's nothing else to draw.
+priv fn blank(f: Fetch, empty: str, mut v: ui.View<Msg>) {
+    if !f.error.is_empty() {
+        v.col("blank", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 10.0, pad: ui.Insets.all(30.0) }) { mut v =>
+            clipped(mut v, "t", f.error, 700.0, 13.0, ui.FACE_REGULAR, RED)
+            push(mut v, "again", "Try again", .Soft, true, .Reload)
+        }
+        return
+    }
+    center("blank", if f.done && !f.busy { empty } else { "Loading…" }, "", mut v)
+}
+
+priv fn more(mut v: ui.View<Msg>, busy: bool, move msg: Msg) {
+    v.row("more", ui.Box { justify: .Center, pad: ui.Insets.all(12.0) }) { mut v => push(mut v, "b", if busy { "Loading…" } else { "Show more" }, .Soft, !busy, move msg) }
+}
+
+pub fn page(s: State, mut v: ui.View<Msg>) {
+    match s.place {
+        .Home => home(s, mut v)
+        .Pr(_) => {}
+        .Repo { name, tab, rev, path } => repo_page(s, name, tab, rev, path, mut v)
+        .Run { repo, .. } => run_page(s, repo, mut v)
+    }
+}
+
+// ---- Every repository ----
+
+priv fn home(s: State, mut v: ui.View<Msg>) {
+    let list = s.repo_matches()
+    v.col("home", ui.Box { h: .Fill }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(56.0), align: .Center, gap: 12.0, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(20.0, 0.0) }) }) { mut v =>
+            say(mut v, "t", "Repositories", 17.0, ui.FACE_SEMIBOLD, TEXT)
+            v.describe_heading()
+            let n = s.repos.list.len()
+            say(mut v, "n", if s.repos.filter.trim().is_empty() { if n < s.repos.total { "$n of ${s.repos.total}" } else { "$n" } } else { "${list.len()} of $n" }, 12.0, ui.FACE_REGULAR, FAINT)
+            v.space()
+            v.col("f", ui.Box { w: .Fixed(260.0) }) { mut v =>
+                let fs = v.style(ui.Style { bg: .Some(rgb(BG)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 7.0, color: .Some(rgb(TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
+                v.field("q", "Filter by name", s.repos.filter, ui.FieldSpec { h: .Fixed(30.0), style: fs }) { move q => .OnPage(.Filter(move q)) }
+                v.on_key(.Escape, ui.Mods {}, .OnPage(.Filter("")))
+            }
+        }
+        rule(mut v, "hr")
+        if list.is_empty() { blank(s.repos.got, "No repositories match", mut v); return }
+        v.scroll("list", ui.Box { h: .Fill }) { mut v =>
+            for i in 0..list.len() {
+                let r = list[i]
+                v.row_ix(i, ui.Box { h: .Fixed(48.0), gap: 12.0, align: .Center, style: v.style(row_style(false, 20.0)) }) { mut v =>
+                    v.on_click(.Go(s.repo_start(r.name)))
+                    icon(mut v, "i", if r.is_private { "lock" } else { "book.closed" }, 13.0, FAINT)
+                    v.col("t", ui.Box { gap: 2.0 }) { mut v =>
+                        v.row("n", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                            repo_name(mut v, "n", r.name, s.w - SIDE_W - 420.0, 13.5, ui.FACE_SEMIBOLD)
+                            if s.pinned(r.name) { icon(mut v, "p", "pin.fill", 9.0, AMBER) }
+                            if r.is_archived { pill(mut v, "a", "Archived", AMBER) }
+                            if r.is_fork { pill(mut v, "k", "Fork", MUTED) }
+                        }
+                        let about = (r.description ?? "").trim()
+                        if !about.is_empty() { clipped(mut v, "d", about, s.w - SIDE_W - 340.0, 12.0, ui.FACE_REGULAR, MUTED) }
+                    }
+                    if r.language is .Some(l) { say(mut v, "l", l.name, 11.5, ui.FACE_REGULAR, MUTED) }
+                    v.text_box("w", ago(s.now, r.pushed_at ?? ""), .Fixed(70.0), .Hug, v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(FAINT)) }))
+                }
+                menu_on(mut v, .Repo_(r.name.clone()))
+            }
+        }
+    }
+}
+
+// ---- One repository ----
+
+priv fn repo_head(s: State, name: str, tab: RepoTab, mut v: ui.View<Msg>) {
+    let mw = s.w - SIDE_W
+    v.col("head", ui.Box { h: .Fixed(HEAD_H), style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 20.0, top: 12.0, right: 16.0 } }) }) { mut v =>
+        v.row("a", ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0 }) { mut v =>
+            repo_name(mut v, "t", name, mw - 440.0, 17.0, ui.FACE_SEMIBOLD)
+            if s.page.info is .Some(i) {
+                if i.is_private { pill(mut v, "p", "Private", MUTED) }
+                if i.is_archived { pill(mut v, "x", "Archived", AMBER) }
+                if i.is_fork { pill(mut v, "f", "Fork", MUTED) }
+            }
+            v.space()
+            push(mut v, "web", "Open on GitHub", .Quiet, true, .OpenInBrowser)
+            let on = s.pinned(name)
+            push(mut v, "pin", if on { "Unpin" } else { "Pin" }, .Soft, true, .Pref(.Pin { repo: name.clone(), on: !on }))
+            push(mut v, "clone", "Clone", .Strong, true, .OpenMenu { x: s.w - MENU_W - 16.0, y: TOP_H + 46.0, on: .Clone(name.clone()) })
+        }
+        v.row("b", ui.Box { h: .Fixed(26.0), align: .Center, gap: 14.0 }) { mut v =>
+            let .Some(i) = s.page.info else { return }
+            let about = (i.description ?? "").trim()
+            if !about.is_empty() { clipped(mut v, "d", about, mw - 420.0, 12.5, ui.FACE_REGULAR, MUTED) }
+            let facts: Vec<str> = []
+            if i.stars > 0 { facts.push("★ ${i.stars}") }
+            if i.forks > 0 { facts.push(plural(i.forks, "fork")) }
+            if i.language is .Some(l) { facts.push(l.name.clone()) }
+            if i.license is .Some(l) { if l.name is .Some(n) { if n != "NOASSERTION" { facts.push(n.clone()) } } }
+            for k in 0..facts.len() { say(mut v, "f$k", facts[k], 12.0, ui.FACE_REGULAR, FAINT) }
+        }
+        v.space()
+        v.row("tabs", ui.Box { gap: 4.0 }) { mut v =>
+            let tabs = s.prefs.shown_tabs()
+            // A link can lead to a tab you've hidden.
+            if !tabs.contains(tab) { tabs.push(tab) }
+            for i in 0..tabs.len() {
+                let n = if s.page.info is .Some(x) { match tabs[i] { .Pulls => x.open_pulls.total, .Releases => x.releases.total, _ => 0 } } else { 0 }
+                tab_button(i, if n > 0 { "${tabs[i].title()}  $n" } else { tabs[i].title() }, tabs[i] == tab, .Go(repo_place(name, tabs[i])), mut v)
+            }
+        }
+    }
+    menu_on(mut v, .Repo_(name.clone()))
+    rule(mut v, "hr")
+}
+
+priv fn repo_page(s: State, name: str, tab: RepoTab, rev: str, path: str, mut v: ui.View<Msg>) {
+    v.col("repo", ui.Box { h: .Fill }) { mut v =>
+        repo_head(s, name, tab, mut v)
+        match tab {
+            .Code => code_tab(s, name, rev, path, mut v)
+            .Pulls => pulls_tab(s, mut v)
+            .Actions => actions_tab(s, name, mut v)
+            .Releases => releases_tab(s, name, path, mut v)
+        }
+    }
+}
+
+priv fn code_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
+    let p = s.page
+    let on_file = s.on_file()
+    bar(mut v) { mut v =>
+        let now: str = if !rev.is_empty() { rev.clone() } else if p.info is .Some(i) && i.default_ref is .Some(d) { d.name.clone() } else { "Branch" }
+        chooser(mut v, "rev", "arrow.triangle.branch", now, 180.0, .PickIn(.Revs))
+        // Only the last few folders of a deep path are named.
+        v.row("path", ui.Box { w: .Hug, gap: 1.0, align: .Center }) { mut v =>
+            crumb(mut v, "root", name_of(name), 12.5, ui.FACE_MEDIUM, if path.is_empty() { TEXT } else { LINK }, code_at(name, rev, ""))
+            if path.is_empty() { return }
+            let parts: Vec<str> = [x.clone() for x in path.split("/")]
+            let from = if parts.len() > 4 { parts.len() - 4 } else { 0 }
+            if from > 0 { say(mut v, "cut", "/ …", 12.5, ui.FACE_REGULAR, FAINT) }
+            let to: str = ""
+            for i in 0..parts.len() {
+                if i > 0 { to.push("/") }
+                to.push(parts[i])
+                if i < from { continue }
+                say(mut v, "s$i", "/", 12.5, ui.FACE_REGULAR, FAINT)
+                let last = i + 1 == parts.len()
+                let short: str = if parts[i].len() > 34 { "${parts[i][0..parts[i].floor_char_boundary(32)]}…" } else { parts[i].clone() }
+                crumb(mut v, "c$i", short, 12.5, if last { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, if last { TEXT } else { LINK }, code_at(name, rev, to))
+            }
+        }
+        v.space()
+        if on_file {
+            if p.entry(path) is .Some(e) { if e.size is .Some(n) { say(mut v, "size", size_text(n), 11.5, ui.FACE_REGULAR, FAINT) } }
+            if is_markdown(path) { push(mut v, "raw", if p.raw { "Show preview" } else { "Show source" }, .Quiet, true, .OnPage(.Raw(!p.raw))) }
+        }
+        push(mut v, "find", "Go to file", .Soft, p.tree.len() > 0, .PickIn(.Files))
+    }
+    if !p.got.error.is_empty() { blank(p.got, "", mut v); return }
+    if p.commit is .None || p.tree_of.is_empty() { blank(if p.tree_got.key.is_empty() { p.got } else { p.tree_got }, "", mut v); return }
+    if !p.no_text.is_empty() {
+        v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
+            say(mut v, "t", p.no_text, 13.0, ui.FACE_REGULAR, MUTED)
+            push(mut v, "web", "Open on GitHub", .Soft, true, .OpenInBrowser)
+        }
+        return
+    }
+    if on_file {
+        if p.blob_path != path || p.blob_got.busy && p.doc.of != p.blob_got.key || !p.blob_got.error.is_empty() { blank(p.blob_got, "", mut v); return }
+        if s.shows_doc() { doc_view(s, p.doc, s.file_h(), false, mut v); return }
+        if p.text.trim().is_empty() { blank(p.blob_got, "This file is empty", mut v); return }
+        v.scroll("read:$path", ui.Box { h: .Fill, pad: ui.Insets.xy(28.0, 22.0) }) { mut v => v.col("w", ui.Box { max_w: 860.0 }) { mut v => markdown(mut v, "md", join_wrapped(drop_refs(plain_body(p.text))), std.num.min<f32>(s.w - SIDE_W - 56.0, 860.0)) } }
+        return
+    }
+    if p.dir.is_empty() { blank(p.level_got, "Nothing here", mut v); return }
+    v.scroll("dir:$path", ui.Box { h: .Fill }) { mut v =>
+        if p.commit is .Some(c) {
+            v.row("last", ui.Box { h: .Fixed(34.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+                face(mut v, "f", c.who(), 16.0)
+                say(mut v, "w", c.who(), 12.0, ui.FACE_SEMIBOLD, TEXT)
+                clipped(mut v, "h", c.headline, s.w - SIDE_W - 330.0, 12.0, ui.FACE_REGULAR, MUTED)
+                v.space()
+                say(mut v, "o", c.oid[0..std.num.min(c.oid.len(), 7)], 11.5, ui.FACE_MONO, FAINT)
+                say(mut v, "a", ago(s.now, c.at), 11.5, ui.FACE_REGULAR, FAINT)
+            }
+            menu_on(mut v, .Commit_(c.oid.clone()))
+            rule(mut v, "lr")
+        }
+        if !path.is_empty() {
+            v.row("up", ui.Box { h: .Fixed(30.0), gap: 9.0, align: .Center, style: v.style(row_style(false, 18.0)) }) { mut v =>
+                v.on_click(code_at(name, rev, parent_of(path)))
+                v.describe_click_label("Parent folder")
+                icon(mut v, "i", "arrow.turn.left.up", 11.0, FAINT)
+                say(mut v, "t", "..", 13.0, ui.FACE_REGULAR, MUTED)
+            }
+        }
+        for i in 0..p.dir.len() {
+            let e = p.dir[i]
+            v.row_ix(i, ui.Box { h: .Fixed(30.0), gap: 9.0, align: .Center, style: v.style(row_style(false, 18.0)) }) { mut v =>
+                v.on_click(code_at(name, rev, e.path))
+                icon(mut v, "i", if e.is_dir() { "folder.fill" } else if e.is_module() { "shippingbox" } else { "doc" }, 12.0, if e.is_dir() { LINK } else { FAINT })
+                clipped(mut v, "t", name_of(e.path), s.w - SIDE_W - 160.0, 13.0, ui.FACE_REGULAR, TEXT)
+                v.space()
+                if e.size is .Some(n) { say(mut v, "z", size_text(n), 11.5, ui.FACE_REGULAR, FAINT) }
+            }
+            menu_on(mut v, .Entry_(e.path.clone()))
+        }
+        if !p.blob_path.is_empty() && !p.text.trim().is_empty() {
+            let card = v.style(ui.Style { bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 10.0, pad: ui.Insets.xy(20.0, 16.0) })
+            v.col("readme", ui.Box { pad: ui.Insets.all(18.0) }) { mut v =>
+                v.col("card", ui.Box { max_w: 900.0, gap: 10.0, style: card }) { mut v =>
+                    say(mut v, "h", name_of(p.blob_path), 12.0, ui.FACE_SEMIBOLD, MUTED)
+                    markdown(mut v, "md", join_wrapped(drop_refs(plain_body(p.text))), std.num.min<f32>(s.w - SIDE_W - 36.0, 900.0) - 40.0)
+                }
+            }
+        }
+    }
+}
+
+priv fn ink_color(k: Ink) -> u32 { match k { .Error => RED, .Warning => AMBER, .Command => LINK, _ => TEXT } }
+
+/// Numbered rows of a file or a log.
+pub fn doc_view(s: State, d: Doc, h: f32, log: bool, mut v: ui.View<Msg>) {
+    let cw = v.measure_text("0000000000", ui.Font.sized(12.0, ui.FACE_MONO)) / 10.0
+    let at = d.list.shown()
+    v.col("doc", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(rgb(BG)), clip_children: true }) }) { mut v =>
+        v.list("rows", ui.Box { h: .Fill }, at) { mut v =>
+            for r in at.first..std.num.min(at.end, d.rows.len()) {
+                let row = d.rows[r]
+                let l = d.lines[row.line]
+                let head = l.ink is .Group
+                let bg = if d.mark == .Some(row.line) { ui.Color.over_srgb(rgb(BG), rgb(AMBER), 0.14) } else if l.ink is .Error { rgb(0x33161C) } else if head { rgb(PANEL) } else { rgb(BG) }
+                v.row_ix(r, ui.Box { h: .Fixed(ROW_H), style: v.style(ui.Style { bg: .Some(bg), hover_bg: if head { .Some(rgb(RAISED)) } else { .None }, clip_children: true }) }) { mut v =>
+                    let num = v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_MONO, .Right), color: .Some(rgb(0x625A65)) })
+                    v.text_box("n", if row.from == 0 { "${l.line.new}" } else { "" }, .Fixed(50.0), .Fixed(ROW_H), num)
+                    let mark: str = if head && row.from == 0 { if d.open.contains(row.line) { "▾" } else { "▸" } } else { "" }
+                    v.text_box("g", mark, .Fixed(22.0), .Fixed(ROW_H), v.style(ui.Style { font: ui.Font.aligned(11.0, ui.FACE_MONO, .Center), color: .Some(rgb(MUTED)) }))
+                    if log {
+                        v.text_box("t", l.line.text[row.from..row.to], .Fill, .Fixed(ROW_H), v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(rgb(if head { MUTED } else { ink_color(l.ink) })), skip_text_measure: true, text_trim: .Cap }))
+                    } else { code_text(l.line, row.from, row.to, cw, BG, mut v) }
+                }
+            }
+        }
+    }
+    v.on_input { move ev =>
+        match ev.kind {
+            .Wheel { dy, .. } => .Send(.OnPage(.Scroll(dy)))
+            .Down { .. } if asks_menu(ev) => if d.row_at(ev.y) is .Some(r) { .Send(menu_msg(ev, .DocLine_(d.rows[r].line))) } else { .Pass }
+            .Down { button: .Left, .. } => if d.row_at(ev.y) is .Some(r) { if d.is_head(d.rows[r].line) { .Send(.OnPage(.ToggleGroup(d.rows[r].line))) } else { .Pass } } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+priv fn segment(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
+    let st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), radius: 7.0, pad: ui.Insets.xy(11.0, 5.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.3) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.3) } else { rgb(RAISED) }), color: .Some(rgb(if on { TEXT } else { MUTED })) })
+    v.button_styled(key, label, st, move msg)
+    v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+}
+
+priv fn pulls_tab(s: State, mut v: ui.View<Msg>) {
+    let p = s.page
+    bar(mut v) { mut v =>
+        for x in PULL_STATES { segment(mut v, x, match x { "OPEN" => "Open", "MERGED" => "Merged", _ => "Closed" }, p.pull_state == x, .OnPage(.PullState(x.clone()))) }
+    }
+    if p.pulls.is_empty() { blank(p.pulls_got, "No pull requests here", mut v); return }
+    v.scroll("pulls:${p.pull_state}", ui.Box { h: .Fill }) { mut v =>
+        for i in 0..p.pulls.len() {
+            let b = p.pulls[i]
+            v.row_ix(i, ui.Box { h: .Fixed(50.0), gap: 12.0, align: .Center, style: v.style(row_style(false, 18.0)) }) { mut v =>
+                v.on_click(.OpenPr(PrRef { repo: b.repo.name.clone(), number: b.number }))
+                let state: str = if b.commits.nodes.len() > 0 && b.commits.nodes[0].commit.rollup is .Some(r) { r.state.clone() } else { "" }
+                dot(mut v, "ci", if state.is_empty() { LINE } else { check_color(state) })
+                v.col("t", ui.Box { gap: 3.0 }) { mut v =>
+                    clipped(mut v, "t", b.title, s.w - SIDE_W - 300.0, 13.5, ui.FACE_MEDIUM, TEXT)
+                    clipped(mut v, "m", "#${b.number} by ${login_of(b.author)} · ${b.head_ref}", s.w - SIDE_W - 300.0, 11.5, ui.FACE_REGULAR, MUTED)
+                }
+                if b.state == "OPEN" {
+                    if b.is_draft { pill(mut v, "dr", "Draft", MUTED) } else if b.review_decision == .Some("APPROVED") { pill(mut v, "ap", "Approved", GREEN) } else if b.review_decision == .Some("CHANGES_REQUESTED") { pill(mut v, "ch", "Changes", RED) }
+                }
+                say(mut v, "a", "+${b.additions}", 11.5, ui.FACE_MEDIUM, GREEN)
+                say(mut v, "d", "−${b.deletions}", 11.5, ui.FACE_MEDIUM, RED)
+                v.text_box("w", ago(s.now, b.updated_at), .Fixed(64.0), .Hug, v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(FAINT)) }))
+            }
+            menu_on(mut v, .Listed { pr: PrRef { repo: b.repo.name.clone(), number: b.number }, title: b.title.clone(), branch: b.head_ref.clone() })
+        }
+        if !p.pulls_next.is_empty() { more(mut v, p.pulls_got.busy, .OnPage(.MorePulls)) }
+    }
+}
+
+priv fn run_time(s: State, r: WfRun) -> str { took(s.now, r.run_started_at ?? r.created_at, if r.is_done() { r.updated_at } else { "" }) }
+
+priv fn actions_tab(s: State, name: str, mut v: ui.View<Msg>) {
+    let p = s.page
+    bar(mut v) { mut v =>
+        let label: str = "All workflows"
+        for f in p.flows { if f.id == p.flow { label = f.name.clone() } }
+        chooser(mut v, "flow", "bolt", label, 300.0, .PickIn(.Flows))
+        if p.runs_total > 0 { say(mut v, "n", plural(p.runs_total, "run"), 12.0, ui.FACE_REGULAR, FAINT) }
+        v.space()
+        if p.runs_got.busy && p.runs.len() > 0 { say(mut v, "b", "Updating…", 11.5, ui.FACE_REGULAR, FAINT) }
+    }
+    if p.runs.is_empty() { blank(p.runs_got, "No runs yet", mut v); return }
+    v.scroll("runs:${p.flow}", ui.Box { h: .Fill }) { mut v =>
+        for i in 0..p.runs.len() {
+            let r = p.runs[i]
+            let (symbol, label, color) = run_look(r.status ?? "", r.conclusion)
+            v.row_ix(i, ui.Box { h: .Fixed(50.0), gap: 12.0, align: .Center, style: v.style(row_style(false, 18.0)) }) { mut v =>
+                v.on_click(.Go(.Run { repo: name.clone(), id: r.id, job: 0 }))
+                v.describe_click_label("$label: ${r.display_title}")
+                icon(mut v, "i", symbol, 14.0, color)
+                v.col("t", ui.Box { gap: 3.0 }) { mut v =>
+                    clipped(mut v, "t", r.display_title, s.w - SIDE_W - 320.0, 13.5, ui.FACE_MEDIUM, TEXT)
+                    clipped(mut v, "m", "${r.name ?? "Workflow"} #${r.run_number} · ${r.event.replace("_", " ")} by ${login_of(r.actor)}", s.w - SIDE_W - 320.0, 11.5, ui.FACE_REGULAR, MUTED)
+                }
+                if r.head_branch is .Some(b) { clipped(mut v, "b", b, 130.0, 11.5, ui.FACE_MONO, MUTED) }
+                let right = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(FAINT)) })
+                v.col("w", ui.Box { w: .Fixed(74.0), gap: 3.0 }) { mut v =>
+                    v.text_box("a", ago(s.now, r.created_at), .Fill, .Hug, right)
+                    v.text_box("d", run_time(s, r), .Fill, .Hug, right)
+                }
+            }
+            menu_on(mut v, .Run_ { repo: name.clone(), id: r.id })
+        }
+        if p.runs.len() < p.runs_total { more(mut v, p.runs_got.busy, .OnPage(.MoreRuns)) }
+    }
+}
+
+priv fn asset_row(mut v: ui.View<Msg>, key: str, name: str, note: str, url: str, room: f32) {
+    let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(8.0, 6.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)) })
+    v.row(key, ui.Box { gap: 9.0, align: .Center, style: st }) { mut v =>
+        v.on_click(.OpenUrl(url.clone()))
+        v.describe_click_label("Download $name")
+        icon(mut v, "i", "arrow.down.circle", 13.0, LINK)
+        clipped(mut v, "t", name, room, 12.5, ui.FACE_MEDIUM, TEXT)
+        v.space()
+        if !note.is_empty() { say(mut v, "n", note, 11.5, ui.FACE_REGULAR, FAINT) }
+    }
+    menu_on(mut v, .Asset_ { name: name.clone(), url: url.clone() })
+}
+
+priv fn releases_tab(s: State, name: str, path: str, mut v: ui.View<Msg>) {
+    let p = s.page
+    if p.releases.is_empty() { blank(p.rel_got, "No releases yet", mut v); return }
+    let latest: str = if p.info is .Some(i) && i.latest is .Some(t) { t.tag.clone() } else { "" }
+    let at: Option<u64> = .None
+    for i in 0..p.releases.len() { if p.releases[i].tag_name == path { at = .Some(i) } }
+    if at is .None && path.is_empty() { at = .Some(0) }
+    v.row("rel", ui.Box { h: .Fill }) { mut v =>
+        v.col("side", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)) }) }) { mut v =>
+            v.scroll("list", ui.Box { h: .Fill }) { mut v =>
+                for i in 0..p.releases.len() {
+                    let r = p.releases[i]
+                    v.col_ix(i, ui.Box { h: .Fixed(48.0), justify: .Center, gap: 3.0, style: v.style(row_style(at == .Some(i), 14.0)) }) { mut v =>
+                        v.on_click(.Go(.Repo { name: name.clone(), tab: .Releases, rev: "", path: r.tag_name.clone() }))
+                        clipped(mut v, "t", r.title(), FILES_W - 30.0, 13.0, ui.FACE_MEDIUM, TEXT)
+                        v.row("m", ui.Box { gap: 7.0, align: .Center }) { mut v =>
+                            say(mut v, "w", ago(s.now, r.published_at ?? r.created_at), 11.5, ui.FACE_REGULAR, FAINT)
+                            if r.draft { say(mut v, "x", "Draft", 11.0, ui.FACE_MEDIUM, MUTED) } else if r.prerelease { say(mut v, "x", "Pre-release", 11.0, ui.FACE_MEDIUM, AMBER) } else if r.tag_name == latest { say(mut v, "x", "Latest", 11.0, ui.FACE_MEDIUM, GREEN) }
+                        }
+                    }
+                    menu_on(mut v, .Release_(r.tag_name.clone()))
+                }
+                if p.rel_more { more(mut v, p.rel_got.busy, .OnPage(.MoreReleases)) }
+            }
+        }
+        rule_v(mut v, "vr")
+        let .Some(i) = at else { blank(p.rel_got, "There's no release tagged $path", mut v); return }
+        let r = p.releases[i]
+        let inner = std.num.min<f32>(s.w - SIDE_W - FILES_W - 56.0, 860.0)
+        v.scroll("one:${r.tag_name}", ui.Box { h: .Fill, pad: ui.Insets.xy(28.0, 20.0) }) { mut v =>
+            v.col("w", ui.Box { max_w: 860.0, gap: 12.0 }) { mut v =>
+                v.row("t", ui.Box { gap: 9.0, align: .Center }) { mut v =>
+                    clipped(mut v, "t", r.title(), inner - 120.0, 20.0, ui.FACE_SEMIBOLD, TEXT)
+                    if r.draft { pill(mut v, "x", "Draft", MUTED) } else if r.prerelease { pill(mut v, "x", "Pre-release", AMBER) } else if r.tag_name == latest { pill(mut v, "x", "Latest", GREEN) }
+                }
+                v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    icon(mut v, "i", "tag", 11.0, FAINT)
+                    crumb(mut v, "g", r.tag_name, 12.0, ui.FACE_MEDIUM, LINK, .Go(.Repo { name: name.clone(), tab: .Code, rev: r.tag_name.clone(), path: "" }))
+                    say(mut v, "w", "by ${login_of(r.author)}, ${ago(s.now, r.published_at ?? r.created_at)}", 12.0, ui.FACE_REGULAR, FAINT)
+                }
+                if !plain_body(r.body ?? "").is_empty() { markdown(mut v, "md", r.body ?? "", inner) }
+                v.col("files", ui.Box { gap: 1.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
+                    say(mut v, "h", "Downloads", 13.0, ui.FACE_SEMIBOLD, TEXT)
+                    for k in 0..r.assets.len() {
+                        let a = r.assets[k]
+                        asset_row(mut v, "a$k", a.name, "${size_text(a.size)} · ${plural(a.download_count, "download")}", a.browser_download_url, inner - 240.0)
+                    }
+                    if !r.draft {
+                        asset_row(mut v, "zip", "Source code (zip)", "", "https://github.com/$name/archive/refs/tags/${enc_path(r.tag_name)}.zip", 300.0)
+                        asset_row(mut v, "tar", "Source code (tar.gz)", "", "https://github.com/$name/archive/refs/tags/${enc_path(r.tag_name)}.tar.gz", 300.0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---- One Actions run ----
+
+priv fn run_head(s: State, repo: str, r: WfRun, mut v: ui.View<Msg>) {
+    let mw = s.w - SIDE_W
+    let (_, label, color) = run_look(r.status ?? "", r.conclusion)
+    v.col("head", ui.Box { h: .Fixed(HEAD_H), gap: 4.0, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 20.0, top: 12.0, right: 16.0 } }) }) { mut v =>
+        v.row("a", ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0 }) { mut v =>
+            clipped(mut v, "t", r.display_title, mw - 330.0, 17.0, ui.FACE_SEMIBOLD, TEXT)
+            v.space()
+            push(mut v, "web", "Open on GitHub", .Quiet, true, .OpenInBrowser)
+            if s.can_write() {
+                if r.is_done() { push(mut v, "re", "Run again", .Soft, s.now >= s.run.watch, .OpenMenu { x: s.w - MENU_W - 16.0, y: TOP_H + 46.0, on: .Again }) } else { push(mut v, "stop", "Cancel run", .Soft, true, .OnPage(.Act { what: "cancel" })) }
+            }
+        }
+        v.row("b", ui.Box { h: .Fixed(26.0), align: .Center, gap: 8.0 }) { mut v =>
+            pill(mut v, "st", label, color)
+            crumb(mut v, "repo", repo, 12.0, ui.FACE_MEDIUM, LINK, .Go(repo_place(repo, .Actions)))
+            clipped(mut v, "w", "${r.name ?? "Workflow"} #${r.run_number}${if r.run_attempt > 1 { ", attempt ${r.run_attempt}" } else { "" }}", mw - 420.0, 12.0, ui.FACE_REGULAR, MUTED)
+        }
+        v.row("c", ui.Box { h: .Fixed(20.0), align: .Center, gap: 14.0, pad: ui.Insets { left: 2.0 } }) { mut v =>
+            say(mut v, "e", "${r.event.replace("_", " ")} by ${login_of(r.actor)}", 12.0, ui.FACE_REGULAR, FAINT)
+            if r.head_branch is .Some(b) { clipped(mut v, "b", b, 260.0, 11.5, ui.FACE_MONO, MUTED) }
+            say(mut v, "o", r.head_sha[0..std.num.min(r.head_sha.len(), 7)], 11.5, ui.FACE_MONO, FAINT)
+            say(mut v, "a", ago(s.now, r.created_at), 12.0, ui.FACE_REGULAR, FAINT)
+            say(mut v, "d", "${if r.is_done() { "took" } else { "running for" }} ${run_time(s, r)}", 12.0, ui.FACE_REGULAR, FAINT)
+        }
+    }
+    menu_on(mut v, .Run_ { repo: repo.clone(), id: r.id })
+    rule(mut v, "hr")
+}
+
+priv fn job_list(s: State, mut v: ui.View<Msg>) {
+    v.col("jobs", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)) }) }) { mut v =>
+        v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
+            for i in 0..s.run.jobs.len() {
+                let j = s.run.jobs[i]
+                let on = j.id == s.run.job
+                let (symbol, label, color) = run_look(j.status, j.conclusion)
+                v.row_ix(i, ui.Box { h: .Fixed(36.0), gap: 9.0, align: .Center, style: v.style(row_style(on, 12.0)) }) { mut v =>
+                    v.on_click(.OnPage(.PickJob(j.id)))
+                    v.describe_click_label("$label: ${j.name}")
+                    icon(mut v, "i", symbol, 13.0, color)
+                    clipped(mut v, "t", j.name, FILES_W - 105.0, 12.5, ui.FACE_MEDIUM, TEXT)
+                    v.space()
+                    if j.started_at is .Some(a) { say(mut v, "d", took(s.now, a, j.completed_at ?? ""), 11.0, ui.FACE_REGULAR, FAINT) }
+                }
+                menu_on(mut v, .Job_(j.id))
+                if !on { continue }
+                v.col("s$i", ui.Box { pad: ui.Insets { bottom: 6.0 } }) { mut v =>
+                    for x in j.steps ?? [] {
+                        let (sym, slabel, scolor) = run_look(x.status, x.conclusion)
+                        v.row_ix(x.number, ui.Box { h: .Fixed(26.0), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 30.0, right: 12.0 }, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)) }) }) { mut v =>
+                            v.on_click(.OnPage(.GoStep { job: j.id, step: x.number }))
+                            v.describe_click_label("$slabel: ${x.name}")
+                            icon(mut v, "i", sym, 10.0, scolor)
+                            clipped(mut v, "t", x.name, FILES_W - 122.0, 11.5, ui.FACE_REGULAR, if (x.conclusion ?? "") == "skipped" { FAINT } else { MUTED })
+                            v.space()
+                            if x.completed_at is .Some(b) { say(mut v, "d", took(s.now, x.started_at ?? b, b), 10.5, ui.FACE_REGULAR, FAINT) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn run_page(s: State, repo: str, mut v: ui.View<Msg>) {
+    v.col("run", ui.Box { h: .Fill }) { mut v =>
+        let .Some(r) = s.run.run else { blank(s.run.got, "", mut v); return }
+        run_head(s, repo, r, mut v)
+        if s.run.jobs.is_empty() { blank(s.run.jobs_got, "This run has no jobs", mut v); return }
+        v.row("body", ui.Box { h: .Fill }) { mut v =>
+            job_list(s, mut v)
+            rule_v(mut v, "vr")
+            v.col("pane", ui.Box { h: .Fill }) { mut v =>
+                let job: Option<RunJob> = .None
+                for j in s.run.jobs { if j.id == s.run.job { job = .Some(j.clone()) } }
+                let .Some(j) = job else { center("none", "Pick a job", "", mut v); return }
+                bar(mut v) { mut v =>
+                    clipped(mut v, "t", j.name, s.w - SIDE_W - FILES_W - 260.0, 12.5, ui.FACE_MEDIUM, TEXT)
+                    v.space()
+                    if s.run.log.lines.len() > 0 {
+                        let any = s.run.log.open.len() > 0
+                        push(mut v, "all", if any { "Close all" } else { "Open all" }, .Quiet, true, .OnPage(.AllGroups(!any)))
+                        push(mut v, "copy", "Copy log", .Soft, true, .CopyText { text: s.run.log.text(), what: "the log" })
+                    }
+                }
+                if (j.conclusion ?? "") == "skipped" { center("none", "This job was skipped", "", mut v); return }
+                if !j.is_done() { center("none", if j.status == "in_progress" { "Running…" } else { "Waiting to start…" }, "GitHub sends the log when the job ends", mut v); return }
+                if s.run.log.lines.is_empty() { blank(s.run.log_got, "The log is empty", mut v); return }
+                doc_view(s, s.run.log, s.file_h(), true, mut v)
+            }
+        }
+    }
+}

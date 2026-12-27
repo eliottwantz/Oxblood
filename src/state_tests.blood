@@ -269,7 +269,7 @@ test "no two commands share a shortcut" {
         assert !seen.contains(key_text(k))
         seen.push(key_text(k))
     }
-    assert seen.len() == 19 && seen.contains("⇧⌘C") && seen.contains("[")
+    assert seen.len() == 20 && seen.contains("⇧⌘C") && seen.contains("[")
 }
 
 test "copying gives what GitHub and the shell take" {
@@ -280,7 +280,6 @@ test "copying gives what GitHub and the shell take" {
     assert copied(all, "Copy link") == "https://github.com/o/r/pull/7"
     assert copied(all, "Copy link as Markdown") == "[\\[a\\] b (#7)](https://github.com/o/r/pull/7)"
     assert copied(all, "Copy o/r#7") == "o/r#7" && copied(all, "Copy branch name") == "fix"
-    assert copied(all, "Copy checkout command") == "gh pr checkout https://github.com/o/r/pull/7"
     let hash = "b335630551682c19a781afebcf4d07bf978fb1f8ac04c6bf87428ed5106870f5"
     assert diff_url(PrRef { repo: "o/r", number: 7 }, "README.md", .Left, 4) == "https://github.com/o/r/pull/7/files#diff-${hash}L4"
 }

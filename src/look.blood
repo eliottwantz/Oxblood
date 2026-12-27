@@ -176,8 +176,8 @@ pub fn markdown(mut v: ui.View<Msg>, key: str, text: str, width: f32) {
                 table_row(mut v, "r$n", clean, codes, width)
             } else if clean.starts_with(">") {
                 v.row("q$n", ui.Box { gap: 10.0 }) { mut v =>
-                    v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fixed(16.0), style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) })
-                    rich(mut v, "t", clean[1..].trim(), codes, width - 13.0, 13.0, ui.FACE_REGULAR, MUTED)
+                    v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) })
+                    if callout(clean[1..].trim()) is .Some(name) { say(mut v, "t", name, 13.0, ui.FACE_SEMIBOLD, TEXT) } else { rich(mut v, "t", clean[1..].trim(), codes, width - 13.0, 13.0, ui.FACE_REGULAR, MUTED) }
                 }
             } else {
                 rich(mut v, "p$n", clean, codes, width, 13.0, ui.FACE_REGULAR, TEXT)
@@ -196,7 +196,7 @@ pub fn task_of(item: str) -> Option<(bool, str)> {
 }
 
 /// A task's checkbox. It only shows the state: ticking it would edit the description.
-priv fn check_box(mut v: ui.View<Msg>, key: str, done: bool) {
+pub fn check_box(mut v: ui.View<Msg>, key: str, done: bool) {
     let st = v.style(ui.Style {
         radius: 4.0, border_w: if done { 0.0 } else { 1.5 }, border: if done { .None } else { .Some(rgb(0x5A5061)) }
         bg: .Some(if done { rgb(BLOOD) } else { rgb(BG) })

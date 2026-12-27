@@ -143,3 +143,18 @@ test "a task list item is one only at its start" {
     assert task_of("[ ] see [x] there") == .Some((false, "see [x] there"))
     assert task_of("fill in [ ] later") is .None && task_of("[x]") is .None
 }
+
+test "a file's hand-wrapped lines join, and nothing else does" {
+    assert join_wrapped("One\ntwo.\n\nThree") == "One two.\n\nThree"
+    assert join_wrapped("- a\n  b\n- c\n1. d\n   e\n2. f") == "- a b\n- c\n1. d e\n2. f"
+    assert join_wrapped("# Title\ntext\n| a |\n|---|\n| b |") == "# Title\ntext\n| a |\n|---|\n| b |"
+    assert join_wrapped("text\n```\na\nb\n```\nc\nd") == "text\n```\na\nb\n```\nc d"
+    assert join_wrapped("> [!NOTE]\n> one\n> two\n\nout") == "> [!NOTE]\n> one two\n\nout"
+    assert join_wrapped("kept  \napart\nTitle\n---\nx") == "kept  \napart Title\n---\nx"
+    assert callout("[!WARNING]") == .Some("Warning") && callout("[link]") is .None
+}
+
+test "reference links read as their text" {
+    assert drop_refs("see [the page][] and [docs][D], a[1][2]\n\n[the page]: https://x/y\n[d]: z") == "see the page and docs, a[1][2]"
+    assert drop_refs("a [b][c]") == "a [b][c]"
+}

@@ -1,0 +1,156 @@
+/// A long text shown as rows on the grid of the monospaced font: a file, or a job's log. Only the
+/// rows on screen are ever drawn.
+namespace oxblood
+
+@derive(Copy, Eq, Show)
+pub enum Ink { Plain, Group, Command, Warning, Error }
+
+pub struct DocLine {
+    pub line: Line
+    pub ink: Ink = .Plain
+    /// The line that heads the group this one is in, or `NO_GROUP`.
+    pub group: u64 = NO_GROUP
+    /// When a log line was written.
+    pub at: str = ""
+}
+pub const NO_GROUP: u64 = 0xFFFF_FFFF
+
+@derive(Copy) pub struct DocRow { pub line: u64, pub from: u64, pub to: u64 }
+
+pub struct Doc {
+    /// The key of the read it was made from.
+    pub of: str = ""
+    pub lines: Vec<DocLine> = []
+    pub rows: Vec<DocRow> = []
+    pub list: ui.VList = ui.VList.from(0, 0, [], [], 0.0, 0.0)
+    /// The heads of the groups that are open. Every other one shows only its head.
+    pub open: Vec<u64> = []
+    pub cols: u64 = 0
+    pub h: f32 = 0.0
+    /// The line to stand out, after a jump to it.
+    pub mark: Option<u64> = .None
+}
+
+/// Breaks the lines into rows again, keeping the scroll offset unless `top`.
+pub fn Doc.lay(mut d: Doc, cols: u64, h: f32, top: bool) {
+    let keep = if top { 0 } else { d.list.offset() }
+    let rows: Vec<DocRow> = []
+    for i in 0..d.lines.len() {
+        let g = d.lines[i].group
+        if g != NO_GROUP && !d.open.contains(g) { continue }
+        for r in wrap_cols(d.lines[i].line.text, 0, d.lines[i].line.text.len(), cols) { rows.push(DocRow { line: i, from: r.0, to: r.1 }) }
+    }
+    let units: Vec<i64> = Vec.filled(rows.len(), ui.engine.units(ROW_H))
+    let heads: Vec<bool> = Vec.filled(rows.len(), false)
+    d.list = ui.VList.from(rows.len(), 0, units, heads, h, 240.0)
+    d.rows = move rows
+    d.cols = cols
+    d.h = h
+    let _ = d.list.scroll_to(keep)
+}
+
+/// The row at `y` points below the top of the view.
+pub fn Doc.row_at(d: Doc, y: f32) -> Option<u64> {
+    let r = ((ui.engine.points(d.list.offset()) + y) / ROW_H).to_u64()
+    if y >= 0.0 && r < d.rows.len() { .Some(r) } else { .None }
+}
+
+pub fn Doc.is_head(d: Doc, line: u64) -> bool { line < d.lines.len() && d.lines[line].ink is .Group }
+
+pub fn Doc.toggle(mut d: Doc, head: u64) {
+    if d.open.contains(head) { d.open.retain { x => x != head } } else { d.open.push(head) }
+    let (cols, h) = (d.cols, d.h)
+    d.lay(cols, h, false)
+}
+
+/// Brings a line on screen and marks it, opening the group it's in.
+pub fn Doc.go_to(mut d: Doc, line: u64) {
+    if line >= d.lines.len() { return }
+    let g = d.lines[line].group
+    if g != NO_GROUP && !d.open.contains(g) { d.toggle(g) }
+    d.mark = .Some(line)
+    for i in 0..d.rows.len() {
+        if d.rows[i].line != line { continue }
+        let _ = d.list.scroll_to(ui.engine.units(std.num.max<f32>(i.to_f32() * ROW_H - d.h * 0.25, 0.0)))
+        return
+    }
+}
+
+/// The whole text again, as it can be copied.
+pub fn Doc.text(d: Doc) -> str {
+    let out: str = ""
+    for i in 0..d.lines.len() { if i > 0 { out.push("\n") }; out.push(d.lines[i].line.text) }
+    out
+}
+
+pub fn file_doc(text: str, path: str, of: str) -> Doc {
+    let out: Vec<DocLine> = []
+    let lex = syntax.start(lang_of(path))
+    let n: u64 = 0
+    for raw in text.lines() {
+        n += 1
+        let line = expand_tabs(raw)
+        let spans: Vec<syntax.Span> = []
+        syntax.lex_line(mut lex, line, mut spans)
+        out.push(DocLine { line: Line { kind: .Context, new: n, text: move line, spans: move spans } })
+    }
+    Doc { of: of.clone(), lines: move out }
+}
+
+/// Text without the codes that color a terminal.
+pub fn drop_ansi(s: str) -> str {
+    if !s.contains("\x1b") { return s.clone() }
+    let out: str = ""
+    let at: u64 = 0
+    let from: u64 = 0
+    while at < s.len() {
+        if s.byte(at) != 0x1b { at += 1; continue }
+        out.push(s[from..at])
+        at += 1
+        if at < s.len() && s.byte(at) == '[' {
+            at += 1
+            while at < s.len() && (s.byte(at) < 0x40 || s.byte(at) > 0x7e) { at += 1 }
+            at += 1
+        }
+        at = std.num.min(at, s.len())
+        from = at
+    }
+    out.push(s[from..])
+    out
+}
+
+/// Reads a job's log. Each line starts with its time, and `##[group]` lines head what follows them
+/// up to `##[endgroup]`.
+pub fn log_doc(text: str, of: str) -> Doc {
+    let out: Vec<DocLine> = []
+    let group = NO_GROUP
+    let n: u64 = 0
+    for raw in text.replace("\u{feff}", "").lines() {
+        // "2026-12-27T17:12:56.9837757Z text"
+        let timed = raw.len() > 20 && raw.byte(4) == '-' && raw.byte(10) == 'T'
+        let cut = if timed { (raw.find(" ") ?? raw.len() - 1) + 1 } else { 0 }
+        let at: str = if timed { raw[0..19].clone() } else { "" }
+        let body = drop_ansi(raw[cut..].clone())
+        if body.starts_with("##[endgroup]") { group = NO_GROUP; continue }
+        n += 1
+        let (ink, skip): (Ink, u64) = if body.starts_with("##[group]") { (.Group, 9) } else if body.starts_with("##[error]") { (.Error, 9) } else if body.starts_with("##[warning]") { (.Warning, 11) } else if body.starts_with("[command]") { (.Command, 9) } else { (.Plain, 0) }
+        if ink is .Group { group = NO_GROUP }
+        out.push(DocLine { line: Line { kind: .Context, new: n, text: expand_tabs(body[skip..].clone()) }, ink, group, at: move at })
+        if ink is .Group { group = out.len() - 1 }
+    }
+    Doc { of: of.clone(), lines: move out }
+}
+
+/// The first line of the first error, if there is one.
+pub fn Doc.first_error(d: Doc) -> Option<u64> {
+    for i in 0..d.lines.len() { if d.lines[i].ink is .Error { return .Some(i) } }
+    .None
+}
+
+/// The first line written at or after `time`, an RFC 3339 time in UTC.
+pub fn Doc.line_at(d: Doc, time: str) -> Option<u64> {
+    if time.len() < 19 { return .None }
+    let want = time[0..19].clone()
+    for i in 0..d.lines.len() { if !d.lines[i].at.is_empty() && !(d.lines[i].at < want) { return .Some(i) } }
+    .None
+}

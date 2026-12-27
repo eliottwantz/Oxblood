@@ -157,3 +157,83 @@ priv fn em_of(c: u32) -> f32 {
     if c == 'f' || c == 't' || c == 'r' || c == '(' || c == ')' || c == '[' || c == ']' || c == '/' || c == '-' { return 0.45 }
     0.65
 }
+
+/// Markdown with the lines a writer wrapped by hand put back together, the way GitHub reads a file.
+/// In comments and descriptions GitHub keeps those line breaks, so they don't go through this.
+pub fn join_wrapped(text: str) -> str {
+    let out: Vec<str> = []
+    let fenced = false
+    // Whether the last line is text that the next one can carry on.
+    let open = false
+    for raw in text.lines() {
+        let l = raw.trim()
+        if l.starts_with("```") { fenced = !fenced; open = false; out.push(raw.clone()); continue }
+        if fenced { out.push(raw.clone()); continue }
+        let quoted = l.starts_with(">")
+        let more = open && if quoted { out[out.len() - 1].trim().starts_with(">") && !starts_block(l[1..].trim()) } else { !starts_block(l) }
+        if more {
+            let i = out.len() - 1
+            out[i] = "${out[i].trim_end()} ${if quoted { l[1..].trim() } else { l }}"
+        } else { out.push(raw.clone()) }
+        let body: str = if quoted { l[1..].trim() } else { l }
+        let breaks = raw.ends_with("  ") || l.ends_with("\\")
+        open = !breaks && !body.is_empty() && !body.starts_with("#") && !body.starts_with("|") && !body.starts_with("[!") && !is_line(body)
+    }
+    let whole: str = ""
+    for i in 0..out.len() {
+        if i > 0 { whole.push("\n") }
+        whole.push(out[i])
+    }
+    whole
+}
+
+/// A line of only `-`, `=`, `*` or `_`: a rule, or the underline of a heading.
+priv fn is_line(l: str) -> bool {
+    l.len() > 1 && l.replace("-", "").replace("=", "").replace("*", "").replace("_", "").replace(" ", "").is_empty()
+}
+
+priv fn starts_block(l: str) -> bool {
+    if l.is_empty() || l.starts_with("#") || l.starts_with("|") || l.starts_with(">") || is_line(l) { return true }
+    if l.starts_with("- ") || l.starts_with("* ") || l.starts_with("+ ") { return true }
+    let i: u64 = 0
+    while i < l.len() && l.byte(i) >= '0' && l.byte(i) <= '9' { i += 1 }
+    i > 0 && i + 1 < l.len() && (l.byte(i) == '.' || l.byte(i) == ')') && l.byte(i + 1) == ' '
+}
+
+/// The name of a GitHub callout, from its first line: `[!NOTE]` is "Note".
+pub fn callout(l: str) -> Option<str> {
+    match l { "[!NOTE]" => .Some("Note"), "[!TIP]" => .Some("Tip"), "[!IMPORTANT]" => .Some("Important"), "[!WARNING]" => .Some("Warning"), "[!CAUTION]" => .Some("Caution"), _ => .None }
+}
+
+/// Markdown with its reference links, `[text][name]`, as plain text, and without the lines that say
+/// where they lead. Only names the text defines count, so `a[1][2]` stays.
+pub fn drop_refs(text: str) -> str {
+    let names: Vec<str> = []
+    let kept: str = ""
+    let fenced = false
+    for raw in text.lines() {
+        let l = raw.trim()
+        if l.starts_with("```") { fenced = !fenced }
+        let end = l.find("]: ") ?? 0
+        if !fenced && l.starts_with("[") && end > 1 { names.push(l[1..end].lower()); continue }
+        kept.push(raw)
+        kept.push("\n")
+    }
+    if names.is_empty() { return text.clone() }
+    let out: str = ""
+    let at: u64 = 0
+    while at < kept.len() {
+        let mid = kept.find_from("][", at) ?? break
+        let end = kept.find_from("]", mid + 2) ?? break
+        let open = mid
+        while open > at && kept.byte(open) != '[' { open -= 1 }
+        let label = kept[open + 1..std.num.max(mid, open + 1)].clone()
+        let name: str = if end == mid + 2 { label.lower() } else { kept[mid + 2..end].lower() }
+        if kept.byte(open) != '[' || !names.contains(name) { out.push(kept[at..mid + 2]); at = mid + 2; continue }
+        out.push(kept[at..open])
+        out.push(label)
+        at = end + 1
+    }
+    out.push(kept[at..])
+    out.trim()
+}

@@ -1,0 +1,127 @@
+/// What you've arranged: the sidebar's sections, a repository's tabs, and pinned repositories.
+namespace oxblood
+
+/// One sidebar section or repository tab.
+@derive(std.Json, Eq)
+pub struct Slot {
+    pub id: str
+    pub on: bool = true
+    /// A section showing only its heading.
+    pub folded: bool = false
+}
+
+@derive(std.Json)
+pub struct Prefs {
+    pub sidebar: Vec<Slot> = []
+    pub tabs: Vec<Slot> = []
+    pub pinned: Vec<str> = []
+}
+
+@derive(Copy, Eq, Show)
+pub enum Group { Sidebar, Tabs }
+
+pub const SIDE_IDS: [str; 5] = ["pinned", "requested", "mine", "reviewed", "repos"]
+pub const TAB_IDS: [str; 4] = ["code", "pulls", "actions", "releases"]
+
+pub fn slot_title(id: str) -> str {
+    match id {
+        "pinned" => "Pinned"
+        "requested" => "Needs your review"
+        "mine" => "Your pull requests"
+        "reviewed" => "Reviewed by you"
+        "repos" => "Recent repositories"
+        _ => if RepoTab.of(id) is .Some(t) { t.title() } else { id.clone() }
+    }
+}
+
+/// `have` without unknown or repeated names, then what it lacks. So old settings survive an update.
+priv fn complete(have: Vec<Slot>, known: [str]) -> Vec<Slot> {
+    let out: Vec<Slot> = []
+    for h in have {
+        let ok = false
+        for k in known { if k == h.id { ok = true } }
+        for o in out { if o.id == h.id { ok = false } }
+        if ok { out.push(h.clone()) }
+    }
+    for k in known {
+        let has = false
+        for o in out { if o.id == k { has = true } }
+        if !has { out.push(Slot { id: k.clone() }) }
+    }
+    out
+}
+
+pub fn Prefs.fixed(p: Prefs) -> Prefs {
+    let tabs = complete(p.tabs, TAB_IDS)
+    let any = false
+    for t in tabs { if t.on { any = true } }
+    if !any { for t in mut tabs { t.on = true } }
+    Prefs { sidebar: complete(p.sidebar, SIDE_IDS), tabs: move tabs, pinned: p.pinned.clone() }
+}
+
+pub fn usual_prefs() -> Prefs { Prefs {}.fixed() }
+
+pub fn Prefs.list(p: Prefs, g: Group) -> Vec<Slot> { if g is .Sidebar { p.sidebar.clone() } else { p.tabs.clone() } }
+
+/// The shown tabs, in your order.
+pub fn Prefs.shown_tabs(p: Prefs) -> Vec<RepoTab> {
+    let out: Vec<RepoTab> = []
+    for t in p.tabs { if t.on { if RepoTab.of(t.id) is .Some(x) { out.push(x) } } }
+    if out.is_empty() { [.Code, .Pulls, .Actions, .Releases] } else { out }
+}
+
+/// The last shown tab can't be hidden: a repository would have nothing to show.
+pub fn Prefs.can_hide(p: Prefs, g: Group, id: str) -> bool {
+    if g is .Sidebar { return true }
+    let n: u64 = 0
+    for t in p.tabs { if t.on && t.id != id { n += 1 } }
+    n > 0
+}
+
+/// Moves `id` one place among the shown and hidden alike.
+pub fn moved(list: Vec<Slot>, id: str, up: bool) -> Vec<Slot> {
+    let out = list.clone()
+    for i in 0..out.len() {
+        if out[i].id != id { continue }
+        if (up && i == 0) || (!up && i + 1 >= out.len()) { return out }
+        let j = if up { i - 1 } else { i + 1 }
+        let a = out[i].clone()
+        out[i] = out[j].clone()
+        out[j] = move a
+        return out
+    }
+    out
+}
+
+@derive(Eq, Show)
+pub enum PrefOp {
+    Move { group: Group, id: str, up: bool }
+    Show { group: Group, id: str, on: bool }
+    Fold(str)
+    Pin { repo: str, on: bool }
+    MovePin { repo: str, up: bool }
+    Reset
+}
+
+pub fn Prefs.change(mut p: Prefs, op: PrefOp) {
+    match op {
+        .Move { group, id, up } => { let next = moved(p.list(group), id, up); if group is .Sidebar { p.sidebar = move next } else { p.tabs = move next } }
+        .Show { group, id, on } => {
+            if !on && !p.can_hide(group, id) { return }
+            if group is .Sidebar { for x in mut p.sidebar { if x.id == id { x.on = on } } } else { for x in mut p.tabs { if x.id == id { x.on = on } } }
+        }
+        .Fold(id) => for x in mut p.sidebar { if x.id == id { x.folded = !x.folded } }
+        .Pin { repo, on } => { p.pinned.retain { r => r != repo }; if on { p.pinned.push(repo.clone()) } }
+        .MovePin { repo, up } => {
+            for i in 0..p.pinned.len() {
+                if p.pinned[i] != repo { continue }
+                if (up && i == 0) || (!up && i + 1 >= p.pinned.len()) { return }
+                let j = if up { i - 1 } else { i + 1 }
+                p.pinned[i] = p.pinned[j].clone()
+                p.pinned[j] = repo.clone()
+                return
+            }
+        }
+        .Reset => { let kept = p.pinned.clone(); p = Prefs { pinned: move kept }.fixed() }
+    }
+}

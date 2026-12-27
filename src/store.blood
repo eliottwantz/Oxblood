@@ -25,3 +25,19 @@ pub fn save_drafts(path: str, book: DraftBook) -> bool needs { std.sys.Fs } {
     std.sys.Fs.write_atomic(path, std.json.encode(book)) ?? return false
     true
 }
+
+pub fn prefs_path() -> str needs { std.sys.Env } {
+    "${std.sys.Env.var("HOME") ?? "."}/Library/Application Support/Oxblood/settings.json"
+}
+
+/// Your arrangement. A missing or damaged file gives the usual one.
+pub fn load_prefs(path: str) -> Prefs needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? return usual_prefs()
+    (std.json.decode<Prefs>(text) ?? Prefs {}).fixed()
+}
+
+pub fn save_prefs(path: str, p: Prefs) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all(path.replace("/settings.json", "")) ?? return false
+    std.sys.Fs.write_atomic(path, std.json.encode(p)) ?? return false
+    true
+}

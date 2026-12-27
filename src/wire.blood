@@ -15,6 +15,7 @@ namespace oxblood
 @derive(std.Json) pub struct Brief {
     pub number: u64 = 0
     pub title: str = ""
+    pub state: str = "OPEN"
     pub head_ref: str = ""
     pub is_draft: bool = false
     pub updated_at: str = ""
@@ -46,6 +47,7 @@ namespace oxblood
     pub conclusion: Option<str> = .None
     pub context: str = ""
     pub state: str = ""
+    pub url: Option<str> = .None
 }
 @derive(std.Json) pub struct Checks { pub total: u64 = 0, pub nodes: Vec<Check> = [] }
 @derive(std.Json) pub struct HeadRollup { pub state: str = "", pub contexts: Checks = Checks {} }
@@ -169,6 +171,9 @@ namespace oxblood
     @std.Json(omit_empty: true) pub id: str = ""
     @std.Json(omit_empty: true) pub path: str = ""
     @std.Json(omit_empty: true) pub body: str = ""
+    @std.Json(omit_empty: true) pub rev: str = ""
+    @std.Json(omit_empty: true) pub after: str = ""
+    @std.Json(omit_empty: true) pub states: Vec<str> = []
 }
 @derive(std.Json) pub struct GqlRequest { pub query: str, pub variables: Vars }
 

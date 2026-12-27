@@ -1,0 +1,204 @@
+/// What can be done on the pages besides pull requests. `commands.blood` adds these to its own.
+namespace oxblood
+
+pub fn code_at(name: str, rev: str, path: str) -> Msg { .Go(.Repo { name: name.clone(), tab: .Code, rev: rev.clone(), path: path.clone() }) }
+
+/// A repository opened on its first tab.
+pub fn State.repo_start(s: State, name: str) -> Place { repo_place(name, s.prefs.shown_tabs()[0]) }
+
+/// The ways to clone a repository. The app itself never touches your copies.
+pub fn clone_cmds(repo: str) -> Vec<Cmd> {
+    let https = "https://github.com/$repo.git"
+    let ssh = "git@github.com:$repo.git"
+    [
+        copy("Copy gh clone command", "gh repo clone", "gh repo clone $repo")
+        copy("Copy git clone (HTTPS)", "git clone", "git clone $https")
+        copy("Copy git clone (SSH)", "git clone", "git clone $ssh")
+        Cmd { gap: true, ..copy("Copy HTTPS address", "the address", https.clone()) }
+        copy("Copy SSH address", "the address", ssh.clone())
+    ]
+}
+
+priv fn State.pin_cmd(s: State, repo: str) -> Cmd {
+    let on = s.pinned(repo)
+    Cmd { label: if on { "Unpin repository" } else { "Pin repository" }, msg: .Pref(.Pin { repo: repo.clone(), on: !on }) }
+}
+
+/// A link that stays right when the branch moves on: it names the commit.
+priv fn State.blob_url(s: State, path: str, line: u64) -> str {
+    let at: str = if s.page.commit is .Some(c) { c.oid.clone() } else { "HEAD" }
+    "https://github.com/${s.page.name}/blob/$at/${enc_path(path)}${if line > 0 { "#L$line" } else { "" }}"
+}
+
+priv fn State.tab_cmds(s: State, repo: str) -> Vec<Cmd> {
+    let tabs = s.prefs.shown_tabs()
+    let digits: [u32; 4] = ['1', '2', '3', '4']
+    [Cmd { label: "Show ${tabs[i].title()}", key: cmd(digits[i]), msg: .Go(repo_place(repo, tabs[i])) } for i in 0..std.num.min(tabs.len(), 4)]
+}
+
+pub fn State.page_cmds(s: State) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    if s.pr is .Some(_) { return out }
+    let url = s.place.url()
+    match s.place {
+        .Home | .Pr(_) => return out
+        .Repo { name, tab, path, .. } => {
+            for c in s.tab_cmds(name) { out.push(c.clone()) }
+            if tab is .Code {
+                if s.page.tree.len() > 0 { out.push(Cmd { label: "Go to file", key: plain('t'), msg: .PickIn(.Files) }) }
+                out.push(Cmd { label: "Switch branch or tag", key: plain('b'), msg: .PickIn(.Revs) })
+                if !path.is_empty() { out.push(Cmd { key: cmd_shift('p'), ..copy(if s.on_file() { "Copy file path" } else { "Copy folder path" }, "the path", path.clone()) }) }
+                if s.on_file() && !s.page.text.is_empty() { out.push(copy("Copy the whole file", "the file", s.page.text.clone())) }
+            }
+            if tab is .Actions { out.push(Cmd { label: "Show one workflow", key: plain('w'), msg: .PickIn(.Flows) }) }
+            out.push(Cmd { key: cmd_shift('c'), ..copy("Copy link", "the link", url.clone()) })
+            for c in clone_cmds(name) { out.push(Cmd { gap: false, ..c.clone() }) }
+            out.push(Cmd { key: cmd('d'), ..s.pin_cmd(name) })
+        }
+        .Run { repo, .. } => {
+            for c in s.again_cmds() { out.push(c.clone()) }
+            if s.run.log.lines.len() > 0 {
+                out.push(copy("Copy log", "the log", s.run.log.text()))
+                if s.run.log.first_error() is .Some(_) { out.push(Cmd { label: "Go to the first error", key: plain('e'), msg: .OnPage(.FirstError) }) }
+            }
+            out.push(Cmd { key: cmd_shift('c'), ..copy("Copy link", "the link", url.clone()) })
+            for c in s.tab_cmds(repo) { out.push(c.clone()) }
+            out.push(Cmd { key: cmd('d'), ..s.pin_cmd(repo) })
+        }
+    }
+    out
+}
+
+/// Starting the open run again, or stopping it.
+priv fn State.again_cmds(s: State) -> Vec<Cmd> {
+    let .Some(r) = s.run.run else { return [] }
+    if !s.can_write() || s.now < s.run.watch { return [] }
+    if !r.is_done() { return [Cmd { label: "Cancel run", msg: .OnPage(.Act { what: "cancel" }) }] }
+    let out: Vec<Cmd> = []
+    let failed = false
+    for j in s.run.jobs { if run_look(j.status, j.conclusion).2 == RED || (j.conclusion ?? "") == "cancelled" { failed = true } }
+    if failed { out.push(Cmd { label: "Run failed jobs again", msg: .OnPage(.Act { what: "rerun-failed-jobs" }) }) }
+    out.push(Cmd { label: "Run all jobs again", msg: .OnPage(.Act { what: "rerun" }) })
+    out
+}
+
+/// What the picker lists when it's opened on one kind of thing.
+pub fn State.picks_in(s: State, from: From, q: str) -> Vec<Cmd> {
+    let all: Vec<Cmd> = []
+    match from {
+        .All => {}
+        .Revs => {
+            let .Repo { name, path, .. } = s.place else { return [] }
+            let .Some(i) = s.page.info else { return [] }
+            let usual: str = if i.default_ref is .Some(d) { d.name.clone() } else { "" }
+            if !usual.is_empty() { all.push(Cmd { label: usual.clone(), note: "Default branch", msg: code_at(name, "", path) }) }
+            for b in i.heads.nodes { if b.name != usual { all.push(Cmd { label: b.name.clone(), note: "Branch", msg: code_at(name, b.name, path) }) } }
+            for t in i.tags.nodes { all.push(Cmd { label: t.name.clone(), note: "Tag", msg: code_at(name, t.name, path) }) }
+            if q.is_empty() { return all }
+            let out = ranked_picks(all, q)
+            // Only the first 100 of each are listed, and any commit works too.
+            let exact = false
+            for c in out { if c.label == q { exact = true } }
+            if !exact { out.push(Cmd { label: "Go to “$q”", note: "Branch, tag or commit", msg: code_at(name, q, path) }) }
+            return out
+        }
+        .Files => {
+            let .Repo { name, rev, .. } = s.place else { return [] }
+            for e in s.page.tree { if !e.is_dir() && !e.is_module() && (q.is_empty() || match_rank(e.path, "", q) is .Some(_)) { all.push(Cmd { label: e.path.clone(), msg: .Go(.Repo { name: name.clone(), tab: .Code, rev: rev.clone(), path: e.path.clone() }) }) } }
+        }
+        .Flows => {
+            all.push(Cmd { label: "All workflows", msg: .OnPage(.Flow(0)) })
+            for f in s.page.flows { all.push(Cmd { label: f.name.clone(), note: if f.state == "active" { "" } else { "Off" }, msg: .OnPage(.Flow(f.id)) }) }
+        }
+    }
+    if q.is_empty() { all } else { ranked_picks(all, q) }
+}
+
+/// The repositories Home lists.
+pub fn State.repo_matches(s: State) -> Vec<RepoBrief> {
+    let q = s.repos.filter.trim()
+    [r.clone() for r in s.repos.list if q.is_empty() || match_rank(r.name, r.description ?? "", q) is .Some(_)]
+}
+
+pub fn State.page_items(s: State, on: Spot) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    match on {
+        .Repo_(name) => {
+            for t in s.prefs.shown_tabs() { out.push(Cmd { label: t.title(), msg: .Go(repo_place(name, t)) }) }
+            let url = "https://github.com/$name"
+            out.push(Cmd { gap: true, ..copy("Copy link", "the link", url.clone()) })
+            for c in clone_cmds(name) { out.push(Cmd { gap: false, ..c.clone() }) }
+            out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(url.clone()), gap: true })
+            out.push(s.pin_cmd(name))
+            // Pinned repositories keep the order you give them.
+            for i in 0..s.prefs.pinned.len() {
+                if s.prefs.pinned[i] != name { continue }
+                if i > 0 { out.push(Cmd { label: "Move up", msg: .Pref(.MovePin { repo: name.clone(), up: true }) }) }
+                if i + 1 < s.prefs.pinned.len() { out.push(Cmd { label: "Move down", msg: .Pref(.MovePin { repo: name.clone(), up: false }) }) }
+            }
+        }
+        .Clone(name) => out = clone_cmds(name)
+        .Entry_(path) => {
+            out.push(copy("Copy path", "the path", path.clone()))
+            out.push(copy("Copy link", "the link", s.blob_url(path, 0)))
+            out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(s.blob_url(path, 0)) })
+        }
+        .Commit_(oid) => {
+            let url = "https://github.com/${s.page.name}/commit/$oid"
+            out.push(copy("Copy commit hash", "the commit hash", oid.clone()))
+            out.push(copy("Copy link", "the link", url.clone()))
+            out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(url.clone()) })
+        }
+        .DocLine_(i) => {
+            if s.place is .Run { .. } {
+                if i >= s.run.log.lines.len() { return [] }
+                out.push(copy("Copy line", "1 line", s.run.log.lines[i].line.text.clone()))
+                out.push(copy("Copy log", "the log", s.run.log.text()))
+            } else {
+                if i >= s.page.doc.lines.len() { return [] }
+                // The drawn line has its tabs expanded, so the copy comes from the file itself.
+                let n: u64 = 0
+                for l in s.page.text.lines() { if n == i { out.push(copy("Copy line", "1 line", l.replace("\r", ""))) }; n += 1 }
+                out.push(copy("Copy link to line", "the link", s.blob_url(s.page.blob_path, i + 1)))
+                out.push(Cmd { gap: true, ..copy("Copy the whole file", "the file", s.page.text.clone()) })
+                out.push(copy("Copy file path", "the path", s.page.blob_path.clone()))
+                out.push(Cmd { label: "Open line on GitHub", msg: .OpenUrl(s.blob_url(s.page.blob_path, i + 1)) })
+            }
+        }
+        .Run_ { repo, id } => {
+            let p = Place.Run { repo: repo.clone(), id, job: 0 }
+            let here = s.place is .Run { .. }
+            if !here { out.push(Cmd { label: "Open", msg: .Go(p.clone()) }) }
+            out.push(copy("Copy link", "the link", p.url()))
+            out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(p.url()) })
+            if here { for c in s.again_cmds() { out.push(Cmd { gap: true, ..c.clone() }) } }
+        }
+        .Job_(id) => {
+            let url = Place.Run { repo: s.run.repo.clone(), id: s.run.id, job: id }.url()
+            out.push(copy("Copy link to job", "the link", url.clone()))
+            out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(url.clone()) })
+        }
+        .Again => out = s.again_cmds()
+        .Release_(tag) => {
+            let url = Place.Repo { name: s.page.name.clone(), tab: .Releases, rev: "", path: tag.clone() }.url()
+            out.push(copy("Copy link", "the link", url.clone()))
+            out.push(copy("Copy tag", "the tag", tag.clone()))
+            out.push(Cmd { label: "Browse files at $tag", msg: .Go(.Repo { name: s.page.name.clone(), tab: .Code, rev: tag.clone(), path: "" }), gap: true })
+            out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(url.clone()) })
+        }
+        .Asset_ { name, url } => {
+            out.push(Cmd { label: "Download $name", msg: .OpenUrl(url.clone()) })
+            out.push(copy("Copy download link", "the link", url.clone()))
+        }
+        .Heading(id) => {
+            let at: u64 = 0
+            for i in 0..s.prefs.sidebar.len() { if s.prefs.sidebar[i].id == id { at = i } }
+            if at > 0 { out.push(Cmd { label: "Move up", msg: .Pref(.Move { group: .Sidebar, id: id.clone(), up: true }) }) }
+            if at + 1 < s.prefs.sidebar.len() { out.push(Cmd { label: "Move down", msg: .Pref(.Move { group: .Sidebar, id: id.clone(), up: false }) }) }
+            out.push(Cmd { label: "Hide this section", msg: .Pref(.Show { group: .Sidebar, id: id.clone(), on: false }) })
+            out.push(Cmd { label: "Customize…", msg: .Customize(true), gap: true })
+        }
+        _ => {}
+    }
+    out
+}

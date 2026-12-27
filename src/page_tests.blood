@@ -1,0 +1,201 @@
+namespace oxblood
+
+priv fn send(mut s: State, move msgs: Vec<Msg>) {
+    let cmds = ui.Cmds.new<Msg>()
+    for m in msgs { update(mut s, m.clone(), mut cmds) }
+}
+
+/// Answers the last read of `call` that was sent.
+priv fn reply(mut s: State, call: Call, out: str) {
+    let key: str = ""
+    for j in s.outbox { if j.call == call { key = j.key.clone() } }
+    let cmds = ui.Cmds.new<Msg>()
+    answer(mut s, Answer { call, seq: s.seq, ok: true, out: out.clone(), err: "", key: move key }, mut cmds)
+}
+priv fn asked(s: State, call: Call) -> u64 {
+    let n: u64 = 0
+    for j in s.outbox { if j.call == call { n += 1 } }
+    n
+}
+
+const INFO_OUT: str = "{\"data\":{\"repo\":{\"name\":\"o/r\",\"permission\":\"WRITE\",\"default_ref\":{\"name\":\"main\"},\"heads\":{\"nodes\":[{\"name\":\"main\"},{\"name\":\"fix/one\"}]},\"tags\":{\"nodes\":[{\"name\":\"v1\"}]},\"license\":{\"name\":null},\"commit\":{\"oid\":\"c0ffee1234\",\"headline\":\"Hi\",\"at\":\"\",\"author\":{\"name\":\"Ann\",\"user\":null}}}}}"
+const TREE_OUT: str = "{\"truncated\":false,\"tree\":[{\"path\":\"zeta.rs\",\"mode\":\"100644\",\"sha\":\"1\",\"size\":10},{\"path\":\"src\",\"mode\":\"040000\",\"sha\":\"2\"},{\"path\":\"src/a b.go\",\"mode\":\"100644\",\"sha\":\"3\",\"size\":20},{\"path\":\"logo.png\",\"mode\":\"100644\",\"sha\":\"4\",\"size\":20},{\"path\":\"README.md\",\"mode\":\"100644\",\"sha\":\"5\",\"size\":20},{\"path\":\"dep\",\"mode\":\"160000\",\"sha\":\"6\"}]}"
+
+priv fn browsing() -> State {
+    let s = State { now: 1000, repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut s, [.Go(repo_place("o/r", .Code))])
+    reply(mut s, .Info, INFO_OUT)
+    reply(mut s, .Tree, TREE_OUT)
+    s
+}
+
+test "links lead to the page they name" {
+    assert parse_place("https://github.com/o/r/pull/7/files") == .Some(.Pr(PrRef { repo: "o/r", number: 7 }))
+    assert parse_place("o/r") == .Some(repo_place("o/r", .Code))
+    assert parse_place("https://github.com/o/r.git") == .Some(repo_place("o/r", .Code))
+    assert parse_place("https://github.com/o/r/actions/runs/52/job/9?pr=1") == .Some(.Run { repo: "o/r", id: 52, job: 9 })
+    assert parse_place("https://github.com/o/r/releases/tag/v1%2B2") == .Some(.Repo { name: "o/r", tab: .Releases, rev: "", path: "v1+2" })
+    assert parse_place("github.com/o/r/blob/main/src/a%20b.go#L3") == .Some(.Repo { name: "o/r", tab: .Code, rev: "main", path: "src/a b.go" })
+    // These have no page here, so they must open in the browser.
+    for t in ["https://github.com/o/r/issues/4", "https://example.com/o/r", "https://github.com/o", "hello", "a/b/c", "https://github.com/o/r/actions/workflows/x.yml"] { assert parse_place(t) is .None }
+    // A place's own link leads back to it.
+    for p in [repo_place("o/r", .Actions), Place.Run { repo: "o/r", id: 5, job: 6 }, Place.Repo { name: "o/r", tab: .Code, rev: "main", path: "a b/ü.md" }] { assert parse_place(p.url()) == .Some(p.clone()) }
+}
+
+test "a repository opens on its folder, with folders first, and reads files at that commit" {
+    let s = browsing()
+    assert [name_of(e.path) for e in s.page.dir] == ["src", "dep", "logo.png", "README.md", "zeta.rs"]
+    assert s.page.blob_path == "README.md" && asked(s, .Blob) == 1
+    send(mut s, [code_at("o/r", "", "src/a b.go")])
+    let last = s.outbox[s.outbox.len() - 1].args.clone()
+    assert last[last.len() - 1] == "repos/o/r/contents/src/a%20b.go?ref=c0ffee1234"
+    // The README's late answer mustn't show as this file.
+    let old = blob_job("o/r", "c0ffee1234", "README.md").key
+    let cmds = ui.Cmds.new<Msg>()
+    answer(mut s, Answer { call: .Blob, seq: 0, ok: true, out: "# hi", err: "", key: old.clone() }, mut cmds)
+    assert s.page.text.is_empty()
+    reply(mut s, .Blob, "package a\n\tx := 1\n")
+    assert s.shows_doc() && s.page.doc.lines.len() == 2
+    let items = s.page_items(.DocLine_(1))
+    assert items[0].msg is .CopyText { text: "\tx := 1", .. }
+    // Coming back shows what was read before, without waiting.
+    send(mut s, [.Back])
+    assert s.page.blob_path == "README.md" && s.page.text == "# hi"
+}
+
+test "pictures and submodules aren't fetched as text" {
+    let s = browsing()
+    let n = asked(s, .Blob)
+    send(mut s, [code_at("o/r", "", "logo.png")])
+    assert s.page.no_text == "This file isn't text"
+    send(mut s, [code_at("o/r", "", "dep")])
+    assert s.page.no_text.contains("submodule")
+    send(mut s, [code_at("o/r", "", "gone")])
+    assert s.page.no_text.contains("gone") && asked(s, .Blob) == n
+}
+
+test "a repository too large for one answer loads folder by folder" {
+    let s = State { now: 1000, repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut s, [code_at("o/r", "", "src/deep")])
+    reply(mut s, .Info, INFO_OUT)
+    reply(mut s, .Tree, "{\"truncated\":true,\"tree\":[]}")
+    reply(mut s, .Level, "{\"tree\":[{\"path\":\"src\",\"mode\":\"040000\",\"sha\":\"aa\"}]}")
+    reply(mut s, .Level, "{\"tree\":[{\"path\":\"deep\",\"mode\":\"040000\",\"sha\":\"bb\"}]}")
+    reply(mut s, .Level, "{\"tree\":[{\"path\":\"x.go\",\"mode\":\"100644\",\"sha\":\"cc\",\"size\":1}]}")
+    assert asked(s, .Level) == 3 && s.page.dir.len() == 1 && s.page.dir[0].path == "src/deep/x.go"
+}
+
+test "back and forward retrace your steps, pull requests included" {
+    let s = browsing()
+    send(mut s, [.OpenPr(PrRef { repo: "o/r", number: 7 })])
+    assert s.pr is .Some(_)
+    send(mut s, [.Go(repo_place("o/r", .Releases)), .Back])
+    assert s.pr == .Some(PrRef { repo: "o/r", number: 7 }) && s.ahead.len() == 1
+    send(mut s, [.Back])
+    assert s.pr is .None && s.place == repo_place("o/r", .Code)
+    send(mut s, [.Forward, .Forward])
+    assert s.place == repo_place("o/r", .Releases) && s.pr is .None && s.ahead.is_empty()
+    // A new move forgets the way forward.
+    send(mut s, [.Back, .Go(.Home)])
+    assert s.ahead.is_empty() && s.place == Place.Home
+}
+
+const LOG: str = "\u{feff}2026-01-01T00:00:01.5Z ##[group]Run make\n2026-01-01T00:00:01.6Z \x1b[36;1mmake all\x1b[0m\n2026-01-01T00:00:01.7Z ##[endgroup]\n2026-01-01T00:00:05.0Z building\n2026-01-01T00:00:06.0Z ##[error]it broke"
+
+test "a log folds its groups, drops terminal colors and finds the error" {
+    let d = log_doc(LOG, "k")
+    d.lay(80, 400.0, true)
+    assert [l.line.text.clone() for l in d.lines] == ["Run make", "make all", "building", "it broke"]
+    assert d.rows.len() == 3
+    d.toggle(0)
+    assert d.rows.len() == 4 && d.first_error() == .Some(3)
+    assert d.line_at("2026-01-01T00:00:05Z") == .Some(2)
+    // A jump into a closed group opens it.
+    d.toggle(0)
+    d.go_to(1)
+    assert d.rows.len() == 4 && d.mark == .Some(1)
+}
+
+const RUN_OUT: str = "{\"id\":9,\"name\":\"CI\",\"display_title\":\"Fix\",\"status\":\"STATUS\",\"conclusion\":null,\"created_at\":\"2026-01-01T00:00:00Z\",\"updated_at\":\"2026-01-01T00:01:20Z\"}"
+
+test "a run opens on the job that failed, and is watched only while it runs" {
+    let s = State { now: 1000, repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut s, [.Go(.Run { repo: "o/r", id: 9, job: 0 })])
+    reply(mut s, .Info, INFO_OUT)
+    reply(mut s, .Run, RUN_OUT.replace("STATUS", "in_progress"))
+    reply(mut s, .Jobs, "{\"jobs\":[{\"id\":1,\"name\":\"a\",\"status\":\"completed\",\"conclusion\":\"success\"},{\"id\":2,\"name\":\"b\",\"status\":\"completed\",\"conclusion\":\"failure\"},{\"id\":3,\"name\":\"c\",\"status\":\"in_progress\"}]}")
+    assert s.run.job == 2 && asked(s, .Log) == 1 && s.is_live()
+    let n = asked(s, .Run)
+    send(mut s, [.Poll, .Poll])
+    assert asked(s, .Run) == n + 1
+    // Picking a job that still runs asks for no log.
+    send(mut s, [.OnPage(.PickJob(3))])
+    assert asked(s, .Log) == 1
+    // Stopping it needs a run that hasn't ended, and nothing is sent when it has.
+    assert s.page_cmds()[0].label == "Cancel run"
+    reply(mut s, .Run, RUN_OUT.replace("STATUS", "completed"))
+    assert !s.is_live() && s.page_cmds()[0].label == "Run failed jobs again"
+    send(mut s, [.OnPage(.Act { what: "rerun-failed-jobs" })])
+    let j = s.outbox[s.outbox.len() - 1].clone()
+    assert j.call == Call.RunAct && j.key.is_empty() && j.args[2] == "POST" && j.args[3] == "repos/o/r/actions/runs/9/rerun-failed-jobs"
+}
+
+test "someone without write access isn't offered a re-run" {
+    let s = State { now: 1000, repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut s, [.Go(.Run { repo: "o/r", id: 9, job: 0 })])
+    reply(mut s, .Info, INFO_OUT.replace("WRITE", "READ"))
+    reply(mut s, .Run, RUN_OUT.replace("STATUS", "completed"))
+    let n = s.outbox.len()
+    send(mut s, [.OnPage(.Act { what: "rerun" })])
+    assert s.outbox.len() == n
+    for c in s.page_cmds() { assert !c.label.contains("again") }
+}
+
+test "more runs add to the list, and news updates it in place" {
+    let s = State { now: 1000, repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut s, [.Go(repo_place("o/r", .Actions))])
+    reply(mut s, .Runs, "{\"total_count\":3,\"workflow_runs\":[{\"id\":3,\"status\":\"queued\"},{\"id\":2,\"status\":\"completed\"}]}")
+    send(mut s, [.OnPage(.MoreRuns)])
+    reply(mut s, .Runs, "{\"total_count\":3,\"workflow_runs\":[{\"id\":2,\"status\":\"completed\"},{\"id\":1,\"status\":\"completed\"}]}")
+    assert [r.id for r in s.page.runs] == [3, 2, 1]
+    send(mut s, [.Poll])
+    reply(mut s, .Runs, "{\"total_count\":4,\"workflow_runs\":[{\"id\":4,\"status\":\"completed\"},{\"id\":3,\"status\":\"completed\"}]}")
+    assert [r.id for r in s.page.runs] == [4, 3, 2, 1] && !s.is_live()
+}
+
+test "the order you choose is the order you get" {
+    let s = State { repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut s, [.Pref(.Move { group: .Tabs, id: "actions", up: true }), .Pref(.Move { group: .Tabs, id: "actions", up: true }), .Pref(.Show { group: .Tabs, id: "releases", on: false })])
+    assert s.prefs.shown_tabs() == [RepoTab.Actions, RepoTab.Code, RepoTab.Pulls] && s.save_prefs
+    assert s.repo_start("o/r") == repo_place("o/r", .Actions)
+    // The last tab stays.
+    for id in ["actions", "code", "pulls"] { send(mut s, [.Pref(.Show { group: .Tabs, id: id.clone(), on: false })]) }
+    assert s.prefs.shown_tabs() == [RepoTab.Pulls]
+    // Settings from another version keep what they can.
+    let p = std.json.decode<Prefs>("{\"sidebar\":[{\"id\":\"mine\"},{\"id\":\"gone\"},{\"id\":\"mine\"}],\"pinned\":[\"a/b\"]}")?.fixed()
+    assert p.sidebar.len() == SIDE_IDS.len() && p.sidebar[0].id == "mine" && p.pinned == ["a/b"]
+}
+
+test "cloning is only ever something to copy" {
+    let all = clone_cmds("o/r")
+    for c in all { assert c.msg is .CopyText { .. } }
+    assert all[0].msg is .CopyText { text: "gh repo clone o/r", .. }
+    assert all[1].msg is .CopyText { text: "git clone https://github.com/o/r.git", .. }
+    assert all[2].msg is .CopyText { text: "git clone git@github.com:o/r.git", .. }
+}
+
+test "no two shortcuts clash on any page" {
+    let s = browsing()
+    reply(mut s, .Blob, "hi")
+    let run = s.clone()
+    send(mut run, [.Go(.Run { repo: "o/r", id: 9, job: 0 })])
+    for x in [s, run] {
+        let seen: Vec<str> = ["⌘K"]
+        for c in x.commands() {
+            let .Some(k) = c.key else { continue }
+            assert !seen.contains(key_text(k))
+            seen.push(key_text(k))
+        }
+        assert seen.len() > 5
+    }
+}

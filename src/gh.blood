@@ -4,7 +4,10 @@ namespace oxblood
 
 /// What a job was for, carried back with its answer.
 @derive(Copy, Eq, Show)
-pub enum Call { Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open, Diff, Merge, Status }
+pub enum Call {
+    Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open, Diff, Merge, Status
+    Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Run, Jobs, Log, RunAct
+}
 
 /// One command for a worker. `seq` names the pull request view it belongs to, so an answer that
 /// arrives after you moved on can be dropped.
@@ -14,6 +17,8 @@ pub struct Job {
     pub program: str = "gh"
     pub args: Vec<str> = []
     pub stdin: str = ""
+    /// Names what a read asks for, so its answer can be kept and matched. Empty for a change.
+    pub key: str = ""
 }
 
 pub struct Answer {
@@ -22,15 +27,27 @@ pub struct Answer {
     pub ok: bool
     pub out: str
     pub err: str
+    pub key: str = ""
+    /// It was kept from an earlier read, and a fresh one is on its way.
+    pub kept: bool = false
 }
 
-priv const BRIEF: str = "fragment brief on PullRequest { number title head_ref: headRefName is_draft: isDraft updated_at: updatedAt additions deletions review_decision: reviewDecision author { login } repo: repository { name: nameWithOwner } commits(last: 1) { nodes { commit { rollup: statusCheckRollup { state } } } } }"
+/// Marks a job as a read, named by all it sends.
+priv fn read(move j: Job) -> Job {
+    let key = "${j.call} "
+    for a in j.args { key.push(a); key.push(" ") }
+    key.push(j.stdin)
+    j.key = move key
+    j
+}
+
+priv const BRIEF: str = "fragment brief on PullRequest { number title state head_ref: headRefName is_draft: isDraft updated_at: updatedAt additions deletions review_decision: reviewDecision author { login } repo: repository { name: nameWithOwner } commits(last: 1) { nodes { commit { rollup: statusCheckRollup { state } } } } }"
 
 priv const INBOX: str = "query { viewer { login } requested: search(query: \"is:open is:pr archived:false review-requested:@me sort:updated-desc\", type: ISSUE, first: 50) { nodes { ...brief } } mine: search(query: \"is:open is:pr archived:false author:@me sort:updated-desc\", type: ISSUE, first: 30) { nodes { ...brief } } reviewed: search(query: \"is:open is:pr archived:false reviewed-by:@me -author:@me -review-requested:@me sort:updated-desc\", type: ISSUE, first: 30) { nodes { ...brief } } } "
 
 priv const SEARCH: str = "query($$q: String!) { found: search(query: $$q, type: ISSUE, first: 50) { nodes { ...brief } } } "
 
-priv const DETAIL: str = "query($$owner: String!, $$name: String!, $$number: Int!) { repo: repository(owner: $$owner, name: $$name) { permission: viewerPermission default_method: viewerDefaultMergeMethod can_merge: mergeCommitAllowed can_squash: squashMergeAllowed can_rebase: rebaseMergeAllowed pr: pullRequest(number: $$number) { id number title body url state is_draft: isDraft mergeable merge_state: mergeStateStatus has_queue: isMergeQueueEnabled is_queued: isInMergeQueue created_at: createdAt additions deletions changed_files: changedFiles head: headRefOid base_ref: baseRefName head_ref: headRefName review_decision: reviewDecision can_update: viewerCanUpdate can_close: viewerCanClose can_reopen: viewerCanReopen author { login } commits(last: 1) { nodes { commit { rollup: statusCheckRollup { state contexts(first: 100) { total: totalCount nodes { ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } } reviews(last: 60) { nodes { author { login } state body url created_at: createdAt } } comments(last: 60) { nodes { author { login } body url created_at: createdAt } } threads: reviewThreads(first: 100) { nodes { id is_resolved: isResolved is_outdated: isOutdated path line side: diffSide comments(first: 50) { nodes { author { login } body url created_at: createdAt } } } } files(first: 100) { nodes { path viewed: viewerViewedState } } stack { entries(first: 100) { nodes { position pr: pullRequest { number title state is_draft: isDraft base_ref: baseRefName mergeable merge_state: mergeStateStatus } } } } } } }"
+priv const DETAIL: str = "query($$owner: String!, $$name: String!, $$number: Int!) { repo: repository(owner: $$owner, name: $$name) { permission: viewerPermission default_method: viewerDefaultMergeMethod can_merge: mergeCommitAllowed can_squash: squashMergeAllowed can_rebase: rebaseMergeAllowed pr: pullRequest(number: $$number) { id number title body url state is_draft: isDraft mergeable merge_state: mergeStateStatus has_queue: isMergeQueueEnabled is_queued: isInMergeQueue created_at: createdAt additions deletions changed_files: changedFiles head: headRefOid base_ref: baseRefName head_ref: headRefName review_decision: reviewDecision can_update: viewerCanUpdate can_close: viewerCanClose can_reopen: viewerCanReopen author { login } commits(last: 1) { nodes { commit { rollup: statusCheckRollup { state contexts(first: 100) { total: totalCount nodes { ... on CheckRun { name status conclusion url: detailsUrl } ... on StatusContext { context state url: targetUrl } } } } } } } reviews(last: 60) { nodes { author { login } state body url created_at: createdAt } } comments(last: 60) { nodes { author { login } body url created_at: createdAt } } threads: reviewThreads(first: 100) { nodes { id is_resolved: isResolved is_outdated: isOutdated path line side: diffSide comments(first: 50) { nodes { author { login } body url created_at: createdAt } } } } files(first: 100) { nodes { path viewed: viewerViewedState } } stack { entries(first: 100) { nodes { position pr: pullRequest { number title state is_draft: isDraft base_ref: baseRefName mergeable merge_state: mergeStateStatus } } } } } } }"
 
 priv const REPLY: str = "mutation($$id: ID!, $$body: String!) { addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $$id, body: $$body }) { comment { id } } }"
 priv const RESOLVE: str = "mutation($$id: ID!) { resolveReviewThread(input: { threadId: $$id }) { thread { id } } }"
@@ -51,11 +68,11 @@ pub fn search_job(q: str, seq: u64) -> Job {
 
 pub fn detail_job(pr: PrRef, seq: u64) -> Job {
     let vars = Vars { owner: pr.owner(), name: pr.name(), number: .Some(pr.number) }
-    graphql(.Detail, seq, DETAIL.clone(), move vars)
+    read(graphql(.Detail, seq, DETAIL.clone(), move vars))
 }
 
 pub fn files_job(pr: PrRef, seq: u64) -> Job {
-    Job { call: .Files, seq, args: ["api", "--paginate", "repos/${pr.repo}/pulls/${pr.number}/files?per_page=100"] }
+    read(Job { call: .Files, seq, args: ["api", "--paginate", "repos/${pr.repo}/pulls/${pr.number}/files?per_page=100"] })
 }
 
 /// The whole pull request as one diff. It has the large files that `files_job` leaves out.
@@ -112,6 +129,55 @@ pub fn status_job(d: Detail, to: Status) -> Job {
 pub fn open_job(url: str) -> Job {
     Job { call: .Open, seq: 0, program: "/usr/bin/open", args: [url.clone()] }
 }
+
+// ---- Repositories, Actions and releases ----
+
+priv const REPOS: str = "query($$after: String) { viewer { repos: repositories(first: 100, after: $$after, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], orderBy: { field: PUSHED_AT, direction: DESC }) { total: totalCount page: pageInfo { more: hasNextPage end: endCursor } nodes { name: nameWithOwner is_private: isPrivate is_archived: isArchived is_fork: isFork description pushed_at: pushedAt stars: stargazerCount language: primaryLanguage { name } } } } }"
+
+priv const INFO: str = "query($$owner: String!, $$name: String!, $$rev: String!) { repo: repository(owner: $$owner, name: $$name) { name: nameWithOwner description permission: viewerPermission is_private: isPrivate is_fork: isFork is_archived: isArchived stars: stargazerCount forks: forkCount language: primaryLanguage { name } license: licenseInfo { name: spdxId } default_ref: defaultBranchRef { name } heads: refs(refPrefix: \"refs/heads/\", first: 100) { total: totalCount nodes { name } } tags: refs(refPrefix: \"refs/tags/\", first: 100, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { total: totalCount nodes { name } } latest: latestRelease { tag: tagName } open_pulls: pullRequests(states: OPEN) { total: totalCount } releases { total: totalCount } commit: object(expression: $$rev) { ... on Commit { oid headline: messageHeadline at: committedDate author { name user { login } } } } } }"
+
+priv const PULLS: str = "query($$owner: String!, $$name: String!, $$after: String, $$states: [PullRequestState!]) { repo: repository(owner: $$owner, name: $$name) { pulls: pullRequests(states: $$states, first: 50, after: $$after, orderBy: { field: UPDATED_AT, direction: DESC }) { page: pageInfo { more: hasNextPage end: endCursor } nodes { ...brief } } } } "
+
+pub fn repos_job(after: str) -> Job { read(graphql(.Repos, 0, REPOS.clone(), Vars { after: after.clone() })) }
+
+/// A repository, its branches and tags, and the commit `rev` names.
+pub fn info_job(repo: str, rev: str) -> Job {
+    let at = PrRef { repo: repo.clone(), number: 0 }
+    // `^{commit}` goes from an annotated tag to what it tags.
+    read(graphql(.Info, 0, INFO.clone(), Vars { owner: at.owner(), name: at.name(), rev: "${if rev.is_empty() { "HEAD" } else { rev }}^{commit}" }))
+}
+
+pub fn pulls_job(repo: str, state: str, after: str) -> Job {
+    let at = PrRef { repo: repo.clone(), number: 0 }
+    read(graphql(.Pulls, 0, "${PULLS}${BRIEF}", Vars { owner: at.owner(), name: at.name(), after: after.clone(), states: [state.clone()] }))
+}
+
+priv fn get(call: Call, move path: str) -> Job { read(Job { call, seq: 0, args: ["api", move path] }) }
+
+/// Every file at a commit, or one folder of it by its own hash. GitHub cuts the first short past
+/// 100,000 entries.
+pub fn tree_job(repo: str, oid: str) -> Job { get(.Tree, "repos/$repo/git/trees/$oid?recursive=1") }
+pub fn level_job(repo: str, sha: str) -> Job { get(.Level, "repos/$repo/git/trees/$sha") }
+
+pub fn blob_job(repo: str, oid: str, path: str) -> Job {
+    read(Job { call: .Blob, seq: 0, args: ["api", "-H", "Accept: application/vnd.github.raw+json", "repos/$repo/contents/${enc_path(path)}?ref=$oid"] })
+}
+
+pub const RUNS_PAGE: u64 = 50
+
+pub fn runs_job(repo: str, workflow: u64, page: u64) -> Job {
+    let from: str = if workflow > 0 { "actions/workflows/$workflow/runs" } else { "actions/runs" }
+    get(.Runs, "repos/$repo/$from?per_page=$RUNS_PAGE&page=$page")
+}
+pub fn workflows_job(repo: str) -> Job { get(.Workflows, "repos/$repo/actions/workflows?per_page=100") }
+pub fn releases_job(repo: str, page: u64) -> Job { get(.Releases, "repos/$repo/releases?per_page=$RUNS_PAGE&page=$page") }
+pub fn release_job(repo: str, tag: str) -> Job { get(.Releases, "repos/$repo/releases/tags/${enc_path(tag)}") }
+pub fn run_info_job(repo: str, id: u64) -> Job { get(.Run, "repos/$repo/actions/runs/$id") }
+pub fn jobs_job(repo: str, id: u64) -> Job { get(.Jobs, "repos/$repo/actions/runs/$id/jobs?per_page=100") }
+pub fn log_job(repo: str, job: u64) -> Job { get(.Log, "repos/$repo/actions/jobs/$job/logs") }
+
+/// `what` is rerun, rerun-failed-jobs or cancel.
+pub fn run_act_job(repo: str, id: u64, what: str) -> Job { Job { call: .RunAct, seq: id, args: ["api", "--method", "POST", "repos/$repo/actions/runs/$id/$what"] } }
 
 /// A pull request's address.
 @derive(Eq, Show)
@@ -188,8 +254,20 @@ pub fn failure_text(out: str, err: str) -> str {
     "gh failed without saying why"
 }
 
+const ESCAPES: str = "--allow-escape-sequences"
+
 /// Runs one job to its end. Never fails: a command that can't start answers with why.
 pub fn run_job(gh: str, job: Job) -> Answer needs { std.sys.Process } {
+    let got = run_once(gh, job)
+    // Newer versions of `gh` hold back text with terminal colors, like logs, unless told not to.
+    // Older ones send it as it is and don't know the flag.
+    if got.ok || !got.err.contains("escape sequences") { return got }
+    let again = job.clone()
+    again.args.push(ESCAPES.clone())
+    run_once(gh, again)
+}
+
+priv fn run_once(gh: str, job: Job) -> Answer needs { std.sys.Process } {
     let cmd = std.sys.command(if job.program == "gh" { gh } else { job.program })
     for a in job.args { std.sys.arg(mut cmd, a) }
     cmd.timeout_ns = 60_000_000_000
@@ -199,10 +277,10 @@ pub fn run_job(gh: str, job: Job) -> Answer needs { std.sys.Process } {
         child.close_stdin()
         let o = std.sys.IoChild.close(move child)?
         let ok = o.status is .Code(0) && wrote
-        Answer { call: job.call, seq: job.seq, ok, out: o.stdout.clone(), err: if o.timed_out { "GitHub took too long to answer" } else { o.stderr.clone() } }
+        Answer { call: job.call, seq: job.seq, key: job.key.clone(), ok, out: o.stdout.clone(), err: if o.timed_out { "GitHub took too long to answer" } else { o.stderr.clone() } }
     } catch {
         std.sys.IoError { kind, .. } => Answer {
-            call: job.call, seq: job.seq, ok: false, out: ""
+            call: job.call, seq: job.seq, key: job.key.clone(), ok: false, out: ""
             err: if kind is .NotFound { "The GitHub CLI (gh) isn't installed. Get it with: brew install gh" } else { "Couldn't run gh: ${kind.message()}" }
         }
     }

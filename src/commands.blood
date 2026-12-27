@@ -14,7 +14,11 @@ pub struct Cmd {
 }
 
 /// The command picker: what's typed, the picked row, and how far the list has scrolled in points.
-pub struct Picker { pub query: str = "", pub at: u64 = 0, pub off: f32 = 0.0 }
+pub struct Picker { pub query: str = "", pub at: u64 = 0, pub off: f32 = 0.0, pub from: From = .All }
+
+/// What the picker looks through.
+@derive(Copy, Eq, Show)
+pub enum From { All, Revs, Files, Flows }
 
 pub struct Menu { pub x: f32, pub y: f32, pub items: Vec<Cmd>, pub at: Option<u64> = .None }
 
@@ -29,6 +33,22 @@ pub enum Spot {
     /// A review or comment on Overview.
     Said { url: str, body: str }
     TextBox
+    Repo_(str)
+    /// The Clone button.
+    Clone(str)
+    /// A file or folder of Code.
+    Entry_(str)
+    Commit_(str)
+    /// A line of the open file or log.
+    DocLine_(u64)
+    Run_ { repo: str, id: u64 }
+    Job_(u64)
+    /// The Run again button.
+    Again
+    Release_(str)
+    Asset_ { name: str, url: str }
+    /// A sidebar section's heading.
+    Heading(str)
 }
 
 pub const PICK_ROW_H: f32 = 34.0
@@ -38,9 +58,9 @@ pub const MENU_ROW_H: f32 = 27.0
 pub const MENU_GAP_H: f32 = 9.0
 pub const MENU_PAD: f32 = 5.0
 
-priv fn plain(ch: u32) -> Option<(ui.KeyIn, ui.Mods)> { .Some((ui.KeyIn.Char { ch }, ui.Mods {})) }
-priv fn cmd(ch: u32) -> Option<(ui.KeyIn, ui.Mods)> { .Some((ui.KeyIn.Char { ch }, ui.Mods { cmd: true })) }
-priv fn cmd_shift(ch: u32) -> Option<(ui.KeyIn, ui.Mods)> { .Some((ui.KeyIn.Char { ch }, ui.Mods { cmd: true, shift: true })) }
+pub fn plain(ch: u32) -> Option<(ui.KeyIn, ui.Mods)> { .Some((ui.KeyIn.Char { ch }, ui.Mods {})) }
+pub fn cmd(ch: u32) -> Option<(ui.KeyIn, ui.Mods)> { .Some((ui.KeyIn.Char { ch }, ui.Mods { cmd: true })) }
+pub fn cmd_shift(ch: u32) -> Option<(ui.KeyIn, ui.Mods)> { .Some((ui.KeyIn.Char { ch }, ui.Mods { cmd: true, shift: true })) }
 
 /// "⇧⌘C", in the order macOS writes them.
 pub fn key_text(k: (ui.KeyIn, ui.Mods)) -> str {
@@ -67,7 +87,7 @@ pub fn diff_url(pr: PrRef, path: str, side: Side, line: u64) -> str {
     "${pr.url()}/files#diff-$hash$at"
 }
 
-priv fn copy(label: str, what: str, move text: str) -> Cmd {
+pub fn copy(label: str, what: str, move text: str) -> Cmd {
     Cmd { label: label.clone(), msg: .CopyText { text: move text, what: what.clone() } }
 }
 
@@ -80,7 +100,6 @@ priv fn copies(pr: PrRef, title: str, branch: str, here: bool) -> Vec<Cmd> {
         copy("Copy ${pr.label()}", pr.label(), pr.label())
     ]
     if !branch.is_empty() { out.push(Cmd { key: cmd_shift('b'), ..copy("Copy branch name", branch, branch.clone()) }) }
-    out.push(Cmd { key: cmd_shift('x'), ..copy("Copy checkout command", "the checkout command", "gh pr checkout ${pr.url()}") })
     if !here { for c in mut out { c.key = .None } }
     out
 }
@@ -112,7 +131,6 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
             if s.can_merge() { out.push(Cmd { label: "Merge", key: plain('m'), msg: .StartMerge }) }
             for c in copies(pr, d.title, d.head_ref, true) { out.push(c.clone()) }
             out.push(copy("Copy last commit's hash", "the commit hash", d.head.clone()))
-            out.push(Cmd { label: "Open on GitHub", key: cmd('o'), msg: .OpenInBrowser })
             out.push(Cmd { label: "Open checks on GitHub", msg: .OpenUrl("${pr.url()}/checks") })
             out.push(Cmd { label: "Show Overview", key: cmd('1'), msg: .Tab(0) })
             out.push(Cmd { label: "Show Files", key: cmd('2'), msg: .Tab(1) })
@@ -132,10 +150,17 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
             if !s.statuses().is_empty() { out.push(Cmd { label: "Change status", key: plain('s'), msg: .ToggleStatus }) }
             for c in s.status_cmds() { out.push(c.clone()) }
         }
-        out.push(Cmd { label: "Reload pull request", key: cmd('r'), msg: .Reload })
+        out.push(Cmd { label: "Go to ${pr.repo}", msg: .Go(repo_place(pr.repo, .Pulls)) })
     }
+    for c in s.page_cmds() { out.push(c.clone()) }
+    out.push(Cmd { label: "Open on GitHub", key: cmd('o'), msg: .OpenInBrowser })
+    out.push(Cmd { label: "Reload", key: cmd('r'), msg: .Reload })
+    if s.back.len() > 0 { out.push(Cmd { label: "Back", key: cmd('['), msg: .Back }) }
+    if s.ahead.len() > 0 { out.push(Cmd { label: "Forward", key: cmd(']'), msg: .Forward }) }
+    if s.pr is .Some(_) || s.place != Place.Home { out.push(Cmd { label: "All repositories", key: cmd('0'), msg: .Go(.Home) }) }
     out.push(Cmd { label: "Search pull requests", key: cmd('f'), msg: .FindPr })
-    out.push(Cmd { label: "Refresh the list", key: if s.pr is .None { cmd('r') } else { .None }, msg: .Refresh })
+    out.push(Cmd { label: "Refresh the sidebar", msg: .Refresh })
+    out.push(Cmd { label: "Customize the sidebar and tabs", key: cmd(','), msg: .Customize(true) })
     out
 }
 
@@ -157,9 +182,14 @@ pub fn match_rank(text: str, note: str, query: str) -> Option<u64> {
 /// What the picker lists: commands, and once something is typed also pull requests and files.
 pub fn State.picks(s: State) -> Vec<Cmd> {
     let q = if s.picker is .Some(p) { p.query.trim() } else { "" }
+    if s.picker is .Some(p) { if !(p.from is .All) { return s.picks_in(p.from, q) } }
     let all = s.commands()
     if q.is_empty() { return all }
     if parse_ref(q) is .Some(pr) { return [Cmd { label: "Open ${pr.label()}", msg: .OpenPr(pr.clone()) }] }
+    if parse_place(q) is .Some(p) {
+        let to = if p == repo_place(p.repo(), .Code) { s.repo_start(p.repo()) } else { p.clone() }
+        return [Cmd { label: "Open ${p.url().replace("https://github.com/", "")}", msg: .Go(move to) }]
+    }
     let seen: Vec<str> = if s.pr is .Some(pr) { [pr.label()] } else { [] }
     let lists = s.sections.clone()
     if s.found is .Some(f) { lists.push(f.clone()) }
@@ -173,6 +203,18 @@ pub fn State.picks(s: State) -> Vec<Cmd> {
         }
     }
     for i in 0..s.files.len() { all.push(Cmd { label: s.files[i].path.clone(), note: "File", msg: .PickFile(i) }) }
+    for r in s.repos.list { all.push(Cmd { label: r.name.clone(), note: "Repository", msg: .Go(s.repo_start(r.name)) }) }
+    for r in s.prefs.pinned { if !s.lists_repo(r) { all.push(Cmd { label: r.clone(), note: "Repository", msg: .Go(s.repo_start(r)) }) } }
+    ranked_picks(all, q)
+}
+
+priv fn State.lists_repo(s: State, name: str) -> bool {
+    for r in s.repos.list { if r.name == name { return true } }
+    false
+}
+
+/// The ones `q` matches, best first.
+pub fn ranked_picks(all: Vec<Cmd>, q: str) -> Vec<Cmd> {
     let ranked: Vec<(u64, u64)> = []
     for i in 0..all.len() { if match_rank(all[i].label, all[i].note, q) is .Some(r) { ranked.push((r, i)) } }
     ranked.sort_by { a, b => (a.0 * 100_000 + a.1).cmp(b.0 * 100_000 + b.1) }
@@ -200,7 +242,7 @@ priv fn raw_lines(f: File, lo: u64, hi: u64) -> Vec<str> {
     out
 }
 
-priv fn join_lines(ls: Vec<str>) -> str {
+pub fn join_lines(ls: Vec<str>) -> str {
     let out: str = ""
     for i in 0..ls.len() { if i > 0 { out.push("\n") }; out.push(ls[i]) }
     out
@@ -288,6 +330,7 @@ pub fn State.menu_items(s: State, on: Spot) -> Vec<Cmd> {
             for c in copies(pr, title, branch, false) { out.push(c.clone()) }
         }
         .File(i) => out = s.file_items(i)
+        .Repo_(_) | .Clone(_) | .Entry_(_) | .Commit_(_) | .DocLine_(_) | .Run_ { .. } | .Job_(_) | .Again | .Release_(_) | .Asset_ { .. } | .Heading(_) => out = s.page_items(on)
         .Row(r) => out = s.row_items(r)
         .Said { url, body } => out = said_items(url, body)
         .TextBox => {

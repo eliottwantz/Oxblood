@@ -152,6 +152,17 @@ pub enum Msg {
     FindPr
     CommentAt { path: str, side: Side, line: u64 }
     SetViewed { path: str, viewed: bool }
+    Go(Place)
+    Back
+    Forward
+    /// Asks again about what's still running.
+    Poll
+    OnPage(PageOp)
+    Pref(PrefOp)
+    Customize(bool)
+    /// Opens the picker on one kind of thing.
+    PickIn(From)
+    AllChecks
     StartMerge
     CancelMerge
     PickMethod(Method)
@@ -234,6 +245,23 @@ pub struct State {
     pub picker: Option<Picker> = .None
     pub menu: Option<Menu> = .None
 
+    /// Where the window is when no pull request is open, and the way back and forward.
+    pub place: Place = .Home
+    pub back: Vec<Place> = []
+    pub ahead: Vec<Place> = []
+    pub repos: RepoList = RepoList {}
+    pub page: RepoPage = RepoPage {}
+    pub run: RunPage = RunPage {}
+    pub kept: Vec<Kept> = []
+    /// When running things were last asked about.
+    pub polled: i64 = 0
+    /// The checks card lists the ones that passed too.
+    pub all_checks: bool = false
+
+    pub prefs: Prefs = usual_prefs()
+    pub save_prefs: bool = false
+    pub customizing: bool = false
+
     pub notice: str = ""
     pub outbox: Vec<Job> = []
     /// Jobs sent and not yet answered.
@@ -245,7 +273,7 @@ pub struct State {
 
 /// Something is open over the window, so its shortcuts rest.
 pub fn State.is_covered(s: State) -> bool {
-    s.reviewing || s.merge_open || s.status_open || !(s.picker is .None) || !(s.menu is .None)
+    s.reviewing || s.merge_open || s.status_open || s.customizing || !(s.picker is .None) || !(s.menu is .None)
 }
 
 pub fn State.draft_set(s: State) -> Option<u64> {
@@ -594,12 +622,41 @@ priv fn State.load_pr(mut s: State) {
     s.error = ""
     let a = detail_job(pr, s.seq)
     let b = files_job(pr, s.seq)
-    s.outbox.push(move a)
-    s.outbox.push(move b)
+    s.ask(move a)
+    s.ask(move b)
+    // What was kept is on screen now, and the news is still on its way.
+    s.detail_busy = true
+    s.files_busy = true
+}
+
+/// Leaves the open pull request, so that its late answers are dropped.
+pub fn State.close_pr(mut s: State) {
+    s.pr = .None
+    s.detail = .None
+    s.files = []
+    s.file = 0
+    s.tab = 0
+    s.open_threads = []
+    s.diff_wanted = false
+    s.diff_busy = false
+    s.diff_error = ""
+    s.detail_busy = false
+    s.files_busy = false
+    s.error = ""
+    s.merge_open = false
+    s.status_open = false
+    s.all_checks = false
+    s.seq += 1
+    s.relist(true)
+}
+
+pub fn State.open_pr(mut s: State, pr: PrRef) {
+    s.pr = .Some(pr.clone())
+    s.load_pr()
 }
 
 /// Fetches only the conversation again, after a reply or a review.
-priv fn State.reload_detail(mut s: State) {
+pub fn State.reload_detail(mut s: State) {
     let .Some(pr) = s.pr else { return }
     let job = detail_job(pr, s.seq)
     s.detail_busy = true
@@ -650,7 +707,7 @@ priv fn State.drop_empty_sets(mut s: State) {
 }
 
 /// Keeps what's in the comment box as a draft. False when it holds a reply, which can't be one.
-priv fn State.settle_box(mut s: State) -> bool {
+pub fn State.settle_box(mut s: State) -> bool {
     if s.target is .None { return true }
     if s.sending { return false }
     if !s.box.is_blank() {
@@ -676,7 +733,7 @@ priv fn State.keep_comment(mut s: State) {
     s.save = true
 }
 
-priv const REPLY_FIRST: str = "Send or cancel your reply first"
+pub const REPLY_FIRST: str = "Send or cancel your reply first"
 
 priv fn State.close_box(mut s: State) {
     s.target = .None
@@ -740,14 +797,15 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 s.w = w
                 s.h = h
                 s.relist(false)
+                s.lay_docs(false)
             }
         }
-        .Refresh => s.load_inbox()
+        .Refresh => { s.load_inbox(); if s.repos.got.key.is_empty() { s.load_repos() } }
         .Query(q) => { s.query = q.clone(); if q.trim().is_empty() { s.found = .None } }
         .Search => {
             if s.query.trim().is_empty() { return }
-            if parse_ref(s.query) is .Some(pr) {
-                cmds.send(.OpenPr(pr.clone()))
+            if parse_place(s.query) is .Some(p) {
+                let _ = s.visit(p, true)
                 return
             }
             s.search_seq += 1
@@ -756,21 +814,15 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.outbox.push(move job)
         }
         .ClearSearch => { s.query = ""; s.found = .None; s.search_busy = false; s.search_seq += 1; cmds.focus(ui.Id.none()) }
-        .OpenPr(pr) => {
-            if s.pr == .Some(pr.clone()) { return }
-            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
-            s.pr = .Some(pr.clone())
-            s.detail = .None
-            s.files = []
-            s.file = 0
-            s.tab = 0
-            s.open_threads = []
-            s.diff_wanted = false
-            s.merge_open = false
-            s.status_open = false
-            s.relist(true)
-            s.load_pr()
-        }
+        .OpenPr(pr) => { let _ = s.visit(.Pr(pr.clone()), true) }
+        .Go(p) => { let _ = s.visit(p, true) }
+        .Back => s.retrace(true)
+        .Forward => s.retrace(false)
+        .Poll => s.poll()
+        .OnPage(op) => s.page_op(op)
+        .Pref(op) => { s.prefs.change(op); s.save_prefs = true }
+        .Customize(on) => { if on && s.is_covered() { return }; s.customizing = on }
+        .AllChecks => s.all_checks = !s.all_checks
         .StepStack { up } => {
             let .Some(pr) = s.pr else { return }
             let .Some((prs, at)) = s.stack() else { return }
@@ -782,6 +834,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if s.pr == .Some(move to) { s.tab = tab }
         }
         .Reload => {
+            if s.pr is .None { s.reload_page(); return }
             if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
             s.load_pr()
         }
@@ -805,6 +858,10 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Wheel(dy) => { let _ = s.list.scroll_by(dy); s.hover = .None }
         .Page { down } => {
+            if s.pr is .None {
+                if s.shows_doc() { let step = s.file_h() * 0.85; s.page_op(.Scroll(if down { step } else { 0.0 - step })) }
+                return
+            }
             let step = s.diff_h() * 0.85
             let _ = s.list.scroll_by(if down { step } else { 0.0 - step })
         }
@@ -958,14 +1015,19 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.picker = .Some(Picker {})
             cmds.focus(picker_id())
         }
+        .PickIn(from) => {
+            if s.is_covered() { return }
+            s.picker = .Some(Picker { from })
+            cmds.focus(picker_id())
+        }
         .ClosePicker => { s.picker = .None; s.refocus(mut cmds) }
-        .PickQuery(q) => if s.picker is .Some(_) { s.picker = .Some(Picker { query: q.clone() }) }
+        .PickQuery(q) => if s.picker is .Some(_) { s.picker = .Some(Picker { query: q.clone(), from: (s.picker ?? Picker {}).from }) }
         .MovePick { down } => {
             let .Some(p) = s.picker.clone() else { return }
             let at = step_row(.Some(p.at), s.picks().len(), down)
             let y = at.to_f32() * PICK_ROW_H
             let room = (PICK_ROWS - 1).to_f32() * PICK_ROW_H
-            s.picker = .Some(Picker { query: p.query.clone(), at, off: std.num.max<f32>(std.num.min<f32>(p.off, y), y - room) })
+            s.picker = .Some(Picker { from: p.from, query: p.query.clone(), at, off: std.num.max<f32>(std.num.min<f32>(p.off, y), y - room) })
         }
         .ScrollPicks(dy) => {
             let .Some(p) = s.picker.clone() else { return }
@@ -983,7 +1045,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             cmds.send(picks[at].msg.clone())
         }
         .OpenMenu { x, y, on } => {
-            if s.merge_open || s.status_open || s.picker is .Some(_) { return }
+            if s.merge_open || s.status_open || s.customizing || s.picker is .Some(_) { return }
             let items = s.menu_items(on)
             if items.is_empty() { return }
             let left = std.num.max<f32>(std.num.min<f32>(x, s.w - MENU_W - 8.0), 8.0)
@@ -1064,10 +1126,8 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.outbox.push(move job)
         }
         .OpenInBrowser => {
-            if s.pr is .Some(pr) {
-                let job = open_job(pr.url())
-                s.outbox.push(move job)
-            }
+            let job = open_job(s.here().url())
+            s.outbox.push(move job)
         }
         .ClearNotice => s.notice = ""
     }
@@ -1082,6 +1142,12 @@ priv fn briefs(l: BriefList) -> Vec<Brief> {
 /// Takes one finished job. Answers for a pull request you've left are dropped.
 pub fn answer(mut s: State, a: Answer, mut cmds: ui.Cmds<Msg>) {
     if s.waiting > 0 { s.waiting -= 1 }
+    let same = s.keep(a)
+    s.take(a, same, mut cmds)
+}
+
+/// `same` means it says what an earlier answer already did.
+pub fn State.take(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
     let why = if a.ok { "" } else { failure_text(a.out, a.err) }
     match a.call {
         .Inbox => {
@@ -1139,6 +1205,7 @@ pub fn answer(mut s: State, a: Answer, mut cmds: ui.Cmds<Msg>) {
             if a.seq != s.seq { return }
             s.files_busy = false
             if !a.ok { s.error = why.clone(); return }
+            if same && s.files.len() > 0 { return }
             let got = try std.json.decode<Vec<FileWire>>(a.out)
             let .Ok(wires) = got else { s.error = "GitHub sent an answer this app can't read"; return }
             let kept = if s.file < s.files.len() { s.files[s.file].path.clone() } else { "" }
@@ -1245,6 +1312,10 @@ pub fn answer(mut s: State, a: Answer, mut cmds: ui.Cmds<Msg>) {
             s.reload_detail()
         }
         .Open => if !a.ok { s.notice = why.clone() }
+        _ => {
+            s.take_page(a, why, same)
+            if a.call is .RunAct && a.ok { s.notice = "GitHub is on it"; cmds.after(std.time.seconds(3), .ClearNotice) }
+        }
     }
 }
 

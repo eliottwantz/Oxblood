@@ -1,7 +1,7 @@
 /// The window: the pull request list, the open pull request, and the review panel.
 namespace oxblood
 
-priv fn brief_row(s: State, i: u64, b: Brief, mut v: ui.View<Msg>) {
+pub fn brief_row(s: State, i: u64, b: Brief, mut v: ui.View<Msg>) {
     let on = s.pr is .Some(p) && p.number == b.number && p.repo == b.repo.name
     let st = ui.Style { pad: ui.Insets.xy(16.0, 8.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.28) } else { rgb(RAISED) }) }
     v.col_ix(i, ui.Box { gap: 4.0, style: v.style(st) }) { mut v =>
@@ -28,50 +28,6 @@ priv fn brief_row(s: State, i: u64, b: Brief, mut v: ui.View<Msg>) {
         }
     }
     menu_on(mut v, .Listed { pr: PrRef { repo: b.repo.name.clone(), number: b.number }, title: b.title.clone(), branch: b.head_ref.clone() })
-}
-
-priv fn section(s: State, ix: u64, sec: Section, mut v: ui.View<Msg>) {
-    v.col_ix(ix, ui.Box { pad: ui.Insets { bottom: 14.0 } }) { mut v =>
-        v.row("h", ui.Box { h: .Fixed(28.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
-            say(mut v, "t", sec.title, 11.5, ui.FACE_SEMIBOLD, MUTED)
-            v.describe_heading()
-            if sec.items.len() > 0 { say(mut v, "n", "${sec.items.len()}", 11.5, ui.FACE_REGULAR, FAINT) }
-        }
-        if sec.items.is_empty() {
-            v.row("e", ui.Box { pad: ui.Insets.xy(16.0, 2.0) }) { mut v => say(mut v, "t", sec.empty, 12.0, ui.FACE_REGULAR, FAINT) }
-        }
-        v.col("items", ui.Box {}) { mut v => for i in 0..sec.items.len() { brief_row(s, i, sec.items[i], mut v) } }
-    }
-}
-
-priv fn sidebar(s: State, mut v: ui.View<Msg>) {
-    v.col("side", ui.Box { w: .Fixed(SIDE_W - 1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)) }) }) { mut v =>
-        v.row("top", ui.Box { h: .Fixed(44.0), align: .Center, pad: ui.Insets { left: 16.0, right: 8.0 } }) { mut v =>
-            say(mut v, "t", "Pull requests", 15.0, ui.FACE_SEMIBOLD, TEXT)
-            v.space()
-            push(mut v, "cmds", "⌘K", .Quiet, true, .OpenPicker)
-            push(mut v, "re", if s.inbox_busy { "Loading…" } else { "Refresh" }, .Quiet, !s.inbox_busy, .Refresh)
-        }
-        v.col("find", ui.Box { pad: ui.Insets { left: 12.0, right: 12.0, bottom: 10.0 } }) { mut v =>
-            let fs = v.style(ui.Style { bg: .Some(rgb(BG)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 7.0, color: .Some(rgb(TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
-            v.field("q", "Search, owner/repo or link", s.query, ui.FieldSpec { h: .Fixed(32.0), style: fs }) { move q => .Query(move q) }
-            v.on_key(.Enter, ui.Mods {}, .Search)
-            v.on_key(.Escape, ui.Mods {}, .ClearSearch)
-        }
-        v.scroll("list", ui.Box { h: .Fill }) { mut v =>
-            if !s.inbox_error.is_empty() {
-                v.col("err", ui.Box { gap: 8.0, pad: ui.Insets.xy(16.0, 8.0) }) { mut v =>
-                    para(mut v, "t", s.inbox_error, 12.0, ui.FACE_REGULAR, RED)
-                    push(mut v, "again", "Try again", .Soft, !s.inbox_busy, .Refresh)
-                }
-            }
-            if s.search_busy { v.row("sb", ui.Box { pad: ui.Insets.xy(16.0, 6.0) }) { mut v => say(mut v, "t", "Searching…", 12.0, ui.FACE_REGULAR, FAINT) } }
-            if s.found is .Some(f) { section(s, 99, f, mut v) } else {
-                if s.sections.is_empty() && s.inbox_busy { v.row("wait", ui.Box { pad: ui.Insets.xy(16.0, 6.0) }) { mut v => say(mut v, "t", "Asking GitHub…", 12.0, ui.FACE_REGULAR, FAINT) } }
-                for i in 0..s.sections.len() { section(s, i, s.sections[i], mut v) }
-            }
-        }
-    }
 }
 
 priv fn status_look(st: Status) -> (str, str, u32) {
@@ -133,7 +89,8 @@ priv fn header(s: State, d: Detail, mut v: ui.View<Msg>) {
                 "CLOSED" => "$who wanted to merge ${d.head_ref} into ${d.base_ref}"
                 _ => "$who wants to merge ${d.head_ref} into ${d.base_ref}"
             }
-            clipped(mut v, "who", what, mw - 420.0, 12.0, ui.FACE_REGULAR, MUTED)
+            if s.pr is .Some(p) { push(mut v, "repo", "${p.repo} #${p.number}", .Quiet, true, .Go(repo_place(p.repo, .Pulls))) }
+            clipped(mut v, "who", what, mw - 620.0, 12.0, ui.FACE_REGULAR, MUTED)
         }
         v.space()
         v.row("tabs", ui.Box { gap: 4.0 }) { mut v =>
@@ -151,11 +108,12 @@ priv fn header(s: State, d: Detail, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn tab(s: State, ix: u64, label: str, mut v: ui.View<Msg>) {
-    let on = s.tab == ix
+priv fn tab(s: State, ix: u64, label: str, mut v: ui.View<Msg>) { tab_button(ix, label, s.tab == ix, .Tab(ix), mut v) }
+
+pub fn tab_button(ix: u64, label: str, on: bool, move msg: Msg, mut v: ui.View<Msg>) {
     v.col_ix(ix, ui.Box { w: .Hug }) { mut v =>
         let st = ui.Style { font: ui.Font.sized(13.0, ui.FACE_MEDIUM), pad: ui.Insets.xy(10.0, 6.0), bg: .Some(ui.Color.clear()), hover_color: .Some(rgb(TEXT)), color: .Some(rgb(if on { TEXT } else { MUTED })) }
-        v.button_styled("b", label, v.style(st), .Tab(ix))
+        v.button_styled("b", label, v.style(st), move msg)
         v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
         v.rect("u", ui.Box { h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(if on { rgb(BLOOD) } else { ui.Color.clear() }) }) })
     }
@@ -208,7 +166,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
             if plain_body(d.body).is_empty() { say(mut v, "no", "No description", 13.0, ui.FACE_REGULAR, FAINT) } else { markdown(mut v, "md", d.body, inner) }
         }
         stack_card(s, d, card, mut v)
-        checks(d, card, mut v)
+        checks(s, d, card, mut v)
         let open: u64 = 0
         for t in d.threads.nodes { if !t.is_resolved { open += 1 } }
         if open > 0 {
@@ -270,24 +228,44 @@ priv fn stack_card(s: State, d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn checks(d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
+priv fn checks(s: State, d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
     if d.commits.nodes.is_empty() { return }
     let .Some(r) = d.commits.nodes[0].commit.rollup else { return }
-    let bad: Vec<str> = []
-    let running: Vec<str> = []
+    // What needs a look comes first.
+    let order: Vec<(u64, u64)> = []
+    let bad: u64 = 0
+    let running: u64 = 0
     let good: u64 = 0
-    for c in r.contexts.nodes {
-        let name: str = if c.context.is_empty() { c.name.clone() } else { c.context.clone() }
-        match check_state(c) { "SUCCESS" | "SKIPPED" => good += 1, "FAILURE" | "ERROR" => bad.push(name), _ => running.push(name) }
+    for i in 0..r.contexts.nodes.len() {
+        let rank: u64 = match check_state(r.contexts.nodes[i]) { "FAILURE" | "ERROR" => 0, "SUCCESS" => 2, "SKIPPED" => 3, _ => 1 }
+        if rank == 0 { bad += 1 } else if rank == 1 { running += 1 } else { good += 1 }
+        order.push((rank, i))
     }
-    v.col("checks", ui.Box { max_w: 860.0, gap: 7.0, style: card }) { mut v =>
-        v.row("h", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+    order.sort_by { a, b => (a.0 * 1000 + a.1).cmp(b.0 * 1000 + b.1) }
+    v.col("checks", ui.Box { max_w: 860.0, gap: 2.0, style: card }) { mut v =>
+        v.row("h", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
             dot(mut v, "d", check_color(r.state))
-            say(mut v, "t", if bad.len() > 0 { "${plural(bad.len(), "check")} failed" } else if running.len() > 0 { "${plural(running.len(), "check")} running" } else { "All checks passed" }, 13.0, ui.FACE_SEMIBOLD, TEXT)
+            say(mut v, "t", if bad > 0 { "${plural(bad, "check")} failed" } else if running > 0 { "${plural(running, "check")} running" } else { "All checks passed" }, 13.0, ui.FACE_SEMIBOLD, TEXT)
             say(mut v, "n", "$good of ${r.contexts.total} passed", 12.0, ui.FACE_REGULAR, FAINT)
+            v.space()
+            if good > 0 { push(mut v, "all", if s.all_checks { "Hide passed" } else { "Show all" }, .Quiet, true, .AllChecks) }
         }
-        for i in 0..std.num.min<u64>(bad.len(), 8) { say(mut v, "b$i", "✗ ${bad[i]}", 12.0, ui.FACE_REGULAR, RED) }
-        for i in 0..std.num.min<u64>(running.len(), 4) { say(mut v, "r$i", "• ${running[i]}", 12.0, ui.FACE_REGULAR, AMBER) }
+        for o in order {
+            if o.0 >= 2 && !s.all_checks { continue }
+            let c = r.contexts.nodes[o.1]
+            let (symbol, note, color): (str, str, u32) = match o.0 { 0 => ("xmark.circle.fill", "Failed", RED), 1 => ("clock", "Running", AMBER), 2 => ("checkmark.circle.fill", "", GREEN), _ => ("minus.circle", "Skipped", FAINT) }
+            let url = c.url ?? ""
+            let live = !url.is_empty()
+            let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(8.0, 5.0), bg: .Some(ui.Color.clear()), hover_bg: if live { .Some(rgb(RAISED)) } else { .None } })
+            v.row_ix(o.1, ui.Box { gap: 9.0, align: .Center, style: st }) { mut v =>
+                // A check run by Actions has its page here; others open in the browser.
+                if live { v.on_click(if parse_place(url) is .Some(p) { .Go(p.clone()) } else { .OpenUrl(url.clone()) }) }
+                v.system_symbol("s", symbol, 14.0, 12.0, 2, .Color { color: rgb(color) })
+                clipped(mut v, "t", if c.context.is_empty() { c.name } else { c.context }, std.num.min<f32>(s.w - SIDE_W - 200.0, 640.0), 12.5, ui.FACE_REGULAR, TEXT)
+                v.space()
+                if !note.is_empty() { say(mut v, "n", note, 11.5, ui.FACE_REGULAR, color) }
+            }
+        }
     }
 }
 
@@ -387,8 +365,12 @@ priv fn status_menu(s: State, d: Detail, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn keycap(c: Cmd, mut v: ui.View<Msg>) {
+pub fn keycap(c: Cmd, mut v: ui.View<Msg>) {
     if c.key is .Some(k) { say(mut v, "k", key_text(k), 12.0, ui.FACE_REGULAR, FAINT) } else if !c.note.is_empty() { say(mut v, "k", c.note, 12.0, ui.FACE_REGULAR, FAINT) }
+}
+
+priv fn pick_hint(from: From) -> str {
+    match from { .All => "Command, pull request or file", .Revs => "Branch or tag", .Files => "File", .Flows => "Workflow" }
 }
 
 priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
@@ -405,7 +387,7 @@ priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
                 v.describe_dialog()
                 v.col("top", ui.Box { pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
                     let fs = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(rgb(TEXT)), font: ui.Font.sized(15.0, ui.FACE_REGULAR) })
-                    v.field("q", "Command, pull request or file", p.query, ui.FieldSpec { h: .Fixed(38.0), style: fs }) { move q => .PickQuery(move q) }
+                    v.field("q", pick_hint(p.from), p.query, ui.FieldSpec { h: .Fixed(38.0), style: fs }) { move q => .PickQuery(move q) }
                     v.on_key(.Enter, ui.Mods {}, .RunPick(.None))
                     v.on_key(.Escape, ui.Mods {}, .ClosePicker)
                     v.on_key(.Down, ui.Mods {}, .MovePick { down: true })
@@ -421,7 +403,7 @@ priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
                         v.row_ix(i, ui.Box { h: .Fixed(PICK_ROW_H), gap: 12.0, align: .Center, style: st }) { mut v =>
                             v.on_click(.RunPick(.Some(i)))
                             v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-                            clipped(mut v, "l", picks[i].label, if picks[i].key is .None && !picks[i].note.is_empty() { w - 270.0 } else { w - 110.0 }, 13.5, ui.FACE_REGULAR, TEXT)
+                            clipped(mut v, "l", picks[i].label, w - 56.0 - std.num.max<f32>(v.measure_text(picks[i].note, ui.Font.sized(12.0, ui.FACE_REGULAR)), 50.0), 13.5, ui.FACE_REGULAR, TEXT)
                             v.space()
                             keycap(picks[i], mut v)
                         }
@@ -470,7 +452,7 @@ priv fn context_menu(m: Menu, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn panel_style(mut v: ui.View<Msg>) -> ui.StyleId {
+pub fn panel_style(mut v: ui.View<Msg>) -> ui.StyleId {
     v.style(ui.Style { overlay: true, bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(0x3A3440)), radius: 12.0, pad: ui.Insets.all(20.0), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 })
 }
 
@@ -516,7 +498,7 @@ priv fn review_panel(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn center(key: str, title: str, detail: str, mut v: ui.View<Msg>) {
+pub fn center(key: str, title: str, detail: str, mut v: ui.View<Msg>) {
     v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
         say(mut v, "t", title, 15.0, ui.FACE_SEMIBOLD, MUTED)
         if !detail.is_empty() { say(mut v, "d", detail, 12.5, ui.FACE_REGULAR, FAINT) }
@@ -525,17 +507,8 @@ priv fn center(key: str, title: str, detail: str, mut v: ui.View<Msg>) {
 
 priv fn main_pane(s: State, mut v: ui.View<Msg>) {
     v.col("main", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(BG)) }) }) { mut v =>
-        let .Some(pr) = s.pr else {
-            center("empty", "Pick a pull request", "J and K step through files, V marks one viewed, R starts your review, ⌘K finds everything else", mut v)
-            return
-        }
-        if !s.error.is_empty() {
-            v.row("error", ui.Box { gap: 10.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(0x33161C)), pad: ui.Insets.xy(16.0, 8.0) }) }) { mut v =>
-                clipped(mut v, "t", s.error, s.w - SIDE_W - 140.0, 12.5, ui.FACE_REGULAR, RED)
-                v.space()
-                push(mut v, "again", "Try again", .Soft, true, .Reload)
-            }
-        }
+        let .Some(pr) = s.pr else { page(s, mut v); return }
+        if !s.error.is_empty() { problem(s, s.error, mut v) }
         let .Some(d) = s.detail else {
             if s.error.is_empty() { center("wait", "Opening ${pr.label()}…", "", mut v) }
             return
@@ -545,6 +518,15 @@ priv fn main_pane(s: State, mut v: ui.View<Msg>) {
         if s.tab == 1 { files_tab(s, mut v) } else { overview(s, d, mut v) }
     }
     menu_on(mut v, .Here)
+}
+
+/// A strip that says what went wrong, with a way to try again.
+pub fn problem(s: State, why: str, mut v: ui.View<Msg>) {
+    v.row("error", ui.Box { gap: 10.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(0x33161C)), pad: ui.Insets.xy(16.0, 8.0) }) }) { mut v =>
+        clipped(mut v, "t", why, s.w - SIDE_W - 140.0, 12.5, ui.FACE_REGULAR, RED)
+        v.space()
+        push(mut v, "again", "Try again", .Soft, true, .Reload)
+    }
 }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
@@ -564,6 +546,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if s.reviewing { review_panel(s, mut v) }
         if s.merge_open { if s.detail is .Some(d) { merge_panel(s, d, mut v) } }
         if s.status_open { if s.detail is .Some(d) { status_menu(s, d, mut v) } }
+        if s.customizing { arrange_panel(s, mut v) }
         if s.picker is .Some(p) { picker(s, p, mut v) }
         if s.menu is .Some(m) { context_menu(m, mut v) }
         if !s.notice.is_empty() {
