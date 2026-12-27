@@ -13,7 +13,7 @@ menu on pull requests, files, diff lines, comments and text boxes. Unsent commen
 
 ## Run it
 
-You need Blood 0.0.24 and the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
+You need Blood 0.0.25 and the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
 The app does all its GitHub work through `gh` and never sees your token.
 
 ```sh
