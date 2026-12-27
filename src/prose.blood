@@ -13,9 +13,12 @@ pub struct Run {
     pub bold: bool = false
     /// Where it leads, or "".
     pub link: str = ""
+    /// The address of the picture this is, or "". Then `text` says what it shows.
+    pub pic: str = ""
+    pub ask: PicSize = PicSize {}
 }
 
-priv fn Run.like(a: Run, b: Run) -> bool { a.code == b.code && a.bold == b.bold && a.link == b.link }
+priv fn Run.like(a: Run, b: Run) -> bool { a.code == b.code && a.bold == b.bold && a.link == b.link && a.pic.is_empty() && b.pic.is_empty() }
 
 /// This run with other text.
 priv fn Run.with(r: Run, move text: str) -> Run { Run { text: move text, ..r.clone() } }
@@ -80,12 +83,12 @@ pub fn runs_of(masked: str, codes: Vec<str>) -> Vec<Run> {
 }
 
 priv fn add_run(mut to: Vec<Run>, move r: Run) {
-    if r.text.is_empty() { return }
+    if r.text.is_empty() && r.pic.is_empty() { return }
     if to.len() > 0 && to[to.len() - 1].like(r) { to[to.len() - 1].text.push(r.text) } else { to.push(move r) }
 }
 
-/// The link or image whose `[` is at `at`: its text, its address, and where it ends.
-priv fn link_at(s: str, at: u64) -> Option<(str, str, u64)> {
+/// The link or image whose `[` is at `at`: its text, its address, where it ends, and its title.
+priv fn link_at(s: str, at: u64) -> Option<(str, str, u64, str)> {
     let i = closing(s, at)
     if i + 1 >= s.len() || s.byte(i + 1) != '(' { return .None }
     let from = i + 2
@@ -99,9 +102,10 @@ priv fn link_at(s: str, at: u64) -> Option<(str, str, u64)> {
     if j >= s.len() { return .None }
     // A title can follow the address.
     let whole = s[from..j].trim()
-    let first = whole[0..whole.find(" ") ?? whole.len()].clone()
+    let gap = whole.find(" ") ?? whole.len()
+    let first = whole[0..gap].clone()
     let url = first.replace("<", "").replace(">", "")
-    .Some((s[at + 1..i].clone(), move url, j + 1))
+    .Some((s[at + 1..i].clone(), move url, j + 1, whole[gap..].trim()))
 }
 
 /// What a run's link starts with when it's a number like `owner/repo#12`, which can be a pull
@@ -128,7 +132,7 @@ priv fn ref_at(s: str, from: u64, at: u64, repo: str) -> Option<(u64, u64, PrRef
 }
 
 /// Text from `mask_code` as runs, with `**bold**`, links, addresses and numbers like `owner/repo#12`
-/// read. A bare `#12` is one of `repo`. An image is its alt text.
+/// read. A bare `#12` is one of `repo`.
 pub fn rich_runs(masked: str, codes: Vec<str>, repo: str) -> Vec<Run> {
     let out: Vec<Run> = []
     let bold = false
@@ -146,9 +150,17 @@ pub fn rich_runs(masked: str, codes: Vec<str>, repo: str) -> Vec<Run> {
         }
         let image = c == '!' && at + 1 < masked.len() && masked.byte(at + 1) == '['
         if c == '[' || image {
-            let .Some((text, url, end)) = link_at(masked, if image { at + 1 } else { at }) else { at += 1; continue }
+            let .Some((text, url, end, title)) = link_at(masked, if image { at + 1 } else { at }) else { at += 1; continue }
             add_text(mut out, masked[from..at], codes, bold, "")
-            add_text(mut out, unlink(text.replace("**", "")), codes, bold, if image { "" } else { url })
+            // A link can hold pictures, like a badge that leads to its page.
+            let inner: u64 = 0
+            while inner < text.len() && text[inner..].starts_with("![") {
+                let .Some((alt, src, to, size)) = link_at(text, inner + 1) else { break }
+                out.push(Run { code: false, text: alt.clone(), link: url.clone(), pic: src.clone(), ask: asked_size(size) })
+                inner = to
+                while inner < text.len() && text.byte(inner) == ' ' { inner += 1 }
+            }
+            if image { out.push(Run { code: false, text: text.clone(), pic: url.clone(), ask: asked_size(title) }) } else { add_text(mut out, unlink(text[inner..].clone().replace("**", "")), codes, bold, url) }
             at = end
             from = at
             continue
@@ -180,6 +192,21 @@ pub fn rich_runs(masked: str, codes: Vec<str>, repo: str) -> Vec<Run> {
     }
     add_text(mut out, masked[from..], codes, bold, "")
     out
+}
+
+/// The size `drop_tags` puts in a picture's title: `"=300x200"`, with `50%` for a part of the room.
+priv fn asked_size(title: str) -> PicSize {
+    let t = title.replace("\"", "")
+    if !t.starts_with("=") { return PicSize {} }
+    let x = t.find("x") ?? return PicSize {}
+    PicSize { w: length_of(t[1..x]), h: std.num.max<f32>(length_of(t[x + 1..]), 0.0) }
+}
+
+priv fn length_of(s: str) -> f32 {
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < s.len() && i < 6 && s.byte(i) >= '0' && s.byte(i) <= '9' { n = n * 10 + (s.byte(i) - '0').to_u64(); i += 1 }
+    if s.ends_with("%") { 0.0 - n.to_f32() / 100.0 } else { n.to_f32() }
 }
 
 priv fn add_text(mut out: Vec<Run>, text: str, codes: Vec<str>, bold: bool, link: str) {
@@ -278,7 +305,7 @@ pub fn flow(runs: Vec<Run>, width: f32, measure: |Run| -> f32) -> Vec<Vec<Run>> 
 }
 
 /// A comment's lines at 13 points, before the font is measured. Heights and drawing both use it.
-/// `repo` is the one a bare `#12` belongs to.
+/// `repo` is the one a bare `#12` belongs to. A picture is a line of its own.
 pub fn note_flow(body: str, width: f32, repo: str) -> Vec<Vec<Run>> {
     let runs: Vec<Run> = []
     let fenced = false
@@ -294,7 +321,19 @@ pub fn note_flow(body: str, width: f32, repo: str) -> Vec<Vec<Run>> {
         }
         if edge { fenced = !fenced }
     }
-    flow(runs, width) { r => guess_width(r) }
+    let out: Vec<Vec<Run>> = []
+    let from: u64 = 0
+    for i in 0..runs.len() + 1 {
+        if i < runs.len() && runs[i].pic.is_empty() { continue }
+        let part: Vec<Run> = [runs[k].clone() for k in from..i]
+        // The breaks around a picture are the ones it makes itself.
+        if i < runs.len() { while part.len() > 0 && part[part.len() - 1].text.trim_end() != part[part.len() - 1].text { let last = part.len() - 1; let t = part[last].text.trim_end(); if t.is_empty() { let _ = (try part.pop()).ok() } else { part[last].text = move t } } }
+        if from > 0 { while part.len() > 0 && part[0].text.starts_with("\n") { let t = part[0].text[1..].clone(); if t.is_empty() { let _ = part.try_remove(0) } else { part[0].text = move t } } }
+        if part.len() > 0 || runs.is_empty() { let lines = flow(part, width) { r => guess_width(r) }; for l in lines { out.push(l.clone()) } }
+        if i < runs.len() { out.push([runs[i].clone()]) }
+        from = i + 1
+    }
+    out
 }
 
 priv fn guess_width(r: Run) -> f32 {

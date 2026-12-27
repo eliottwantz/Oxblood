@@ -129,12 +129,6 @@ priv fn code_row(s: State, r: u64, line: u64, from: u64, to: u64, first: bool, g
     }
 }
 
-/// Body lines at the fixed height `thread_h` and `draft_h` count on.
-priv fn note_lines(s: State, body: str, mut v: ui.View<Msg>) {
-    let lines = note_flow(body, s.note_w() - 24.0, s.pr_repo())
-    v.col("body", ui.Box {}) { mut v => for i in 0..lines.len() { run_line(mut v, i, lines[i], NOTE_LINE_H, Look {}) } }
-}
-
 priv fn note_card(edge: u32) -> ui.Style {
     ui.Style { bg: .Some(rgb(RAISED)), border_w: 1.0, border: .Some(rgb(edge)), radius: 9.0, pad: ui.Insets.xy(12.0, 8.0), clip_children: true }
 }
@@ -154,7 +148,7 @@ priv fn thread_row(s: State, r: u64, t: Thread, mut v: ui.View<Msg>) {
                             say(mut v, "t", ago(s.now, c.created_at), 11.0, ui.FACE_REGULAR, FAINT)
                             if i == 0 && t.is_outdated { pill(mut v, "old", "Outdated", AMBER) }
                         }
-                        note_lines(s, plain_body(c.body), mut v)
+                        note(s, plain_body(c.body), mut v)
                     }
                 }
             }
@@ -182,7 +176,7 @@ priv fn draft_row(s: State, r: u64, ix: u64, d: Draft, mut v: ui.View<Msg>) {
                 say(mut v, "n", "Not sent yet", 12.0, ui.FACE_SEMIBOLD, RED)
                 if d.start > 0 { say(mut v, "rng", "lines ${d.start}–${d.line}", 11.0, ui.FACE_REGULAR, FAINT) }
             }
-            note_lines(s, d.body, mut v)
+            note(s, d.body, mut v)
             v.space()
             v.row("act", ui.Box { h: .Fixed(28.0), gap: 6.0, align: .Center }) { mut v =>
                 push(mut v, "ed", "Edit", .Soft, true, .EditDraft(ix))

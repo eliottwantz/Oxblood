@@ -137,7 +137,7 @@ priv fn content(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
         if s.shows_doc() { doc_view(s, p.doc, s.file_h(), false, mut v); return }
         if p.text.trim().is_empty() { blank(p.blob_got, "This file is empty", mut v); return }
         let w = std.num.min<f32>(s.code_w() - 56.0, 860.0)
-        middle(mut v, "read:$path", w, 0.0) { mut v => markdown_in(mut v, "md", p.prose, w, link_base(s, name, rev)) }
+        middle(mut v, "read:$path", w, 0.0) { mut v => markdown_in(s, mut v, "md", p.prose, w, link_base(s, name, rev)) }
         return
     }
     if p.dir.is_empty() { blank(p.level_got, "Nothing here", mut v); return }
@@ -145,7 +145,7 @@ priv fn content(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
 }
 
 /// Links in the shown Markdown start from the folder it's in.
-priv fn link_base(s: State, name: str, rev: str) -> LinkBase { LinkBase { repo: name.clone(), rev: rev.clone(), dir: parent_of(s.page.blob_path) } }
+pub fn link_base(s: State, name: str, rev: str) -> LinkBase { LinkBase { repo: name.clone(), rev: rev.clone(), dir: parent_of(s.page.blob_path) } }
 
 priv fn card(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 10.0, clip_children: true }) }
 
@@ -184,7 +184,7 @@ priv fn readme(s: State, base: LinkBase, w: f32, most: u64, mut v: ui.View<Msg>)
         rule(mut v, "r")
         v.col("b", ui.Box { pad: ui.Insets { left: 20.0, top: 14.0, right: 20.0, bottom: 16.0 }, gap: 10.0 }) { mut v =>
             if p.prose.is_empty() { say(mut v, "w", "Loading…", 12.5, ui.FACE_REGULAR, FAINT); return }
-            markdown_in(mut v, "md", if p.more { p.prose } else { start }, inner, base)
+            markdown_in(s, mut v, "md", if p.more { p.prose } else { start }, inner, base)
             if cut && !p.more { v.row("on", ui.Box { justify: .Center, pad: ui.Insets { top: 2.0 } }) { mut v => push(mut v, "all", "Show the whole README", .Soft, true, .OnPage(.More(true))) } }
         }
     }

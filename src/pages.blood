@@ -679,6 +679,7 @@ pub fn State.visit(mut s: State, to: Place, record: bool) -> bool {
     s.cache_size = .None
     if s.prefs.resume && !(to is .Settings) { s.prefs.last = to.url(); s.save_prefs = true }
     s.need()
+    s.sync_pics()
     true
 }
 

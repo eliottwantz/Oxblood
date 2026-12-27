@@ -73,7 +73,7 @@ priv fn number_of(s: str) -> u64 {
     n
 }
 
-priv fn join_from(parts: Vec<str>, from: u64) -> str {
+pub fn join_from(parts: Vec<str>, from: u64) -> str {
     let out: str = ""
     for i in from..parts.len() { if i > from { out.push("/") }; out.push(parts[i]) }
     out

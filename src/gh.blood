@@ -6,7 +6,7 @@ namespace oxblood
 @derive(Copy, Eq, Show)
 pub enum Call {
     Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open, Diff, Merge, Status
-    Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar, Folk, News
+    Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar, Picture, Folk, News
 }
 
 /// One command for a worker. `seq` names the pull request view it belongs to, so an answer that

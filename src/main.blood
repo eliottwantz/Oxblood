@@ -11,7 +11,7 @@ priv fn now_s() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000_
 priv fn work(gh: str, cache: str, save: bool, jobs: std.sync.Channel<oxblood.Job>, answers: std.sync.Channel<oxblood.Answer>) needs { std.sys.Process, std.sys.Fs } {
     loop {
         let job = jobs.recv() ?? return
-        let a = if job.call is .Avatar { oxblood.run_avatar(cache, job) } else { oxblood.run_job(gh, job) }
+        let a = if job.call is .Avatar { oxblood.run_avatar(cache, job) } else if job.call is .Picture { oxblood.run_picture(gh, cache, job) } else { oxblood.run_job(gh, job) }
         if save { oxblood.save_answer(cache, a) }
         let _ = answers.send(a)
     }
@@ -98,8 +98,8 @@ priv fn step(
         let j = s.outbox[i].clone()
         i += 1
         // One that's here needn't queue behind slower requests.
-        if j.call is .Avatar && !cache.is_empty() {
-            if oxblood.saved_avatar(cache, j) is .Some(a) { s.take(a, false, mut cmds); continue }
+        if j.call.is_image() && !cache.is_empty() {
+            if oxblood.saved_image(cache, j) is .Some(a) { s.take(a, false, mut cmds); continue }
         }
         s.waiting += 1
         let _ = jobs.send(j.clone())
@@ -157,7 +157,7 @@ pub fn main() -> u8 {
                 mut s,
                 { s, mut sh =>
                     let title = s.title()
-                    sh.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: 1360.0, h: 860.0 }, min: .Some(ui.app.Size { w: 980.0, h: 600.0 }) } })
+                    sh.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: 1360.0, h: 860.0 }, min: .Some(ui.app.Size { w: 980.0, h: 600.0 }), toolbar: .Unified {} } })
                     sh.on_change { info => .Resize { w: info.w, h: info.h } }
                     if s.waiting > 0 || !shots.is_empty() { sh.every("poll", std.time.millis(50), .Tick) } else if s.is_live() || s.now < s.run.watch { sh.every("live", std.time.seconds(2), .Tick) } else { sh.every("idle", std.time.seconds(30), .Tick) }
                 },
@@ -183,8 +183,19 @@ pub fn main() -> u8 {
                 for f in s.faces.clone() {
                     if f.file.is_empty() { continue }
                     let id = ui.ImageId.none()
-                    if oxblood.read_avatar(f.file) is .Some(p) { let _ = r.with_window(ui.app.MAIN) { mut w => id = w.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64()) } }
+                    if oxblood.read_image(f.file) is .Some(p) { let _ = r.with_window(ui.app.MAIN) { mut w => id = w.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64()) } }
                     let _ = r.send(mut s, ui.app.MAIN, .Drawn { url: f.url.clone(), image: id }, { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs, saved) })
+                }
+                for p in s.pics.clone() {
+                    if p.file.is_empty() { continue }
+                    let id = ui.ImageId.none()
+                    let (w, h): (f32, f32) = (0.0, 0.0)
+                    if oxblood.read_image(p.file) is .Some(i) { w = i.w.to_f32(); h = i.h.to_f32(); let _ = r.with_window(ui.app.MAIN) { mut x => id = x.upload_image(i.pixels, i.w.to_u64(), i.h.to_u64()) } }
+                    let _ = r.send(mut s, ui.app.MAIN, .Pictured { key: p.key.clone(), image: id, w, h }, { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs, saved) })
+                }
+                if s.spent.len() > 0 {
+                    let old = std.mem.take(mut s.spent)
+                    let _ = r.with_window(ui.app.MAIN) { mut w => for id in old { w.release_image(id) } }
                 }
                 // Accents and input methods need to know where our own text boxes have their caret.
                 let next = s.caret_at()

@@ -212,3 +212,42 @@ test "what you type finds file names before folders" {
     assert ranked("src/view.blood", "view") < ranked("src/page_view.blood", "view") && ranked("src/page_view.blood", "view") < ranked("view/a.txt", "view")
     assert ranked("src/page_view.blood", "pgvw") < 999_999 && ranked("src/a.blood", "xyz") == 999_999 && ranked("src/view.blood", "src view") < 999_999
 }
+
+priv fn pic_runs(t: str) -> Vec<Run> { let (m, c) = mask_code(t); [r.clone() for r in rich_runs(m, c, "") if !r.pic.is_empty()] }
+
+test "pictures read from Markdown and HTML, with the size they ask for" {
+    let a = pic_runs(drop_tags("x <img width=\"2400\" height='20' alt=\"a [b]\" src=\"https://github.com/user-attachments/assets/u\" /> y"))
+    assert a.len() == 1 && a[0].pic == "https://github.com/user-attachments/assets/u" && a[0].text == "a b" && a[0].ask == PicSize { w: 2400.0, h: 20.0 }
+    assert pic_runs(drop_tags("<img src=u width=50%>"))[0].ask == PicSize { w: -0.5, h: 0.0 }
+    let b = pic_runs("[![CI](img)](https://x/y) ![pic](z)")
+    assert b.len() == 2 && b[0].link == "https://x/y" && b[0].pic == "img" && b[1].text == "pic" && b[1].link.is_empty()
+    assert pic_runs("`![a](b)`").is_empty()
+}
+
+test "only pictures GitHub hosts are fetched" {
+    let up = "https://github.com/user-attachments/assets/u"
+    let base: Option<LinkBase> = .Some(LinkBase { repo: "o/r", rev: "main", dir: "docs" })
+    assert pic_key(up, .None) == .Some(up.clone())
+    assert pic_key("https://github.com/o/r/blob/v1/a%20b/c.png?raw=true", .None) == .Some("repos/o/r/contents/a%20b/c.png?ref=v1")
+    assert pic_key("../x.png", base) == .Some("repos/o/r/contents/x.png?ref=main") && pic_key("x.png", .None) is .None
+    for x in ["https://x.io/a.png", "http://github.com/user-attachments/assets/u", "https://x.io/github.com/user-attachments/assets/u", "https://evilgithubusercontent.com/a.png", "https://github.com/o/r/pull/3", "https://user-images.githubusercontent.com/a.svg?x", "-X.png"] { assert pic_key(x, .None) is .None }
+    let found: Vec<str> = []
+    pics_in("![a]($up) ![b]($up)\n```\n![c](https://github.com/user-attachments/assets/v)\n```", .None, mut found)
+    assert found == [up]
+}
+
+test "a picture fits its room and keeps its shape" {
+    let p = Pic { key: "k", w: 1000.0, h: 500.0 }
+    assert pic_fit(p, PicSize {}, 800.0) == (800.0, 400.0) && pic_fit(p, PicSize { w: 200.0 }, 800.0) == (200.0, 100.0)
+    assert pic_fit(p, PicSize { w: -0.5 }, 800.0) == (400.0, 200.0) && pic_fit(p, PicSize { h: 100.0 }, 800.0) == (200.0, 100.0)
+    assert pic_fit(Pic { key: "k" }, PicSize { w: 1600.0, h: 800.0 }, 800.0) == (800.0, 400.0)
+    assert pic_pixels(3440, 1000) == (1720, 500) && pic_pixels(800, 600) == (800, 600)
+    let (w, h) = pic_pixels(1000, 40_000)
+    assert w.to_u64() * h.to_u64() <= 12_000_000 && w < 1000
+}
+
+test "a picture in a comment on a line is a line of its own" {
+    let ls = note_flow("before\n![a](u)\n\nafter", 600.0, "")
+    assert ls.len() == 3 && ls[0][0].text == "before" && ls[1][0].pic == "u" && ls[2][0].text == "after"
+    assert note_flow("![a](u)", 600.0, "").len() == 1
+}

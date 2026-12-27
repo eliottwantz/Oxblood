@@ -6,7 +6,7 @@ pub const SIDE_W: f32 = 300.0
 pub const FILES_W: f32 = 264.0
 /// The strip with the window's own close, minimize and zoom buttons, the page's title and what it
 /// can do; it also drags the window.
-pub const TOP_H: f32 = 36.0
+pub const TOP_H: f32 = 52.0
 /// What's under the title of a pull request or a run, and a repository's tabs.
 pub const HEAD_H: f32 = 70.0
 pub const TABS_H: f32 = 37.0
@@ -189,6 +189,8 @@ pub enum Msg {
     ClearNotice
     /// An avatar is ready to draw. One that couldn't be read has no image.
     Drawn { url: str, image: ui.ImageId }
+    /// The same for a picture, with its size.
+    Pictured { key: str, image: ui.ImageId, w: f32, h: f32 }
 }
 
 /// Someone's avatar. `file` is where it's saved once it's here, and `image` is set once it's drawn from.
@@ -275,6 +277,9 @@ pub struct State {
     pub run: RunPage = RunPage {}
     pub kept: Vec<Kept> = []
     pub faces: Vec<Face> = []
+    pub pics: Vec<Pic> = []
+    /// Images no page shows anymore, for `main` to free.
+    pub spent: Vec<ui.ImageId> = []
     /// When running things were last asked about.
     pub polled: i64 = 0
     /// The checks card lists the ones that passed too.
@@ -512,13 +517,25 @@ pub fn plain_body(s: str) -> str {
     drop_tags(out.replace("\r", "")).trim()
 }
 
-const TAGS: [str; 30] = [
+const TAGS: [str; 36] = [
     "picture", "source", "img", "sub", "sup", "br", "details", "summary", "p", "div", "span", "a", "b", "i", "em"
     "strong", "kbd", "code", "pre", "ul", "ol", "li", "table", "tr", "td", "th", "tbody", "thead", "hr", "blockquote"
+    "h1", "h2", "h3", "h4", "h5", "h6"
 ]
 
+/// An attribute of an HTML tag, or "".
+priv fn attr(tag: str, name: str) -> str {
+    let low = tag.lower().replace("\n", " ")
+    let at = (low.find(" $name=") ?? return "") + name.len() + 2
+    if at >= tag.len() || low.len() != tag.len() { return "" }
+    let q = tag.byte(at)
+    if q == '"' || q == '\'' { return tag[at + 1..tag.find_from(if q == '"' { "\"" } else { "'" }, at + 1) ?? tag.len()].clone() }
+    let end = low.find_from(" ", at) ?? tag.len()
+    tag[at..end].clone().replace("/", "")
+}
+
 /// Text without the HTML tags GitHub allows. Code between backticks and anything that isn't one of
-/// those tags, like `Vec<T>`, stays. An image reads as its alt text.
+/// those tags, like `Vec<T>`, stays. An image is written the way Markdown does, with its size as the title.
 pub fn drop_tags(s: str) -> str {
     let out: str = ""
     let at: u64 = 0
@@ -538,10 +555,16 @@ pub fn drop_tags(s: str) -> str {
         if !known { at += 1; continue }
         out.push(s[from..at])
         let ends_block = name == "summary" || name == "p" || name == "div" || name == "li" || name == "tr"
+        if name.len() == 2 && name.byte(0) == 'h' && name != "hr" {
+            out.push("\n")
+            if s.byte(at + 1) != '/' { out.push("######"[0..std.num.min((name.byte(1) - '0').to_u64(), 6)]); out.push(" ") }
+        }
         if name == "br" || (ends_block && s.byte(at + 1) == '/') { out.push("\n") }
         if name == "img" {
-            let a = (s.find_from("alt=\"", at) ?? end) + 5
-            if a < end { out.push(s[a..s.find_from("\"", a) ?? end]) }
+            let tag = s[at..end].clone()
+            let alt = attr(tag, "alt").replace("[", "").replace("]", "").replace("\n", " ")
+            let src = attr(tag, "src").replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+            out.push(if src.is_empty() { alt } else { "![$alt]($src \"=${attr(tag, "width")}x${attr(tag, "height")}\")" })
         }
         at = end + 1
         from = at
@@ -590,13 +613,13 @@ pub fn thread_h(s: State, t: Thread) -> f32 {
     if !thread_open(s, t) { return 44.0 }
     let h: f32 = 12.0 + 38.0 + 8.0
     for c in t.comments.nodes {
-        h += 20.0 + note_flow(plain_body(c.body), s.note_w() - 24.0, s.pr_repo()).len().to_f32() * NOTE_LINE_H + 10.0
+        h += 20.0 + s.note_h(plain_body(c.body)) + 10.0
     }
     h
 }
 
 pub fn draft_h(s: State, d: Draft) -> f32 {
-    12.0 + 20.0 + note_flow(d.body, s.note_w() - 24.0, s.pr_repo()).len().to_f32() * NOTE_LINE_H + 38.0 + 8.0
+    12.0 + 20.0 + s.note_h(d.body) + 38.0 + 8.0
 }
 
 // ---- Changing it ----
@@ -891,7 +914,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Back => s.retrace(true)
         .Forward => s.retrace(false)
         .Poll => s.poll()
-        .OnPage(op) => s.page_op(op)
+        .OnPage(op) => { s.page_op(op); s.sync_pics() }
         .Pref(op) => {
             let was = s.side_w()
             s.prefs.change(op)
@@ -1222,6 +1245,12 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.outbox.push(move job)
         }
         .ClearNotice => s.notice = ""
+        .Pictured { key, image, w, h } => {
+            let here = false
+            for p in mut s.pics { if p.key == key { p.file = ""; p.image = image; p.w = w; p.h = h; p.lost = image.is_none(); here = true } }
+            if !here && !image.is_none() { s.spent.push(image) }
+            s.relist(false)
+        }
         .Drawn { url, image } => for f in mut s.faces { if f.url == url { f.image = image; f.file = "" } }
     }
 }
@@ -1241,6 +1270,11 @@ pub fn answer(mut s: State, a: Answer, mut cmds: ui.Cmds<Msg>) {
 
 /// `same` means it says what an earlier answer already did.
 pub fn State.take(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
+    s.take_in(a, same, mut cmds)
+    if a.call is .Detail || a.call is .Blob || a.call is .Releases { s.sync_pics() }
+}
+
+priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
     let why = if a.ok { "" } else { failure_text(a.out, a.err) }
     match a.call {
         .Inbox => {
@@ -1423,6 +1457,7 @@ pub fn State.take(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
             // One that didn't come is asked for again the next time its owner shows up.
             if a.ok { for f in mut s.faces { if f.url == a.key { f.file = a.out.clone() } } } else { s.faces.retain { f => f.url != a.key || !f.image.is_none() } }
         }
+        .Picture => s.take_pic(a)
         .Open => if !a.ok { s.notice = why.clone() }
         _ => {
             s.take_page(a, why, same)

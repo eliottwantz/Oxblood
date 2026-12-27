@@ -81,9 +81,10 @@ test "unlink keeps a link's text" {
 test "drop_tags removes HTML but keeps code and generics" {
     assert drop_tags("<sub>Effort: <b>low</b></sub>") == "Effort: low"
     assert drop_tags("Vec<T> and `<b>` and <alias> a < b") == "Vec<T> and `<b>` and <alias> a < b"
-    assert drop_tags("<picture><source srcset=\"x\"><img src=\"u\" alt=\"High\"></picture> bug<br/>next") == "High bug\nnext"
+    assert drop_tags("<picture><source srcset=\"x\"><img src=\"u\" alt=\"High\"></picture> bug<br/>next") == "![High](u \"=x\") bug\nnext"
     assert drop_tags("<details><summary>More</summary>text</details>") == "More\ntext"
     assert drop_tags("ends <") == "ends <"
+    assert drop_tags("a<h2 align=\"center\">T</h2>b<hr>") == "a\n## T\nb"
 }
 
 priv fn at(n: u64, p: u64) -> StackEntry { StackEntry { position: p, pr: .Some(StackPr { number: n }) } }
@@ -352,4 +353,21 @@ test "a number that's an issue opens on GitHub and leaves you where you were" {
     go(mut s, [.OpenPr(PrRef { repo: "o/r", number: 9 })])
     answer(mut s, Answer { call: .Detail, seq: s.seq, ok: false, out: gone, err: "" }, mut cmds)
     assert s.pr == .Some(PrRef { repo: "o/r", number: 9 }) && s.error.contains("Could not resolve")
+}
+
+test "a page's pictures are asked for once and let go with it" {
+    let s = opened("them")
+    let cmds = ui.Cmds.new<Msg>()
+    s.place = .Pr(PrRef { repo: "o/r", number: 7 })
+    let up = "https://github.com/user-attachments/assets/u"
+    s.detail = .Some(Detail { id: "PR", number: 7, state: "OPEN", head: "abc", body: "<img src=\"$up\">" })
+    for _i in 0..2 { s.sync_pics() }
+    assert s.pics.len() == 1 && s.outbox.len() == 1 && s.outbox[0].call is .Picture
+    answer(mut s, Answer { call: .Picture, seq: 0, ok: true, out: "/f", err: "", key: up.clone() }, mut cmds)
+    assert s.pics[0].file == "/f"
+    go(mut s, [.Go(.Home)])
+    assert s.pics.is_empty()
+    // One that comes too late is freed.
+    go(mut s, [.Pictured { key: up.clone(), image: ui.ImageId { raw: 3 }, w: 1.0, h: 1.0 }])
+    assert s.spent.len() == 1
 }

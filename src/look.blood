@@ -171,8 +171,39 @@ pub fn run_line(mut v: ui.View<Msg>, ix: u64, line: Vec<Run>, h: f32, look: Look
 }
 
 /// Text from `mask_code` that fills `width` points and wraps, with its code on a background.
-priv fn rich(mut v: ui.View<Msg>, key: str, text: str, codes: Vec<str>, width: f32, look: Look) {
+priv fn rich(s: State, mut v: ui.View<Msg>, key: str, text: str, codes: Vec<str>, width: f32, look: Look) {
     let runs = rich_runs(text, codes, look.repo)
+    let pictured = false
+    for r in runs { if s.pic_of(r, look.base) is .Some(_) { pictured = true } }
+    if !pictured { words(mut v, key, [pic_text(r) for r in runs], width, look); return }
+    // Text and pictures take turns, and pictures that fit beside each other share a row.
+    v.col(key, ui.Box { gap: PIC_GAP }) { mut v =>
+        let i: u64 = 0
+        let n: u64 = 0
+        while i < runs.len() {
+            n += 1
+            let said: Vec<Run> = []
+            while i < runs.len() && s.pic_of(runs[i], look.base) is .None { said.push(pic_text(runs[i])); i += 1 }
+            let blank = true
+            for r in said { if !r.text.trim().is_empty() { blank = false } }
+            if !blank { words(mut v, "t$n", said, width, look) }
+            let row: Vec<(Pic, Run, (f32, f32))> = []
+            let used: f32 = 0.0
+            while i < runs.len() {
+                if runs[i].pic.is_empty() && runs[i].text.trim().is_empty() { i += 1; continue }
+                let .Some(p) = s.pic_of(runs[i], look.base) else { break }
+                let size = pic_fit(p, runs[i].ask, width)
+                if row.len() > 0 && used + size.0 > width { break }
+                used += size.0 + PIC_GAP
+                row.push((p.clone(), runs[i].clone(), size))
+                i += 1
+            }
+            if row.len() > 0 { v.row("p$n", ui.Box { gap: PIC_GAP, align: .Start }) { mut v => for k in 0..row.len() { picture(mut v, k, row[k].0, row[k].1, row[k].2, look.base) } } }
+        }
+    }
+}
+
+priv fn words(mut v: ui.View<Msg>, key: str, runs: Vec<Run>, width: f32, look: Look) {
     let plain = true
     for r in runs { if r.code || r.bold || !r.link.is_empty() { plain = false } }
     if plain {
@@ -190,14 +221,14 @@ priv fn rich(mut v: ui.View<Msg>, key: str, text: str, codes: Vec<str>, width: f
 
 /// Markdown from outside a repository's files, whose links are all whole addresses. A bare `#12` in it
 /// is one of `repo`.
-pub fn markdown(mut v: ui.View<Msg>, key: str, text: str, width: f32, repo: str) { markdown_as(mut v, key, text, width, Look { repo: repo.clone() }) }
+pub fn markdown(s: State, mut v: ui.View<Msg>, key: str, text: str, width: f32, repo: str) { markdown_as(s, mut v, key, text, width, Look { repo: repo.clone() }) }
 
 /// Markdown from a repository's file. As on github.com, a bare `#12` in it is only text.
-pub fn markdown_in(mut v: ui.View<Msg>, key: str, text: str, width: f32, base: LinkBase) { markdown_as(mut v, key, text, width, Look { base: .Some(base.clone()) }) }
+pub fn markdown_in(s: State, mut v: ui.View<Msg>, key: str, text: str, width: f32, base: LinkBase) { markdown_as(s, mut v, key, text, width, Look { base: .Some(base.clone()) }) }
 
 /// A light Markdown reading: headings, lists, quotes, links, bold, code blocks and inline code.
 /// Anything else is text. `width` is the room it has.
-priv fn markdown_as(mut v: ui.View<Msg>, key: str, text: str, width: f32, usual: Look) {
+priv fn markdown_as(s: State, mut v: ui.View<Msg>, key: str, text: str, width: f32, usual: Look) {
     v.col(key, ui.Box { gap: 6.0 }) { mut v =>
         let code: str = ""
         let fenced = false
@@ -223,27 +254,27 @@ priv fn markdown_as(mut v: ui.View<Msg>, key: str, text: str, width: f32, usual:
             while i < clean.len() && clean.byte(i) == '#' { i += 1 }
             // `#12` starts a sentence, not a heading.
             if i > 0 && i < 7 && clean[i..].starts_with(" ") {
-                rich(mut v, "h$n", clean[i..].trim(), codes, width, Look { size: if i == 1 { 18.0 } else { 15.0 }, face: ui.FACE_SEMIBOLD, ..usual.clone() })
+                rich(s, mut v, "h$n", clean[i..].trim(), codes, width, Look { size: if i == 1 { 18.0 } else { 15.0 }, face: ui.FACE_SEMIBOLD, ..usual.clone() })
             } else if clean.starts_with("- ") || clean.starts_with("* ") {
                 let inset: f32 = if raw.starts_with("  ") { 20.0 } else { 2.0 }
                 v.row("l$n", ui.Box { gap: 8.0, pad: ui.Insets { left: inset } }) { mut v =>
                     if task_of(clean[2..]) is .Some((done, what)) {
                         check_box(mut v, "k", done)
-                        rich(mut v, "t", what, codes, width - inset - 23.0, usual)
+                        rich(s, mut v, "t", what, codes, width - inset - 23.0, usual)
                     } else {
                         say(mut v, "b", "•", 13.0, ui.FACE_REGULAR, FAINT)
-                        rich(mut v, "t", clean[2..], codes, width - inset - 16.0, usual)
+                        rich(s, mut v, "t", clean[2..], codes, width - inset - 16.0, usual)
                     }
                 }
             } else if clean.starts_with("|") {
-                table_row(mut v, "r$n", clean, codes, width, usual)
+                table_row(s, mut v, "r$n", clean, codes, width, usual)
             } else if clean.starts_with(">") {
                 v.row("q$n", ui.Box { gap: 10.0 }) { mut v =>
                     v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) })
-                    if callout(clean[1..].trim()) is .Some(name) { say(mut v, "t", name, 13.0, ui.FACE_SEMIBOLD, TEXT) } else { rich(mut v, "t", clean[1..].trim(), codes, width - 13.0, Look { color: MUTED, ..usual.clone() }) }
+                    if callout(clean[1..].trim()) is .Some(name) { say(mut v, "t", name, 13.0, ui.FACE_SEMIBOLD, TEXT) } else { rich(s, mut v, "t", clean[1..].trim(), codes, width - 13.0, Look { color: MUTED, ..usual.clone() }) }
                 }
             } else {
-                rich(mut v, "p$n", clean, codes, width, usual)
+                rich(s, mut v, "p$n", clean, codes, width, usual)
             }
         }
         if !code.is_empty() { code_block(mut v, "end", code) }
@@ -271,7 +302,7 @@ pub fn check_box(mut v: ui.View<Msg>, key: str, done: bool) {
 }
 
 /// A table row as equal columns. The `|---|` line under a heading draws as a rule.
-priv fn table_row(mut v: ui.View<Msg>, key: str, l: str, codes: Vec<str>, width: f32, look: Look) {
+priv fn table_row(s: State, mut v: ui.View<Msg>, key: str, l: str, codes: Vec<str>, width: f32, look: Look) {
     if l.replace("|", "").replace("-", "").replace(":", "").trim().is_empty() { rule(mut v, key); return }
     v.row(key, ui.Box { gap: 14.0 }) { mut v =>
         let i: u64 = 0
@@ -281,7 +312,7 @@ priv fn table_row(mut v: ui.View<Msg>, key: str, l: str, codes: Vec<str>, width:
         let cells: Vec<str> = [c.trim() for c in inner.split("|")]
         let n = cells.len().to_f32()
         for cell in cells {
-            v.col("$i", ui.Box {}) { mut v => rich(mut v, "t", cell, shown, (width - 14.0 * (n - 1.0)) / n, Look { size: 12.5, ..look.clone() }) }
+            v.col("$i", ui.Box {}) { mut v => rich(s, mut v, "t", cell, shown, (width - 14.0 * (n - 1.0)) / n, Look { size: 12.5, ..look.clone() }) }
             i += 1
         }
     }

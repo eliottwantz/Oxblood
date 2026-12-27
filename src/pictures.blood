@@ -1,0 +1,178 @@
+/// The pictures in Markdown: which ones are fetched, how big they're drawn, and drawing them.
+///
+/// Only what GitHub itself hosts is fetched. Any other address would tell its server who reads the
+/// page and when, so that picture stays a link.
+namespace oxblood
+
+/// A picture on the open page. `file` is where it's saved once it's here, and `image` is set once
+/// it's drawn from.
+pub struct Pic { pub key: str, pub file: str = "", pub image: ui.ImageId = ui.ImageId.none(), pub w: f32 = 0.0, pub h: f32 = 0.0, pub lost: bool = false }
+
+/// The size asked for beside a picture. Zero is unsaid, and a width below zero is a part of the room.
+@derive(Copy, Eq, Show)
+pub struct PicSize { pub w: f32 = 0.0, pub h: f32 = 0.0 }
+
+const PIC_GAP: f32 = 8.0
+/// The tallest a picture gets in a comment on a line, where it pushes the code apart.
+const NOTE_PIC_H: f32 = 420.0
+
+/// What `gh api` calls the picture at `url`, or `None` for one that isn't fetched. `base` is the
+/// Markdown file it's in, if it's in one.
+pub fn pic_key(url: str, base: Option<LinkBase>) -> Option<str> {
+    let end = std.num.min(url.find("?") ?? url.len(), url.find("#") ?? url.len())
+    // Blood draws no text in an SVG, which is most of what badges are.
+    if url[0..end].lower().ends_with(".svg") { return .None }
+    if !url.contains("://") {
+        let .Some(b) = base else { return .None }
+        return .Some(contents(b.repo, b.rev, path_from(b.dir, url) ?? return .None))
+    }
+    if !url.starts_with("https://") { return .None }
+    let rest = url[8..].clone()
+    let slash = rest.find("/") ?? return .None
+    let host = rest[0..slash].lower()
+    if host.ends_with(".githubusercontent.com") { return .Some(url.clone()) }
+    if host != "github.com" { return .None }
+    if rest.starts_with("github.com/user-attachments/assets/") { return .Some(url.clone()) }
+    let plain: str = ""
+    std.enc.push_percent_decode(mut plain, rest[slash + 1..end - 8]) ?? return .None
+    let parts: Vec<str> = [p.clone() for p in plain.split("/") if !p.is_empty()]
+    if parts.len() < 5 { return .None }
+    let repo = "${parts[0]}/${parts[1]}"
+    if !is_repo(repo) { return .None }
+    if parts[2] == "assets" { return .Some(url.clone()) }
+    if parts[2] == "blob" || parts[2] == "raw" { .Some(contents(repo, parts[3], join_from(parts, 4))) } else { .None }
+}
+
+priv fn contents(repo: str, rev: str, path: str) -> str { "repos/$repo/contents/${enc_path(path)}${if rev.is_empty() { "" } else { "?ref=${enc_path(rev)}" }}" }
+
+pub fn pic_job(key: str) -> Job { Job { call: .Picture, seq: 0, args: ["api", "-H", "Accept: application/vnd.github.raw", key.clone()], key: key.clone() } }
+
+/// The pictures a text has, by what `pic_key` calls them.
+pub fn pics_in(text: str, base: Option<LinkBase>, mut to: Vec<str>) {
+    let fenced = false
+    for l in text.lines() {
+        if l.trim().starts_with("```") { fenced = !fenced }
+        if fenced || !l.contains("![") { continue }
+        let (masked, codes) = mask_code(l)
+        for r in rich_runs(masked, codes, "") {
+            if r.pic.is_empty() { continue }
+            if pic_key(r.pic, base) is .Some(k) { if !to.contains(k) { to.push(k.clone()) } }
+        }
+    }
+}
+
+/// The pictures of the open page.
+priv fn State.wanted_pics(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.detail is .Some(d) {
+        pics_in(plain_body(d.body), .None, mut out)
+        for r in d.reviews.nodes { pics_in(plain_body(r.body), .None, mut out) }
+        for c in d.comments.nodes { pics_in(plain_body(c.body), .None, mut out) }
+        for t in d.threads.nodes { for c in t.comments.nodes { pics_in(plain_body(c.body), .None, mut out) } }
+        return out
+    }
+    let p = s.page
+    match s.place {
+        .Repo { name, tab: .Code, rev, .. } => {
+            let whole = s.on_file() || p.more || s.prefs.readme == 0
+            // A line of more columns than the page has counts for less, so this never stops short of what's shown.
+            pics_in(if whole { p.prose } else { first_lines(p.prose, s.prefs.readme, 400).0 }, .Some(link_base(s, name, rev)), mut out)
+        }
+        .Repo { tab: .Releases, path, .. } => {
+            for i in 0..p.releases.len() { if p.releases[i].tag_name == path || (path.is_empty() && i == 0) { pics_in(plain_body(p.releases[i].body ?? ""), .None, mut out) } }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Asks for the open page's pictures, once each, and lets go of those from the page before.
+pub fn State.sync_pics(mut s: State) {
+    let want = s.wanted_pics()
+    for p in s.pics { if !want.contains(p.key) && !p.image.is_none() { s.spent.push(p.image) } }
+    s.pics.retain { p => want.contains(p.key) }
+    for k in want {
+        let here = false
+        for p in s.pics { if p.key == k { here = true } }
+        if here { continue }
+        s.pics.push(Pic { key: k.clone() })
+        s.outbox.push(pic_job(k))
+    }
+}
+
+/// A picture's file came, or it can't be had.
+pub fn State.take_pic(mut s: State, a: Answer) {
+    for p in mut s.pics { if p.key == a.key { if a.ok { p.file = a.out.clone() } else { p.lost = true } } }
+    if !a.ok { s.relist(false) }
+}
+
+/// The picture of a run, unless it's to be drawn as a link.
+pub fn State.pic_of(s: State, r: Run, base: Option<LinkBase>) -> Option<Pic> {
+    if r.pic.is_empty() { return .None }
+    let key = pic_key(r.pic, base) ?? return .None
+    for p in s.pics { if p.key == key { return if p.lost { .None } else { .Some(p.clone()) } } }
+    .None
+}
+
+/// How big a picture is drawn in `room` points: the size it asks for, or its own, and never wider.
+pub fn pic_fit(p: Pic, ask: PicSize, room: f32) -> (f32, f32) {
+    let known = p.w > 0.0 && p.h > 0.0
+    // Until it's here, what it asks for is the best guess at its shape.
+    let (w, h): (f32, f32) = if known { (p.w, p.h) } else if ask.w > 0.0 && ask.h > 0.0 { (ask.w, ask.h) } else { (300.0, 120.0) }
+    let wide = if ask.w > 0.0 { ask.w } else if ask.w < 0.0 { 0.0 - ask.w * room } else if ask.h > 0.0 { ask.h * w / h } else { w }
+    let fit = std.num.max<f32>(std.num.min<f32>(wide, room), 1.0)
+    (fit, std.num.max<f32>(fit * h / w, 1.0))
+}
+
+/// The same in a comment on a line, where it can't be as tall.
+priv fn note_fit(p: Pic, ask: PicSize, room: f32) -> (f32, f32) {
+    let (w, h) = pic_fit(p, ask, room)
+    if h > NOTE_PIC_H { (w * NOTE_PIC_H / h, NOTE_PIC_H) } else { (w, h) }
+}
+
+/// A run whose picture can't be drawn, as a link to it.
+pub fn pic_text(r: Run) -> Run {
+    if r.pic.is_empty() { return r.clone() }
+    Run { code: false, text: if r.text.trim().is_empty() { "Image" } else { r.text.clone() }, bold: r.bold, link: if r.link.is_empty() { r.pic.clone() } else { r.link.clone() } }
+}
+
+pub fn picture(mut v: ui.View<Msg>, ix: u64, p: Pic, r: Run, size: (f32, f32), base: Option<LinkBase>) {
+    let to: Option<Msg> = if !r.link.is_empty() { link_msg(r.link, base) } else if is_web(r.pic) { .Some(.OpenUrl(r.pic.clone())) } else if base is .Some(b) && path_from(b.dir, r.pic) is .Some(path) {
+        .Some(.OpenUrl("https://github.com/${b.repo}/blob/${enc_path(if b.rev.is_empty() { "HEAD" } else { b.rev })}/${enc_path(path)}"))
+    } else { .None }
+    v.stack_ix(ix, ui.Box { w: .Fixed(size.0), h: .Fixed(size.1), style: v.style(ui.Style { radius: 6.0, bg: if p.image.is_none() { .Some(rgb(RAISED)) } else { .None }, clip_children: true }) }) { mut v =>
+        if to is .Some(m) { v.on_click(m.clone()); v.describe_click_label(if r.text.trim().is_empty() { "Image" } else { r.text }) }
+        if !p.image.is_none() { v.image("i", ui.Size { w: size.0, h: size.1 }, p.image) } else if size.0 > 110.0 && size.1 > 24.0 { say(mut v, "w", "Loading image…", 12.0, ui.FACE_REGULAR, FAINT) }
+    }
+}
+
+/// A comment on a line, as the lines and pictures `note_flow` finds and how high each is.
+pub fn State.note_lines(s: State, body: str) -> Vec<(Vec<Run>, f32)> {
+    let room = s.note_w() - 24.0
+    let out: Vec<(Vec<Run>, f32)> = []
+    for l in note_flow(body, room, s.pr_repo()) {
+        let h = NOTE_LINE_H
+        if l.len() == 1 && s.pic_of(l[0], .None) is .Some(p) { h = note_fit(p, l[0].ask, room).1 + PIC_GAP }
+        out.push((l.clone(), h))
+    }
+    out
+}
+
+pub fn State.note_h(s: State, body: str) -> f32 {
+    let h: f32 = 0.0
+    for l in s.note_lines(body) { h += l.1 }
+    h
+}
+
+/// Draws what `note_h` measured.
+pub fn note(s: State, body: str, mut v: ui.View<Msg>) {
+    let lines = s.note_lines(body)
+    v.col("body", ui.Box {}) { mut v =>
+        for i in 0..lines.len() {
+            let (l, h) = lines[i]
+            if l.len() == 1 && s.pic_of(l[0], .None) is .Some(p) {
+                v.col_ix(i, ui.Box { h: .Fixed(h), justify: .Center }) { mut v => picture(mut v, 0, p, l[0], note_fit(p, l[0].ask, s.note_w() - 24.0), .None) }
+            } else { run_line(mut v, i, [pic_text(r) for r in l], NOTE_LINE_H, Look {}) }
+        }
+    }
+}

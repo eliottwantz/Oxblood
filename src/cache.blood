@@ -1,5 +1,5 @@
 /// What the app keeps on disk to open faster: the last answers about pull requests and repository
-/// lists, and avatars. All of it can be fetched again, so it's fine to delete.
+/// lists, avatars, and the pictures of descriptions and comments. All of it can be fetched again, so it's fine to delete.
 namespace oxblood
 
 pub fn cache_path() -> str needs { std.sys.Env } { "${std.sys.Env.var("HOME") ?? "."}/Library/Caches/Oxblood" }
@@ -29,18 +29,21 @@ pub fn save_answer(dir: str, a: Answer) needs { std.sys.Fs } {
     std.sys.Fs.write_atomic(answer_path(dir, a.key), a.out) ?? return
 }
 
-priv fn avatar_at(dir: str, job: Job) -> Answer { Answer { call: .Avatar, seq: 0, ok: true, out: "$dir/avatars/${name_for(job.key)}", err: "", key: job.key.clone() } }
+/// An avatar or a picture is a file of its own, rather than an answer.
+pub fn Call.is_image(c: Call) -> bool { c is .Avatar || c is .Picture }
 
-/// Where the avatar a job names is, when it's already on disk.
-pub fn saved_avatar(dir: str, job: Job) -> Option<Answer> needs { std.sys.Fs } {
-    let a = avatar_at(dir, job)
+priv fn image_at(dir: str, job: Job) -> Answer { Answer { call: job.call, seq: 0, ok: true, out: "$dir/${if job.call is .Avatar { "avatars" } else { "pictures" }}/${name_for(job.key)}", err: "", key: job.key.clone() } }
+
+/// Where the image a job names is, when it's already on disk.
+pub fn saved_image(dir: str, job: Job) -> Option<Answer> needs { std.sys.Fs } {
+    let a = image_at(dir, job)
     if std.sys.Fs.exists(a.out) ?? false { .Some(move a) } else { .None }
 }
 
 /// Fetches the avatar a job names, unless it's on disk, and answers with where it is.
 pub fn run_avatar(dir: str, job: Job) -> Answer needs { std.sys.Fs, std.sys.Process } {
-    if saved_avatar(dir, job) is .Some(a) { return a.clone() }
-    let done = avatar_at(dir, job)
+    if saved_image(dir, job) is .Some(a) { return a.clone() }
+    let done = image_at(dir, job)
     let (url, path) = (job.key.clone(), done.out.clone())
     let lost = Answer { ok: false, out: "", ..done.clone() }
     std.sys.Fs.make_dir_all("$dir/avatars") ?? return lost
@@ -54,10 +57,56 @@ pub fn run_avatar(dir: str, job: Job) -> Answer needs { std.sys.Fs, std.sys.Proc
     done
 }
 
-/// An avatar's pixels, as RGBA. One that can't be read is removed, so it's fetched again.
-pub fn read_avatar(path: str) -> Option<image.Image> needs { std.sys.Fs } {
+/// The widest a picture is drawn, on a screen with two pixels to the point.
+const PIC_W: u32 = 1720
+const PIC_PIXELS: u64 = 12_000_000
+const PIC_BYTES: u64 = 40_000_000
+
+/// Fetches the picture a job names, unless it's on disk, and answers with where it is. `gh` does it,
+/// because what's attached to a private repository needs your sign-in. A picture with more pixels
+/// than the page can show is saved smaller, so that reading it back is quick.
+pub fn run_picture(gh: str, dir: str, job: Job) -> Answer needs { std.sys.Fs, std.sys.Process } {
+    if saved_image(dir, job) is .Some(a) { return a.clone() }
+    let done = image_at(dir, job)
+    let lost = Answer { ok: false, out: "", ..done.clone() }
+    std.sys.Fs.make_dir_all("$dir/pictures") ?? return lost
+    let part = "${done.out}.part"
+    // The shell only sends what `gh` prints to a file. Everything else reaches it as an argument.
+    let cmd = std.sys.command("/bin/sh")
+    for a in ["-c", "g=$$1; p=$$2; shift 2; exec \"$$g\" \"$$@\" > \"$$p\"", "sh", gh.clone(), part.clone()] { std.sys.arg(mut cmd, a) }
+    for a in job.args { std.sys.arg(mut cmd, a) }
+    cmd.timeout_ns = 60_000_000_000
+    let ok = try { std.sys.Process.run_status(cmd)?.status is .Code(0) } catch { std.sys.IoError { .. } => false }
+    if !ok || !shrink(part) { std.sys.Fs.remove(part) ?? (); return lost }
+    std.sys.Fs.rename(part, done.out) ?? return lost
+    done
+}
+
+/// Saves a picture again at the size the page needs. False when it isn't one Blood can read.
+priv fn shrink(path: str) -> bool needs { std.sys.Fs } {
+    if (std.sys.Fs.stat(path) ?? return false).len > PIC_BYTES { return false }
+    let bytes = std.sys.Fs.read(path) ?? return false
+    let got = image.decode(bytes, image.Caps { max_pixels: 60_000_000 }) ?? return false
+    let (w, h) = pic_pixels(got.w, got.h)
+    if w == got.w && h == got.h { return true }
+    let small = image.resize_with_cap(got, w, h, PIC_PIXELS + 100_000) ?? return false
+    std.sys.Fs.write(path, image.png_encode(small) ?? return false) ?? return false
+    true
+}
+
+/// The size a picture of `w` by `h` pixels is kept at.
+pub fn pic_pixels(w: u32, h: u32) -> (u32, u32) {
+    if w == 0 || h == 0 { return (w, h) }
+    let k: f64 = std.num.min<f64>(1.0, PIC_W.to_f64() / w.to_f64())
+    let many = w.to_f64() * k * (h.to_f64() * k)
+    if many > PIC_PIXELS.to_f64() { k *= std.f64.sqrt(PIC_PIXELS.to_f64() / many) }
+    if k >= 1.0 { (w, h) } else { (std.num.max<u32>((w.to_f64() * k).to_u32(), 1), std.num.max<u32>((h.to_f64() * k).to_u32(), 1)) }
+}
+
+/// An image's pixels, as RGBA. One that can't be read is removed, so it's fetched again.
+pub fn read_image(path: str) -> Option<image.Image> needs { std.sys.Fs } {
     let bytes = std.sys.Fs.read(path) ?? return .None
-    let got = image.decode(bytes, image.Caps { max_pixels: 4_000_000 }) ?? {
+    let got = image.decode(bytes, image.Caps { max_pixels: PIC_PIXELS + 100_000 }) ?? {
         std.sys.Fs.remove(path) ?? ()
         return .None
     }
@@ -78,7 +127,7 @@ priv struct Old { path: str, at: i64, len: u64 }
 
 priv fn cached(dir: str) -> Vec<Old> needs { std.sys.Fs } {
     let all: Vec<Old> = []
-    for part in ["answers", "avatars"] {
+    for part in ["answers", "avatars", "pictures"] {
         let list = std.sys.Fs.list("$dir/$part") ?? []
         for e in list {
             if !(e.kind is .File) { continue }

@@ -154,7 +154,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                 say(mut v, "a", "+${d.additions}", 12.0, ui.FACE_MEDIUM, GREEN)
                 say(mut v, "d", "−${d.deletions}", 12.0, ui.FACE_MEDIUM, RED)
             }
-            if plain_body(d.body).is_empty() { say(mut v, "no", "No description", 13.0, ui.FACE_REGULAR, FAINT) } else { markdown(mut v, "md", d.body, inner, s.pr_repo()) }
+            if plain_body(d.body).is_empty() { say(mut v, "no", "No description", 13.0, ui.FACE_REGULAR, FAINT) } else { markdown(s, mut v, "md", d.body, inner, s.pr_repo()) }
         }
         stack_card(s, d, card, mut v)
         checks(s, d, card, mut v)
@@ -171,7 +171,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                         v.on_click(.GoToThread(i))
                         let place: str = if t.line is .Some(n) { "${t.path}:$n" } else { "${t.path} (outdated)" }
                         clipped(mut v, "p", place, std.num.min<f32>(s.w - s.side_w() - 100.0, 790.0), 11.5, ui.FACE_MONO, MUTED)
-                        let gist = plain_body(t.comments.nodes[0].body).replace("\n", " ").replace("`", "")
+                        let gist = unlink(plain_body(t.comments.nodes[0].body)).replace("\n", " ").replace("`", "")
                         clipped(mut v, "c", "${login_of(t.comments.nodes[0].author)}: $gist", std.num.min<f32>(s.w - s.side_w() - 100.0, 790.0), 13.0, ui.FACE_REGULAR, TEXT)
                     }
                 }
@@ -186,7 +186,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                     say(mut v, "w", events[i].what, 12.0, ui.FACE_MEDIUM, events[i].color)
                     say(mut v, "t", ago(s.now, events[i].at), 12.0, ui.FACE_REGULAR, FAINT)
                 }
-                if !plain_body(events[i].body).is_empty() { markdown(mut v, "md", events[i].body, inner, s.pr_repo()) }
+                if !plain_body(events[i].body).is_empty() { markdown(s, mut v, "md", events[i].body, inner, s.pr_repo()) }
             }
             menu_on(mut v, .Said { url: events[i].url.clone(), body: events[i].body.clone() })
         }
