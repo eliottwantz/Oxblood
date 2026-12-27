@@ -1,0 +1,318 @@
+/// Everything the app can do by name. The command picker, the right-click menus and the keyboard
+/// shortcuts all come from `State.commands` and `State.menu_items`.
+namespace bloody
+
+pub struct Cmd {
+    pub label: str
+    pub msg: Msg
+    /// Set when the shortcut does this very thing.
+    pub key: Option<(ui.KeyIn, ui.Mods)> = .None
+    /// Where it leads, shown when there's no shortcut.
+    pub note: str = ""
+    /// A menu draws a line above it.
+    pub gap: bool = false
+}
+
+/// The command picker: what's typed, the picked row, and how far the list has scrolled in points.
+pub struct Picker { pub query: str = "", pub at: u64 = 0, pub off: f32 = 0.0 }
+
+pub struct Menu { pub x: f32, pub y: f32, pub items: Vec<Cmd>, pub at: Option<u64> = .None }
+
+/// What was right-clicked.
+pub enum Spot {
+    /// The open pull request.
+    Here
+    Listed { pr: PrRef, title: str, branch: str }
+    File(u64)
+    /// A row of the diff.
+    Row(u64)
+    /// A review or comment on Overview.
+    Said { url: str, body: str }
+    TextBox
+}
+
+pub const PICK_ROW_H: f32 = 34.0
+pub const PICK_ROWS: u64 = 11
+pub const MENU_W: f32 = 268.0
+pub const MENU_ROW_H: f32 = 27.0
+pub const MENU_GAP_H: f32 = 9.0
+pub const MENU_PAD: f32 = 5.0
+
+priv fn plain(ch: u32) -> Option<(ui.KeyIn, ui.Mods)> { .Some((ui.KeyIn.Char { ch }, ui.Mods {})) }
+priv fn cmd(ch: u32) -> Option<(ui.KeyIn, ui.Mods)> { .Some((ui.KeyIn.Char { ch }, ui.Mods { cmd: true })) }
+priv fn cmd_shift(ch: u32) -> Option<(ui.KeyIn, ui.Mods)> { .Some((ui.KeyIn.Char { ch }, ui.Mods { cmd: true, shift: true })) }
+
+/// "⇧⌘C", in the order macOS writes them.
+pub fn key_text(k: (ui.KeyIn, ui.Mods)) -> str {
+    let out: str = ""
+    if k.1.ctrl { out.push("⌃") }
+    if k.1.opt { out.push("⌥") }
+    if k.1.shift { out.push("⇧") }
+    if k.1.cmd { out.push("⌘") }
+    if k.0 is .Char { ch } { out.push(std.text.from_scalar(if ch >= 'a' && ch <= 'z' { ch - 32 } else { ch })) }
+    out
+}
+
+pub fn PrRef.url(p: PrRef) -> str { "https://github.com/${p.repo}/pull/${p.number}" }
+
+/// The pull request's diff at a file and, unless `line` is 0, a line of it. GitHub names files there
+/// by the SHA-256 of their path.
+pub fn diff_url(pr: PrRef, path: str, side: Side, line: u64) -> str {
+    let hash: str = ""
+    for b in std.crypto.sha256(std.bytes.of_str(path)) {
+        hash.push(std.text.from_scalar(std.enc.hex_digit_lower(b.to_u64() / 16).to_u32()))
+        hash.push(std.text.from_scalar(std.enc.hex_digit_lower(b.to_u64() % 16).to_u32()))
+    }
+    let at: str = if line == 0 { "" } else if side is .Left { "L$line" } else { "R$line" }
+    "${pr.url()}/files#diff-$hash$at"
+}
+
+priv fn copy(label: str, what: str, move text: str) -> Cmd {
+    Cmd { label: label.clone(), msg: .CopyText { text: move text, what: what.clone() } }
+}
+
+/// The ways to copy a pull request. Shortcuts act on the open one, so only it shows them.
+priv fn copies(pr: PrRef, title: str, branch: str, here: bool) -> Vec<Cmd> {
+    let name = title.replace("[", "\\[").replace("]", "\\]")
+    let out: Vec<Cmd> = [
+        Cmd { key: cmd_shift('c'), gap: true, ..copy("Copy link", "the link", pr.url()) }
+        Cmd { key: cmd_shift('m'), ..copy("Copy link as Markdown", "the Markdown link", "[$name (#${pr.number})](${pr.url()})") }
+        copy("Copy ${pr.label()}", pr.label(), pr.label())
+    ]
+    if !branch.is_empty() { out.push(Cmd { key: cmd_shift('b'), ..copy("Copy branch name", branch, branch.clone()) }) }
+    out.push(Cmd { key: cmd_shift('x'), ..copy("Copy checkout command", "the checkout command", "gh pr checkout ${pr.url()}") })
+    if !here { for c in mut out { c.key = .None } }
+    out
+}
+
+priv fn State.status_cmds(s: State) -> Vec<Cmd> {
+    let .Some(d) = s.detail else { return [] }
+    let now = d.status()
+    let out: Vec<Cmd> = []
+    for st in s.statuses() {
+        if st == now { continue }
+        let label: str = match st {
+            .Open => if now is .Closed { "Reopen" } else { "Mark ready for review" }
+            .Draft => if now is .Closed { "Reopen as a draft" } else { "Convert to draft" }
+            .Closed => "Close pull request"
+        }
+        out.push(Cmd { label: move label, msg: .SetStatus(st), gap: out.is_empty() })
+    }
+    out
+}
+
+priv fn viewed_cmd(f: File, move msg: Msg) -> Cmd { Cmd { label: if f.viewed { "Mark file as not viewed" } else { "Mark file as viewed" }, msg: move msg } }
+
+/// What can be done right now, most useful first. Every shortcut but `Space` is one of these.
+pub fn State.commands(s: State) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    if s.pr is .Some(pr) {
+        if s.detail is .Some(d) {
+            if s.is_open() { out.push(Cmd { label: "Finish your review", key: plain('r'), msg: .StartReview }) }
+            if s.can_merge() { out.push(Cmd { label: "Merge", key: plain('m'), msg: .StartMerge }) }
+            for c in copies(pr, d.title, d.head_ref, true) { out.push(c.clone()) }
+            out.push(copy("Copy last commit's hash", "the commit hash", d.head.clone()))
+            out.push(Cmd { label: "Open on GitHub", key: cmd('o'), msg: .OpenInBrowser })
+            out.push(Cmd { label: "Open checks on GitHub", msg: .OpenUrl("${pr.url()}/checks") })
+            out.push(Cmd { label: "Show Overview", key: cmd('1'), msg: .Tab(0) })
+            out.push(Cmd { label: "Show Files", key: cmd('2'), msg: .Tab(1) })
+            out.push(Cmd { label: "Next file", key: plain('j'), msg: .StepFile { down: true } })
+            out.push(Cmd { label: "Previous file", key: plain('k'), msg: .StepFile { down: false } })
+            if s.tab == 1 && s.file < s.files.len() {
+                let f = s.files[s.file]
+                out.push(Cmd { key: plain('v'), ..viewed_cmd(f, .ToggleViewed) })
+                out.push(Cmd { key: cmd_shift('p'), ..copy("Copy file path", "the path", f.path.clone()) })
+                out.push(copy("Copy link to file", "the link", diff_url(pr, f.path, .Right, 0)))
+                if f.is_left_out() && !s.diff_busy { out.push(Cmd { label: "Load large diffs", msg: .LoadDiff }) }
+            }
+            if s.stack() is .Some((prs, at)) {
+                if at > 0 { out.push(Cmd { label: "Go to the pull request below", key: plain('['), msg: .StepStack { up: false } }) }
+                if at + 1 < prs.len() { out.push(Cmd { label: "Go to the pull request above", key: plain(']'), msg: .StepStack { up: true } }) }
+            }
+            if !s.statuses().is_empty() { out.push(Cmd { label: "Change status", key: plain('s'), msg: .ToggleStatus }) }
+            for c in s.status_cmds() { out.push(c.clone()) }
+        }
+        out.push(Cmd { label: "Reload pull request", key: cmd('r'), msg: .Reload })
+    }
+    out.push(Cmd { label: "Search pull requests", key: cmd('f'), msg: .FindPr })
+    out.push(Cmd { label: "Refresh the list", key: if s.pr is .None { cmd('r') } else { .None }, msg: .Refresh })
+    out
+}
+
+/// How well `text` or its `note` matches every word of `query`; lower is better.
+pub fn match_rank(text: str, note: str, query: str) -> Option<u64> {
+    let (hay, more) = (text.lower(), note.lower())
+    let total: u64 = 0
+    for w in query.lower().split(" ") {
+        if w.is_empty() { continue }
+        let at = hay.find(w) ?? hay.len()
+        if at < hay.len() {
+            let start = at == 0 || hay.byte(at - 1) == ' ' || hay.byte(at - 1) == '/' || hay.byte(at - 1) == '_' || hay.byte(at - 1) == '-' || hay.byte(at - 1) == '['
+            total += if at == 0 { 0 } else if start { 1 } else { 3 }
+        } else if more.contains(w) { total += 4 } else { return .None }
+    }
+    .Some(total)
+}
+
+/// What the picker lists: commands, and once something is typed also pull requests and files.
+pub fn State.picks(s: State) -> Vec<Cmd> {
+    let q = if s.picker is .Some(p) { p.query.trim() } else { "" }
+    let all = s.commands()
+    if q.is_empty() { return all }
+    if parse_ref(q) is .Some(pr) { return [Cmd { label: "Open ${pr.label()}", msg: .OpenPr(pr.clone()) }] }
+    let seen: Vec<str> = if s.pr is .Some(pr) { [pr.label()] } else { [] }
+    let lists = s.sections.clone()
+    if s.found is .Some(f) { lists.push(f.clone()) }
+    for l in lists {
+        for b in l.items {
+            let pr = PrRef { repo: b.repo.name.clone(), number: b.number }
+            let note = pr.label()
+            if seen.contains(note) { continue }
+            seen.push(note.clone())
+            all.push(Cmd { label: b.title.clone(), note: move note, msg: .OpenPr(move pr) })
+        }
+    }
+    for i in 0..s.files.len() { all.push(Cmd { label: s.files[i].path.clone(), note: "File", msg: .PickFile(i) }) }
+    let ranked: Vec<(u64, u64)> = []
+    for i in 0..all.len() { if match_rank(all[i].label, all[i].note, q) is .Some(r) { ranked.push((r, i)) } }
+    ranked.sort_by { a, b => (a.0 * 100_000 + a.1).cmp(b.0 * 100_000 + b.1) }
+    [all[r.1].clone() for r in ranked]
+}
+
+/// The lines of the diff that a right-click on `line` means: the picked ones if it's among them.
+priv fn State.line_range(s: State, line: u64) -> (u64, u64) {
+    if s.drag is .Some(d) {
+        let (lo, hi) = (std.num.min(d.0, d.1), std.num.max(d.0, d.1))
+        if line >= lo && line <= hi { return (lo, hi) }
+    }
+    (line, line)
+}
+
+/// A line as it is in the file. The parsed one has its tabs expanded.
+priv fn raw_lines(f: File, lo: u64, hi: u64) -> Vec<str> {
+    let raw: Vec<str> = [l.clone() for l in (f.patch ?? "").split("\n")]
+    let out: Vec<str> = []
+    for i in lo..hi + 1 {
+        if i >= f.lines.len() || f.lines[i].kind is .Hunk || f.lines[i].kind is .Meta { continue }
+        let same = i < raw.len() && raw[i].len() > 0
+        out.push(if same { raw[i][1..].clone() } else { f.lines[i].text.clone() })
+    }
+    out
+}
+
+priv fn join_lines(ls: Vec<str>) -> str {
+    let out: str = ""
+    for i in 0..ls.len() { if i > 0 { out.push("\n") }; out.push(ls[i]) }
+    out
+}
+
+priv fn State.row_items(s: State, r: u64) -> Vec<Cmd> {
+    let .Some(pr) = s.pr else { return [] }
+    if r >= s.rows.len() || s.file >= s.files.len() { return [] }
+    let f = s.files[s.file]
+    let out: Vec<Cmd> = []
+    match s.rows[r] {
+        .Code { line, .. } => {
+            let at = f.lines[line].anchor()
+            if at is .Some((side, n)) && s.is_open() { out.push(Cmd { label: "Comment on this line", msg: .CommentAt { path: f.path.clone(), side, line: n } }) }
+            let (lo, hi) = s.line_range(line)
+            let text = raw_lines(f, lo, hi)
+            if text.len() > 0 {
+                let what = plural(text.len(), "line")
+                out.push(copy(if text.len() == 1 { "Copy line" } else { "Copy $what" }, what, join_lines(text)))
+            }
+            if at is .Some((side, n)) { out.push(copy("Copy link to line", "the link", diff_url(pr, f.path, side, n))) }
+            for c in s.file_items(s.file) { out.push(c.clone()) }
+        }
+        .Thread(t) => {
+            let .Some(d) = s.detail else { return [] }
+            if t >= d.threads.nodes.len() { return [] }
+            let th = d.threads.nodes[t]
+            out.push(Cmd { label: "Reply", msg: .ReplyTo(th.id.clone()) })
+            out.push(Cmd { label: if th.is_resolved { "Unresolve" } else { "Resolve" }, msg: .Resolve { thread: th.id.clone(), resolved: !th.is_resolved } })
+            if th.comments.nodes.len() > 0 {
+                let c = th.comments.nodes[0]
+                for x in said_items(c.url, c.body) { out.push(x.clone()) }
+            }
+        }
+        .Draft(k) => {
+            let .Some(i) = s.draft_set() else { return [] }
+            if k >= s.book.sets[i].comments.len() { return [] }
+            out.push(Cmd { label: "Edit comment", msg: .EditDraft(k) })
+            out.push(copy("Copy text", "the comment", s.book.sets[i].comments[k].body.clone()))
+            out.push(Cmd { label: "Delete comment", msg: .DeleteDraft(k), gap: true })
+        }
+    }
+    out
+}
+
+priv fn said_items(url: str, body: str) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    if !url.is_empty() { out.push(Cmd { gap: true, ..copy("Copy link to comment", "the link", url.clone()) }) }
+    if !body.trim().is_empty() { out.push(copy("Copy text", "the comment", body.replace("\r", ""))) }
+    if !url.is_empty() { out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(url.clone()) }) }
+    out
+}
+
+priv fn State.file_items(s: State, i: u64) -> Vec<Cmd> {
+    let .Some(pr) = s.pr else { return [] }
+    if i >= s.files.len() { return [] }
+    let f = s.files[i]
+    let here = s.tab == 1 && i == s.file
+    let seen = viewed_cmd(f, .SetViewed { path: f.path.clone(), viewed: !f.viewed })
+    let link = diff_url(pr, f.path, .Right, 0)
+    [
+        Cmd { gap: true, key: if here { cmd_shift('p') } else { .None }, ..copy("Copy file path", "the path", f.path.clone()) }
+        copy("Copy link to file", "the link", link.clone())
+        Cmd { label: "Open file on GitHub", msg: .OpenUrl(link.clone()) }
+        Cmd { gap: true, ..move seen }
+    ]
+}
+
+pub fn State.menu_items(s: State, on: Spot) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    match on {
+        .Here => {
+            let .Some(pr) = s.pr else { return [] }
+            let .Some(d) = s.detail else { return [] }
+            out = copies(pr, d.title, d.head_ref, true)
+            out.push(Cmd { label: "Open on GitHub", key: cmd('o'), msg: .OpenInBrowser, gap: true })
+            out.push(Cmd { label: "Reload", key: cmd('r'), msg: .Reload })
+            for c in s.status_cmds() { out.push(c.clone()) }
+        }
+        .Listed { pr, title, branch } => {
+            let here = s.pr == .Some(pr.clone())
+            if here && s.detail is .Some(_) { return s.menu_items(.Here) }
+            out.push(Cmd { label: "Open", msg: .OpenPr(pr.clone()) })
+            out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(pr.url()) })
+            for c in copies(pr, title, branch, false) { out.push(c.clone()) }
+        }
+        .File(i) => out = s.file_items(i)
+        .Row(r) => out = s.row_items(r)
+        .Said { url, body } => out = said_items(url, body)
+        .TextBox => {
+            let picked = if s.reviewing { s.summary.selected() } else { s.box.selected() }
+            if !picked.is_empty() {
+                out.push(Cmd { label: "Cut", key: cmd('x'), msg: .Copy { cut: true } })
+                out.push(Cmd { label: "Copy", key: cmd('c'), msg: .Copy { cut: false } })
+            }
+            out.push(Cmd { label: "Paste", key: cmd('v'), msg: .Paste })
+            out.push(Cmd { label: "Select all", key: cmd('a'), msg: .Type(.SelectAll), gap: true })
+        }
+    }
+    // Nothing to set the first one apart from.
+    if out.len() > 0 { out[0].gap = false }
+    out
+}
+
+pub fn menu_h(items: Vec<Cmd>) -> f32 {
+    let h = MENU_PAD * 2.0
+    for c in items { h += MENU_ROW_H + (if c.gap { MENU_GAP_H } else { 0.0 }) }
+    h
+}
+
+/// The next row from `at` in a list of `n`, around its ends.
+pub fn step_row(at: Option<u64>, n: u64, down: bool) -> u64 {
+    if n == 0 { return 0 }
+    match at { .None => if down { 0 } else { n - 1 }, .Some(i) => if down { (i + 1) % n } else { (i + n - 1) % n } }
+}

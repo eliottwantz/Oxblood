@@ -15,6 +15,7 @@ namespace bloody
 @derive(std.Json) pub struct Brief {
     pub number: u64 = 0
     pub title: str = ""
+    pub head_ref: str = ""
     pub is_draft: bool = false
     pub updated_at: str = ""
     pub additions: u64 = 0
@@ -56,6 +57,7 @@ namespace bloody
     pub author: Option<Actor> = .None
     pub body: str = ""
     pub created_at: str = ""
+    pub url: str = ""
 }
 @derive(std.Json) pub struct Comments { pub nodes: Vec<Comment> = [] }
 
@@ -64,6 +66,7 @@ namespace bloody
     pub state: str = ""
     pub body: str = ""
     pub created_at: str = ""
+    pub url: str = ""
 }
 @derive(std.Json) pub struct Reviews { pub nodes: Vec<Review> = [] }
 

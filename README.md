@@ -8,7 +8,8 @@ everything as one review. A pull request in a GitHub stack shows the whole stack
 without leaving the diff. You can merge from the app too: a stacked pull request takes the open ones
 below it along, and a branch with a merge queue uses it. Click the
 state next to the title to make it a draft, close it or reopen it. Large diffs load when you ask for
-them. Unsent comments are kept on disk until you send or delete them.
+them. `⌘K` opens a picker with every command, listed pull request and file, and a right-click opens a
+menu on pull requests, files, diff lines, comments and text boxes. Unsent comments are kept on disk until you send or delete them.
 
 ## Run it
 
@@ -37,7 +38,16 @@ The app is signed for this Mac only. To give it to someone else, sign and notari
 | `⌘↩` | Add the comment, submit the review, or merge |
 | `Esc` | Close the comment box or panel |
 | `⌘1` / `⌘2` | Overview or Files |
+| `⌘K` | Find a command, pull request or file |
+| `⌘F` | Search pull requests |
+| `⌘O` | Open the pull request on GitHub |
 | `⌘R` | Reload |
+| `⇧⌘C` | Copy the pull request's link |
+| `⇧⌘M` | Copy the link as Markdown |
+| `⇧⌘B` | Copy the branch name |
+| `⇧⌘X` | Copy the `gh pr checkout` command |
+| `⇧⌘P` | Copy the file's path |
+| Right-click or Control-click | Open the menu for what's under the pointer |
 
 The search field takes words, GitHub search terms, `owner/repo`, `owner/repo#12` or a link.
 
@@ -49,7 +59,8 @@ blood build -o build/bloody
 build/bloody --shots build/shots owner/repo#12   # draws the main screens to PNG files, sends nothing
 ```
 
-`state.blood` holds the state and the pure `update`; `view.blood`, `diff_view.blood`, `editor.blood`
+`state.blood` holds the state and the pure `update`; `commands.blood` lists every
+command once, for the shortcuts, the picker and the menus; `view.blood`, `diff_view.blood`, `editor.blood`
 and `look.blood` draw it; `prose.blood` wraps text that has inline code;
 `gh.blood` builds and runs the `gh` commands; `main.blood` connects them.
 
@@ -60,5 +71,5 @@ and `look.blood` draw it; `prose.blood` wraps text that has inline code;
 - GitHub sends no full diff past 20,000 lines or 300 files, so a large file in a pull request that size
   can't be loaded.
 - Merging can't bypass branch rules or edit the commit message.
-- Diff text can't be selected or copied, and images aren't shown.
+- Diff text can't be selected. The right-click menu copies whole lines. Images aren't shown.
 - VoiceOver doesn't see the comment boxes as text fields. Blood's UI package has no way to say so yet.

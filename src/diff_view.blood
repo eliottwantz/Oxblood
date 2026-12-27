@@ -50,6 +50,7 @@ priv fn file_list(s: State, mut v: ui.View<Msg>) {
                     }
                     if notes > 0 { pill(mut v, "notes", "$notes", RED) }
                 }
+                menu_on(mut v, .File(i))
             }
         }
     }
@@ -199,6 +200,7 @@ priv fn diff_list(s: State, mut v: ui.View<Msg>) {
     v.on_input { move ev =>
         match ev.kind {
             .Wheel { dy, .. } => .Send(.Wheel(dy))
+            .Down { .. } if asks_menu(ev) => if s.row_at(ev.y) is .Some(r) { .Send(menu_msg(ev, .Row(r))) } else { .Pass }
             .Down { button: .Left, .. } => match s.row_at(ev.y) {
                 .Some(r) => if s.rows[r] is .Code { .. } { .Send(.Press { row: r, extend: ev.mods.shift }) } else { .Pass }
                 .None => .Pass

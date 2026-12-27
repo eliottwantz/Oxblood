@@ -25,7 +25,10 @@ priv fn tour(step: u64) -> Option<(Vec<bloody.Msg>, str)> {
         4 => .Some(([.StartReview, .Type(.Insert("Nice work. One small question inline."))], "review"))
         5 => .Some(([.CancelReview, .StartMerge], "merge"))
         6 => .Some(([.CancelMerge, .ToggleStatus], "status"))
-        7 => .Some(([.ToggleStatus, .StepFile { down: true }, .Page { down: true }], "next"))
+        7 => .Some(([.ToggleStatus, .OpenPicker], "commands"))
+        8 => .Some(([.PickQuery("copy")], "search"))
+        9 => .Some(([.ClosePicker, .OpenMenu { x: 900.0, y: 260.0, on: .Row(2) }], "menu"))
+        10 => .Some(([.CloseMenu, .StepFile { down: true }, .Page { down: true }], "next"))
         _ => .None
     }
 }
@@ -51,6 +54,11 @@ priv fn step(
         .Copy { cut } => {
             let picked = if s.reviewing { s.summary.selected() } else { s.box.selected() }
             if !picked.is_empty() && ui.engine.host_clipboard_write(host, picked) && cut { bloody.update(mut s, .Type(.Insert("")), mut cmds) }
+        }
+        .CopyText { text, what } => {
+            let ok = ui.engine.host_clipboard_write(host, text)
+            s.notice = if ok { "Copied $what" } else { "Couldn't reach the clipboard" }
+            cmds.after(std.time.seconds(3), .ClearNotice)
         }
         other => bloody.update(mut s, move other, mut cmds)
     }

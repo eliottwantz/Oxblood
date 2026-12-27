@@ -22,7 +22,8 @@ priv fn edit_key(key: ui.KeyIn, m: ui.Mods) -> Option<Msg> {
         .Home => .Some(.Type(.LineStart { extend }))
         .End => .Some(.Type(.LineEnd { extend }))
         .Char { ch } => {
-            if !m.cmd { return .None }
+            // Shift makes these the window's shortcuts, except for redo.
+            if !m.cmd || (m.shift && ch != 'z') { return .None }
             if ch == 'a' { return .Some(.Type(.SelectAll)) }
             if ch == 'z' { return .Some(.Type(if m.shift { .Redo } else { .Undo })) }
             if ch == 'v' { return .Some(.Paste) }
@@ -76,6 +77,7 @@ pub fn text_box(mut v: ui.View<Msg>, key: str, label: str, hint: str, e: Edit, c
         let row = first + (std.num.max<f32>(ev.y - EDIT_PAD, 0.0) / EDIT_LINE).to_u64()
         let col = (std.num.max<f32>(ev.x - EDIT_PAD, 0.0) / cw + 0.5).to_u64()
         match ev.kind {
+            .Down { .. } if asks_menu(ev) => .Send(menu_msg(ev, .TextBox))
             .Down { button: .Left, .. } => .Send(.Type(.Place { row, col, extend: ev.mods.shift }))
             .Text { text } => .Send(.Type(.Insert(text.clone())))
             .Composing { text, .. } => .Send(.Type(.Compose(text.clone())))

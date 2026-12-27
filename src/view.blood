@@ -27,6 +27,7 @@ priv fn brief_row(s: State, i: u64, b: Brief, mut v: ui.View<Msg>) {
             say(mut v, "w", ago(s.now, b.updated_at), 11.0, ui.FACE_REGULAR, FAINT)
         }
     }
+    menu_on(mut v, .Listed { pr: PrRef { repo: b.repo.name.clone(), number: b.number }, title: b.title.clone(), branch: b.head_ref.clone() })
 }
 
 priv fn section(s: State, ix: u64, sec: Section, mut v: ui.View<Msg>) {
@@ -48,6 +49,7 @@ priv fn sidebar(s: State, mut v: ui.View<Msg>) {
         v.row("top", ui.Box { h: .Fixed(44.0), align: .Center, pad: ui.Insets { left: 16.0, right: 8.0 } }) { mut v =>
             say(mut v, "t", "Pull requests", 15.0, ui.FACE_SEMIBOLD, TEXT)
             v.space()
+            push(mut v, "cmds", "⌘K", .Quiet, true, .OpenPicker)
             push(mut v, "re", if s.inbox_busy { "Loading…" } else { "Refresh" }, .Quiet, !s.inbox_busy, .Refresh)
         }
         v.col("find", ui.Box { pad: ui.Insets { left: 12.0, right: 12.0, bottom: 10.0 } }) { mut v =>
@@ -167,7 +169,7 @@ priv fn check_state(c: Check) -> str {
     "PENDING"
 }
 
-priv struct Event { at: str, who: str, what: str, color: u32, body: str }
+priv struct Event { at: str, who: str, what: str, color: u32, body: str, url: str }
 
 /// Reviews and comments as one conversation, oldest first.
 priv fn timeline(d: Detail) -> Vec<Event> {
@@ -181,9 +183,9 @@ priv fn timeline(d: Detail) -> Vec<Event> {
         }
         // A plain review with no summary is only its line comments, which the Files tab shows.
         if r.state == "PENDING" || (r.state == "COMMENTED" && r.body.trim().is_empty()) { continue }
-        out.push(Event { at: r.created_at.clone(), who: login_of(r.author), what: what.clone(), color, body: r.body.clone() })
+        out.push(Event { at: r.created_at.clone(), who: login_of(r.author), what: what.clone(), color, body: r.body.clone(), url: r.url.clone() })
     }
-    for c in d.comments.nodes { out.push(Event { at: c.created_at.clone(), who: login_of(c.author), what: "commented", color: MUTED, body: c.body.clone() }) }
+    for c in d.comments.nodes { out.push(Event { at: c.created_at.clone(), who: login_of(c.author), what: "commented", color: MUTED, body: c.body.clone(), url: c.url.clone() }) }
     // RFC 3339 times in UTC sort as text.
     out.sort_by { a, b => a.at.cmp(b.at) }
     out
@@ -237,6 +239,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                 }
                 if !plain_body(events[i].body).is_empty() { markdown(mut v, "md", events[i].body, inner) }
             }
+            menu_on(mut v, .Said { url: events[i].url.clone(), body: events[i].body.clone() })
         }
     }
 }
@@ -384,6 +387,89 @@ priv fn status_menu(s: State, d: Detail, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn keycap(c: Cmd, mut v: ui.View<Msg>) {
+    if c.key is .Some(k) { say(mut v, "k", key_text(k), 12.0, ui.FACE_REGULAR, FAINT) } else if !c.note.is_empty() { say(mut v, "k", c.note, 12.0, ui.FACE_REGULAR, FAINT) }
+}
+
+priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
+    let picks = s.picks()
+    let w: f32 = 600.0
+    let first = (p.off / PICK_ROW_H + 0.5).to_u64()
+    v.stack("picker", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.srgb(0, 0, 0, 0.5)) }) }) { mut v =>
+        v.rect("away", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.clear()) }) })
+        v.on_click(.ClosePicker)
+        v.decorative()
+        v.col("place", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { top: 90.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+            let look = v.style(ui.Style { overlay: true, bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(0x3A3440)), radius: 12.0, shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 })
+            v.col("panel", ui.Box { w: .Fixed(w), style: look }) { mut v =>
+                v.describe_dialog()
+                v.col("top", ui.Box { pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
+                    let fs = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(rgb(TEXT)), font: ui.Font.sized(15.0, ui.FACE_REGULAR) })
+                    v.field("q", "Command, pull request or file", p.query, ui.FieldSpec { h: .Fixed(38.0), style: fs }) { move q => .PickQuery(move q) }
+                    v.on_key(.Enter, ui.Mods {}, .RunPick(.None))
+                    v.on_key(.Escape, ui.Mods {}, .ClosePicker)
+                    v.on_key(.Down, ui.Mods {}, .MovePick { down: true })
+                    v.on_key(.Up, ui.Mods {}, .MovePick { down: false })
+                    v.on_key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .ClosePicker)
+                }
+                rule(mut v, "r")
+                v.col("list", ui.Box { pad: ui.Insets.all(6.0) }) { mut v =>
+                    if picks.is_empty() { v.row("no", ui.Box { h: .Fixed(PICK_ROW_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say(mut v, "t", "Nothing matches", 13.0, ui.FACE_REGULAR, FAINT) } }
+                    for i in first..std.num.min(first + PICK_ROWS, picks.len()) {
+                        let on = i == p.at
+                        let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(10.0, 0.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.3) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.36) } else { rgb(RAISED) }) })
+                        v.row_ix(i, ui.Box { h: .Fixed(PICK_ROW_H), gap: 12.0, align: .Center, style: st }) { mut v =>
+                            v.on_click(.RunPick(.Some(i)))
+                            v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                            clipped(mut v, "l", picks[i].label, if picks[i].key is .None && !picks[i].note.is_empty() { w - 270.0 } else { w - 110.0 }, 13.5, ui.FACE_REGULAR, TEXT)
+                            v.space()
+                            keycap(picks[i], mut v)
+                        }
+                    }
+                }
+                v.on_input { move ev => if ev.kind is .Wheel { dy, .. } { .Send(.ScrollPicks(dy)) } else { .Pass } }
+            }
+        }
+    }
+}
+
+priv fn context_menu(m: Menu, mut v: ui.View<Msg>) {
+    v.stack("context", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.clear()) }) }) { mut v =>
+        v.rect("away", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.clear()) }) })
+        v.on_click(.CloseMenu)
+        v.decorative()
+        v.on_input { move ev => if asks_menu(ev) { .Send(.CloseMenu) } else { .Pass } }
+        v.col("place", ui.Box { h: .Fill, pad: ui.Insets { left: m.x, top: m.y }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+            let look = v.style(ui.Style { overlay: true, bg: .Some(rgb(0x1E1A22)), border_w: 1.0, border: .Some(rgb(0x3A3440)), radius: 9.0, pad: ui.Insets.all(MENU_PAD), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.45 })
+            v.col("menu", ui.Box { w: .Fixed(MENU_W), h: .Fixed(menu_h(m.items)), style: look }) { mut v =>
+                v.describe_dialog()
+                for i in 0..m.items.len() {
+                    if m.items[i].gap { v.col("g$i", ui.Box { h: .Fixed(MENU_GAP_H), pad: ui.Insets.xy(7.0, 4.0) }) { mut v => rule(mut v, "r") } }
+                    let on = m.at == .Some(i)
+                    let st = v.style(ui.Style { radius: 5.0, pad: ui.Insets.xy(9.0, 0.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.4) } else { ui.Color.clear() }), hover_bg: .Some(rgb(BLOOD).with_alpha(0.4)) })
+                    v.row_ix(i, ui.Box { h: .Fixed(MENU_ROW_H), gap: 10.0, align: .Center, style: st }) { mut v =>
+                        v.on_click(.RunMenu(.Some(i)))
+                        clipped(mut v, "l", m.items[i].label, if m.items[i].key is .None { MENU_W - 2.0 * (MENU_PAD + 9.0) } else { MENU_W - 80.0 }, 13.0, ui.FACE_REGULAR, TEXT)
+                        v.space()
+                        keycap(m.items[i], mut v)
+                    }
+                }
+            }
+            v.on_input { move ev =>
+                if ev.kind is .Key { key, .. } {
+                    match key {
+                        .Down => .Send(.MoveMenu { down: true })
+                        .Up => .Send(.MoveMenu { down: false })
+                        .Enter | .Space => .Send(.RunMenu(.None))
+                        .Escape => .Send(.CloseMenu)
+                        _ => .Take
+                    }
+                } else { .Pass }
+            }
+        }
+    }
+}
+
 priv fn panel_style(mut v: ui.View<Msg>) -> ui.StyleId {
     v.style(ui.Style { overlay: true, bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(0x3A3440)), radius: 12.0, pad: ui.Insets.all(20.0), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 })
 }
@@ -440,7 +526,7 @@ priv fn center(key: str, title: str, detail: str, mut v: ui.View<Msg>) {
 priv fn main_pane(s: State, mut v: ui.View<Msg>) {
     v.col("main", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(BG)) }) }) { mut v =>
         let .Some(pr) = s.pr else {
-            center("empty", "Pick a pull request", "J and K step through files, V marks one viewed, R starts your review", mut v)
+            center("empty", "Pick a pull request", "J and K step through files, V marks one viewed, R starts your review, ⌘K finds everything else", mut v)
             return
         }
         if !s.error.is_empty() {
@@ -458,25 +544,17 @@ priv fn main_pane(s: State, mut v: ui.View<Msg>) {
         rule(mut v, "hr")
         if s.tab == 1 { files_tab(s, mut v) } else { overview(s, d, mut v) }
     }
+    menu_on(mut v, .Here)
 }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let none = ui.Mods {}
     v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(BG)), color: .Some(rgb(TEXT)) }) }) { mut v =>
-        if !s.reviewing && !s.merge_open && !s.status_open {
-            v.key(ui.KeyIn.Char { ch: 'j' }, none, .StepFile { down: true })
-            v.key(ui.KeyIn.Char { ch: 'k' }, none, .StepFile { down: false })
-            v.key(ui.KeyIn.Char { ch: 'v' }, none, .ToggleViewed)
-            v.key(ui.KeyIn.Char { ch: 'r' }, none, .StartReview)
-            v.key(ui.KeyIn.Char { ch: 'm' }, none, .StartMerge)
-            v.key(ui.KeyIn.Char { ch: 's' }, none, .ToggleStatus)
-            v.key(ui.KeyIn.Char { ch: '[' }, none, .StepStack { up: false })
-            v.key(ui.KeyIn.Char { ch: ']' }, none, .StepStack { up: true })
-            v.key(ui.KeyIn.Char { ch: '1' }, ui.Mods { cmd: true }, .Tab(0))
-            v.key(ui.KeyIn.Char { ch: '2' }, ui.Mods { cmd: true }, .Tab(1))
+        if !s.is_covered() {
+            for c in s.commands() { if c.key is .Some((k, mods)) { v.key(k, mods, c.msg.clone()) } }
+            v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .OpenPicker)
             v.key(.Space, none, .Page { down: true })
             v.key(.Space, ui.Mods { shift: true }, .Page { down: false })
-            v.key(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }, if s.pr is .Some(_) { .Reload } else { .Refresh })
         }
         v.row("app", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { top: TOP_H } }) }) { mut v =>
             sidebar(s, mut v)
@@ -486,6 +564,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if s.reviewing { review_panel(s, mut v) }
         if s.merge_open { if s.detail is .Some(d) { merge_panel(s, d, mut v) } }
         if s.status_open { if s.detail is .Some(d) { status_menu(s, d, mut v) } }
+        if s.picker is .Some(p) { picker(s, p, mut v) }
+        if s.menu is .Some(m) { context_menu(m, mut v) }
         if !s.notice.is_empty() {
             v.col("notice", ui.Box { h: .Fill, justify: .End, align: .Center, pad: ui.Insets.all(20.0), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
                 let st = v.style(ui.Style { overlay: true, bg: .Some(rgb(0x2D2832)), border_w: 1.0, border: .Some(rgb(0x4A4150)), radius: 9.0, pad: ui.Insets.xy(14.0, 9.0) })

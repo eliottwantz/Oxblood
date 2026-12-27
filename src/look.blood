@@ -64,6 +64,18 @@ pub fn push(mut v: ui.View<Msg>, key: str, label: str, tone: Tone, on: bool, mov
     }
 }
 
+/// A right-click, or a click with Control held.
+pub fn asks_menu(ev: ui.InputEvent) -> bool {
+    ev.kind is .Down { button: .Right, .. } || (ev.kind is .Down { button: .Left, .. } && ev.mods.ctrl)
+}
+
+pub fn menu_msg(ev: ui.InputEvent, move on: Spot) -> Msg { .OpenMenu { x: ev.rect.x + ev.x, y: ev.rect.y + ev.y, on: move on } }
+
+/// Gives the node just closed a right-click menu.
+pub fn menu_on(mut v: ui.View<Msg>, on: Spot) {
+    v.on_input { move ev => if asks_menu(ev) { .Send(menu_msg(ev, on.clone())) } else { .Pass } }
+}
+
 pub fn pill(mut v: ui.View<Msg>, key: str, text: str, color: u32) {
     let st = v.style(ui.Style { bg: .Some(rgb(color).with_alpha(0.15)), pad: ui.Insets.xy(8.0, 3.0), corners: .Capsule })
     v.row(key, ui.Box { w: .Hug, style: st }) { mut v => say(mut v, "t", text, 11.0, ui.FACE_MEDIUM, color) }

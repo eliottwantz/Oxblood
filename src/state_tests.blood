@@ -247,3 +247,90 @@ test "the status menu offers only what GitHub allows" {
     gone.detail = .Some(Detail { can_reopen: false, ..d.clone() })
     assert gone.statuses().is_empty()
 }
+
+priv fn labels(items: Vec<Cmd>) -> Vec<str> { [c.label.clone() for c in items] }
+
+priv fn find_cmd(items: Vec<Cmd>, label: str) -> Msg {
+    for c in items { if c.label == label { return c.msg.clone() } }
+    .Tick
+}
+
+priv fn copied(items: Vec<Cmd>, label: str) -> str { if find_cmd(items, label) is .CopyText { text, .. } { text.clone() } else { "" } }
+
+test "no two commands share a shortcut" {
+    let s = yours("OPEN", false)
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { stack: .Some(Stack { entries: StackEntries { nodes: [at(6, 1), at(7, 2), at(8, 3)] } }), head_ref: "fix", ..d.clone() })
+    s.rules = DetailRepo { permission: .Some("ADMIN"), can_squash: true }
+    s.tab = 1
+    let seen: Vec<str> = ["⌘K"]
+    for c in s.commands() {
+        let .Some(k) = c.key else { continue }
+        assert !seen.contains(key_text(k))
+        seen.push(key_text(k))
+    }
+    assert seen.len() == 19 && seen.contains("⇧⌘C") && seen.contains("[")
+}
+
+test "copying gives what GitHub and the shell take" {
+    let s = yours("OPEN", false)
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { title: "[a] b", head_ref: "fix", ..d.clone() })
+    let all = s.menu_items(.Here)
+    assert copied(all, "Copy link") == "https://github.com/o/r/pull/7"
+    assert copied(all, "Copy link as Markdown") == "[\\[a\\] b (#7)](https://github.com/o/r/pull/7)"
+    assert copied(all, "Copy o/r#7") == "o/r#7" && copied(all, "Copy branch name") == "fix"
+    assert copied(all, "Copy checkout command") == "gh pr checkout https://github.com/o/r/pull/7"
+    let hash = "b335630551682c19a781afebcf4d07bf978fb1f8ac04c6bf87428ed5106870f5"
+    assert diff_url(PrRef { repo: "o/r", number: 7 }, "README.md", .Left, 4) == "https://github.com/o/r/pull/7/files#diff-${hash}L4"
+}
+
+test "a diff line's menu copies the file's own text and comments on that line" {
+    let s = opened("them")
+    s.files = [File { path: "a.go", patch: .Some("@@ -1,2 +1,3 @@\n one\n+\ttwo\n+\tthree") }]
+    go(mut s, [.PickFile(0)])
+    assert copied(s.menu_items(.Row(2)), "Copy line") == "\ttwo"
+    go(mut s, [find_cmd(s.menu_items(.Row(2)), "Comment on this line")])
+    assert s.target == .Some(.New { path: "a.go", side: .Right, line: 2, start: 0 })
+    go(mut s, [.CancelComment, .Press { row: 2, extend: false }, .Drag { row: 3 }, .Release])
+    assert copied(s.menu_items(.Row(3)), "Copy 2 lines") == "\ttwo\n\tthree"
+    assert labels(s.menu_items(.Row(0))) == ["Copy file path", "Copy link to file", "Open file on GitHub", "Mark file as viewed"]
+}
+
+test "the picker finds commands, pull requests and files" {
+    let s = opened("them")
+    s.sections = [Section { title: "", empty: "", items: [Brief { number: 7, title: "Open one", repo: RepoRef { name: "o/r" } }, Brief { number: 9, title: "Fix the parser", repo: RepoRef { name: "o/other" } }] }]
+    go(mut s, [.OpenPicker])
+    assert s.is_covered() && s.picks().len() == s.commands().len()
+    go(mut s, [.PickQuery("PARS")])
+    assert labels(s.picks()) == ["Fix the parser"]
+    go(mut s, [.PickQuery("other#9")])
+    assert labels(s.picks()) == ["Fix the parser"]
+    go(mut s, [.PickQuery("x/y#3")])
+    assert labels(s.picks()) == ["Open x/y#3"]
+    go(mut s, [.PickQuery("b.t")])
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .RunPick(.None), mut cmds)
+    assert s.picker is .None && cmds.len() == 2
+    // The start of a name beats its middle.
+    go(mut s, [.OpenPicker, .PickQuery("re")])
+    assert s.picks()[0].label.starts_with("Re")
+    go(mut s, [.PickQuery("zzz"), .MovePick { down: true }, .RunPick(.None)])
+    assert s.picker is .Some(_)
+}
+
+test "the picker scrolls to keep the picked row in view" {
+    let s = opened("them")
+    go(mut s, [.OpenPicker, .MovePick { down: false }])
+    let n = s.picks().len()
+    let p = s.picker ?? Picker {}
+    assert p.at == n - 1 && p.off == (n - PICK_ROWS).to_f32() * PICK_ROW_H
+    go(mut s, [.MovePick { down: true }])
+    assert s.picker is .Some(q) && q.at == 0 && q.off == 0.0
+}
+
+test "a menu stays inside the window" {
+    let s = opened("them")
+    go(mut s, [.OpenMenu { x: s.w - 10.0, y: s.h - 10.0, on: .Here }])
+    assert s.menu is .Some(m) && m.x + MENU_W <= s.w && m.y + menu_h(m.items) <= s.h
+}

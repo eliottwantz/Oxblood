@@ -78,3 +78,82 @@ test "the state pill opens a menu that changes the status or goes away" {
     click(mut w, mut s, x + 60.0, y + 15.0 + 5.0 + 44.0 + 22.0)
     assert !s.status_open && s.changing is .Some((_, .Draft))
 }
+
+priv fn key(mut w: ui.Scene<Msg>, mut s: State, k: ui.KeyIn, mods: ui.Mods) {
+    w.input_with(mut s, .Key { key: k, mods }, draw, on)
+    show(mut w, s)
+}
+
+test "the picker opens, filters and runs from the keyboard" {
+    let s = opened("them")
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    key(mut w, mut s, .Char { ch: 'k' }, ui.Mods { cmd: true })
+    assert s.picker is .Some(_)
+    for c in ["s", "h", "o", "w"] { w.input_with(mut s, .Commit { text: c.clone() }, draw, on); show(mut w, s) }
+    assert s.picker is .Some(p) && p.query == "show"
+    // "Show Overview", then "Show Files".
+    key(mut w, mut s, .Down, ui.Mods {})
+    key(mut w, mut s, .Enter, ui.Mods {})
+    assert s.picker is .None && s.tab == 1
+
+    key(mut w, mut s, .Char { ch: 'k' }, ui.Mods { cmd: true })
+    // A click on the panel's edge keeps it; one outside closes it.
+    click(mut w, mut s, s.w / 2.0 - 297.0, 100.0)
+    assert s.picker is .Some(_)
+    click(mut w, mut s, 40.0, s.h - 40.0)
+    assert s.picker is .None
+}
+
+test "a menu runs from the keyboard and the mouse, even over a text box" {
+    let s = opened("them")
+    go(mut s, [.PickFile(0)])
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    let cmds = on(mut s, .OpenMenu { x: 700.0, y: 300.0, on: .Row(3) }, ui.Cmds.new<Msg>())
+    assert cmds.len() == 1 && s.menu is .Some(_)
+    show(mut w, s)
+    // The first item: comment on this line.
+    click(mut w, mut s, 760.0, 300.0 + MENU_PAD + 13.0)
+    assert s.menu is .None && s.target is .Some(.New { line: 2, .. })
+
+    // The box has the keyboard, and the menu takes it from there.
+    w.input_with(mut s, .Commit { text: "hi" }, draw, on)
+    s.notice = ""
+    let _ = on(mut s, .OpenMenu { x: 700.0, y: 300.0, on: .TextBox }, ui.Cmds.new<Msg>())
+    show(mut w, s)
+    w.input_with(mut s, .Focus { id: menu_id() }, draw, on)
+    key(mut w, mut s, .Up, ui.Mods {})
+    key(mut w, mut s, .Enter, ui.Mods {})
+    assert s.menu is .None && s.box.selected() == "hi"
+}
+
+test "the wheel scrolls the picker" {
+    let s = opened("them")
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    key(mut w, mut s, .Char { ch: 'k' }, ui.Mods { cmd: true })
+    w.input_with(mut s, .Wheel { x: s.w / 2.0, y: 300.0, dy: 60.0 }, draw, on)
+    let p = s.picker ?? Picker {}
+    assert s.picks().len() > PICK_ROWS
+    assert p.off == 60.0
+}
+
+test "the wheel still scrolls lists whose rows have menus" {
+    let s = opened("them")
+    let items: Vec<Brief> = []
+    for i in 0..60 { items.push(Brief { number: i + 100, title: "Number $i", repo: RepoRef { name: "o/r" } }) }
+    s.sections = [Section { title: "Yours", empty: "", items: items }]
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    w.input_with(mut s, .Wheel { x: 40.0, y: 300.0, dy: 400.0 }, draw, on)
+    show(mut w, s)
+    // The first row's place now holds a later one.
+    click(mut w, mut s, 40.0, TOP_H + 44.0 + 42.0 + 28.0 + 16.0)
+    let pr = s.pr ?? PrRef { repo: "", number: 0 }
+    assert pr.number > 103
+}

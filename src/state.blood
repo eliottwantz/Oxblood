@@ -134,6 +134,24 @@ pub enum Msg {
     SubmitReview
     /// Fetches the diffs GitHub left out for their size.
     LoadDiff
+    /// The command picker. `RunPick` takes a row, or the picked one.
+    OpenPicker
+    ClosePicker
+    PickQuery(str)
+    MovePick { down: bool }
+    ScrollPicks(f32)
+    RunPick(Option<u64>)
+    /// A right-click at a point of the window.
+    OpenMenu { x: f32, y: f32, on: Spot }
+    CloseMenu
+    MoveMenu { down: bool }
+    RunMenu(Option<u64>)
+    /// Puts text on the clipboard and says it copied `what`.
+    CopyText { text: str, what: str }
+    OpenUrl(str)
+    FindPr
+    CommentAt { path: str, side: Side, line: u64 }
+    SetViewed { path: str, viewed: bool }
     StartMerge
     CancelMerge
     PickMethod(Method)
@@ -213,6 +231,9 @@ pub struct State {
     /// A status change GitHub hasn't answered yet.
     pub changing: Option<(PrRef, Status)> = .None
 
+    pub picker: Option<Picker> = .None
+    pub menu: Option<Menu> = .None
+
     pub notice: str = ""
     pub outbox: Vec<Job> = []
     /// Jobs sent and not yet answered.
@@ -221,6 +242,11 @@ pub struct State {
 }
 
 // ---- Reading the state ----
+
+/// Something is open over the window, so its shortcuts rest.
+pub fn State.is_covered(s: State) -> bool {
+    s.reviewing || s.merge_open || s.status_open || !(s.picker is .None) || !(s.menu is .None)
+}
 
 pub fn State.draft_set(s: State) -> Option<u64> {
     let .Some(pr) = s.pr else { return .None }
@@ -667,6 +693,15 @@ priv fn State.open_box(mut s: State, move target: Target, move box: Edit, mut cm
 }
 
 pub fn box_id() -> ui.Id { ui.key("root").child("app").child("main").child("body").child("pane").child("dock").child("box") }
+pub fn search_id() -> ui.Id { ui.key("root").child("app").child("side").child("find").child("q") }
+pub fn picker_id() -> ui.Id { ui.key("root").child("picker").child("place").child("panel").child("top").child("q") }
+pub fn menu_id() -> ui.Id { ui.key("root").child("context").child("place").child("menu") }
+
+/// Gives the keyboard back to the text box that's open, if any.
+priv fn State.refocus(s: State, mut cmds: ui.Cmds<Msg>) {
+    cmds.focus(if s.reviewing { summary_id() } else if s.target is .Some(_) { box_id() } else { ui.Id.none() })
+}
+
 pub fn summary_id() -> ui.Id { ui.key("root").child("review").child("panel").child("box") }
 
 priv fn State.pick_file(mut s: State, ix: u64) {
@@ -701,6 +736,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Tick => {}
         .Resize { w, h } => {
             if w != s.w || h != s.h {
+                s.menu = .None
                 s.w = w
                 s.h = h
                 s.relist(false)
@@ -917,6 +953,74 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.review_error = ""
         }
         .LoadDiff => s.load_diff()
+        .OpenPicker => {
+            if s.is_covered() { return }
+            s.picker = .Some(Picker {})
+            cmds.focus(picker_id())
+        }
+        .ClosePicker => { s.picker = .None; s.refocus(mut cmds) }
+        .PickQuery(q) => if s.picker is .Some(_) { s.picker = .Some(Picker { query: q.clone() }) }
+        .MovePick { down } => {
+            let .Some(p) = s.picker.clone() else { return }
+            let at = step_row(.Some(p.at), s.picks().len(), down)
+            let y = at.to_f32() * PICK_ROW_H
+            let room = (PICK_ROWS - 1).to_f32() * PICK_ROW_H
+            s.picker = .Some(Picker { query: p.query.clone(), at, off: std.num.max<f32>(std.num.min<f32>(p.off, y), y - room) })
+        }
+        .ScrollPicks(dy) => {
+            let .Some(p) = s.picker.clone() else { return }
+            let most = std.num.max<f32>(s.picks().len().to_f32() - PICK_ROWS.to_f32(), 0.0) * PICK_ROW_H
+            s.picker = .Some(Picker { off: std.num.max<f32>(std.num.min<f32>(p.off + dy, most), 0.0), ..p.clone() })
+        }
+        .RunPick(row) => {
+            let .Some(p) = s.picker.clone() else { return }
+            let picks = s.picks()
+            let at = row ?? p.at
+            if at >= picks.len() { return }
+            s.picker = .None
+            s.refocus(mut cmds)
+            // Sent rather than run here, because copying needs the clipboard.
+            cmds.send(picks[at].msg.clone())
+        }
+        .OpenMenu { x, y, on } => {
+            if s.merge_open || s.status_open || s.picker is .Some(_) { return }
+            let items = s.menu_items(on)
+            if items.is_empty() { return }
+            let left = std.num.max<f32>(std.num.min<f32>(x, s.w - MENU_W - 8.0), 8.0)
+            let top = std.num.max<f32>(std.num.min<f32>(y, s.h - menu_h(items) - 8.0), 8.0)
+            s.menu = .Some(Menu { x: left, y: top, items: move items })
+            s.hover = .None
+            cmds.focus(menu_id())
+        }
+        .CloseMenu => { s.menu = .None; s.refocus(mut cmds) }
+        .MoveMenu { down } => {
+            let .Some(m) = s.menu.clone() else { return }
+            s.menu = .Some(Menu { at: .Some(step_row(m.at, m.items.len(), down)), ..m.clone() })
+        }
+        .RunMenu(row) => {
+            let .Some(m) = s.menu.clone() else { return }
+            let at = row ?? m.at ?? return
+            if at >= m.items.len() { return }
+            s.menu = .None
+            s.refocus(mut cmds)
+            cmds.send(m.items[at].msg.clone())
+        }
+        .CopyText { .. } => {}
+        .OpenUrl(url) => { let job = open_job(url); s.outbox.push(move job) }
+        .FindPr => cmds.focus(search_id())
+        .CommentAt { path, side, line } => {
+            if !s.is_open() || s.file >= s.files.len() { return }
+            if s.files[s.file].path != path { return }
+            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            for i in 0..s.files[s.file].lines.len() { if s.files[s.file].lines[i].anchor() == .Some((side, line)) { s.drag = .Some((i, i)) } }
+            s.open_box(.New { path: path.clone(), side, line, start: 0 }, Edit {}, mut cmds)
+        }
+        .SetViewed { path, viewed } => {
+            let id = if s.detail is .Some(d) { d.id.clone() } else { return }
+            for f in mut s.files { if f.path == path { f.viewed = viewed } }
+            let job = viewed_job(id, path, viewed, s.seq)
+            s.outbox.push(move job)
+        }
         .StartMerge => {
             if !s.can_merge() || s.reviewing || s.merge_open { return }
             s.status_open = false
@@ -951,7 +1055,6 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.status_open = !s.status_open && !s.statuses().is_empty()
         }
         .SetStatus(to) => {
-            if !s.status_open { return }
             s.status_open = false
             let .Some(pr) = s.pr else { return }
             let .Some(d) = s.detail else { return }
@@ -962,7 +1065,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .OpenInBrowser => {
             if s.pr is .Some(pr) {
-                let job = open_job("https://github.com/${pr.repo}/pull/${pr.number}")
+                let job = open_job(pr.url())
                 s.outbox.push(move job)
             }
         }
