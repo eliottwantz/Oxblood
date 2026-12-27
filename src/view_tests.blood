@@ -157,3 +157,29 @@ test "the wheel still scrolls lists whose rows have menus" {
     let pr = s.pr ?? PrRef { repo: "", number: 0 }
     assert pr.number > 103
 }
+
+test "⌘B hides the sidebar and gives the page its room, even while you write a comment" {
+    let s = opened("them")
+    go(mut s, [.PickFile(0)])
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    let (wide, cols) = (s.diff_w(), s.code_cols())
+    w.input_with(mut s, .Key { key: .Char { ch: 'b' }, mods: ui.Mods { cmd: true } }, draw, on)
+    show(mut w, s)
+    assert s.prefs.side_hidden && s.save_prefs && s.diff_w() == wide + SIDE_W && s.code_cols() > cols
+
+    // What's drawn moved with it: the diff's fourth row opens the comment box.
+    click(mut w, mut s, FILES_W + 200.0, TOP_H + HEAD_H + 1.0 + BAR_H + 28.0 + ROW_H * 2.5)
+    assert s.target == .Some(.New { path: "a.txt", side: .Right, line: 2, start: 0 })
+    w.input_with(mut s, .Key { key: .Char { ch: 'b' }, mods: ui.Mods { cmd: true } }, draw, on)
+    show(mut w, s)
+    assert !s.prefs.side_hidden && s.box.text == "" && !(s.target is .None)
+
+    // The title bar's button does the same, and searching brings the sidebar back.
+    click(mut w, mut s, 91.0, TOP_H / 2.0)
+    assert s.prefs.side_hidden
+    go(mut s, [.FindPr])
+    assert !s.prefs.side_hidden
+    assert std.json.decode<Prefs>("{\"side_hidden\":true}")?.fixed().side_hidden
+}

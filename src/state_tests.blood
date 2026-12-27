@@ -269,7 +269,7 @@ test "no two commands share a shortcut" {
         assert !seen.contains(key_text(k))
         seen.push(key_text(k))
     }
-    assert seen.len() == 20 && seen.contains("⇧⌘C") && seen.contains("[")
+    assert seen.len() == 21 && seen.contains("⇧⌘C") && seen.contains("[")
 }
 
 test "copying gives what GitHub and the shell take" {

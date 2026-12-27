@@ -63,7 +63,7 @@ priv fn state_pill(s: State, d: Detail, mut v: ui.View<Msg>) {
 }
 
 priv fn header(s: State, d: Detail, mut v: ui.View<Msg>) {
-    let mw = s.w - SIDE_W
+    let mw = s.w - s.side_w()
     v.col("head", ui.Box { h: .Fixed(HEAD_H), style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 20.0, top: 12.0, right: 16.0 } }) }) { mut v =>
         v.row("a", ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0 }) { mut v =>
             clipped(mut v, "t", d.title, mw - (if s.can_merge() { 420.0 } else { 330.0 }), 17.0, ui.FACE_SEMIBOLD, TEXT)
@@ -152,7 +152,7 @@ priv fn timeline(d: Detail) -> Vec<Event> {
 priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
     let card = v.style(ui.Style { bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 10.0, pad: ui.Insets.xy(16.0, 14.0) })
     // The cards' width, less the page's padding and their own.
-    let inner = std.num.min<f32>(s.w - SIDE_W - 40.0, 860.0) - 32.0
+    let inner = std.num.min<f32>(s.w - s.side_w() - 40.0, 860.0) - 32.0
     v.scroll("over", ui.Box { h: .Fill, pad: ui.Insets.xy(20.0, 18.0), gap: 14.0 }) { mut v =>
         v.col("desc", ui.Box { max_w: 860.0, gap: 10.0, style: card }) { mut v =>
             v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
@@ -179,9 +179,9 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                     v.col_ix(i, ui.Box { gap: 2.0, style: row }) { mut v =>
                         v.on_click(.GoToThread(i))
                         let place: str = if t.line is .Some(n) { "${t.path}:$n" } else { "${t.path} (outdated)" }
-                        clipped(mut v, "p", place, std.num.min<f32>(s.w - SIDE_W - 100.0, 790.0), 11.5, ui.FACE_MONO, MUTED)
+                        clipped(mut v, "p", place, std.num.min<f32>(s.w - s.side_w() - 100.0, 790.0), 11.5, ui.FACE_MONO, MUTED)
                         let gist = plain_body(t.comments.nodes[0].body).replace("\n", " ").replace("`", "")
-                        clipped(mut v, "c", "${login_of(t.comments.nodes[0].author)}: $gist", std.num.min<f32>(s.w - SIDE_W - 100.0, 790.0), 13.0, ui.FACE_REGULAR, TEXT)
+                        clipped(mut v, "c", "${login_of(t.comments.nodes[0].author)}: $gist", std.num.min<f32>(s.w - s.side_w() - 100.0, 790.0), 13.0, ui.FACE_REGULAR, TEXT)
                     }
                 }
             }
@@ -218,7 +218,7 @@ priv fn stack_card(s: State, d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
                 let color = match p.state { "MERGED" => VIOLET, "CLOSED" => RED, _ => if p.is_draft { FAINT } else { GREEN } }
                 dot(mut v, "d", color)
                 say(mut v, "n", "#${p.number}", 12.0, ui.FACE_REGULAR, MUTED)
-                clipped(mut v, "t", p.title, std.num.min<f32>(s.w - SIDE_W - 250.0, 640.0), 13.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, TEXT)
+                clipped(mut v, "t", p.title, std.num.min<f32>(s.w - s.side_w() - 250.0, 640.0), 13.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, TEXT)
                 v.space()
                 if on { say(mut v, "here", "You're here", 11.5, ui.FACE_REGULAR, MUTED) }
                 let note: str = match p.state { "MERGED" => "Merged", "CLOSED" => "Closed", _ => if p.is_draft { "Draft" } else { "" } }
@@ -261,7 +261,7 @@ priv fn checks(s: State, d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
                 // A check run by Actions has its page here; others open in the browser.
                 if live { v.on_click(if parse_place(url) is .Some(p) { .Go(p.clone()) } else { .OpenUrl(url.clone()) }) }
                 v.system_symbol("s", symbol, 14.0, 12.0, 2, .Color { color: rgb(color) })
-                clipped(mut v, "t", if c.context.is_empty() { c.name } else { c.context }, std.num.min<f32>(s.w - SIDE_W - 200.0, 640.0), 12.5, ui.FACE_REGULAR, TEXT)
+                clipped(mut v, "t", if c.context.is_empty() { c.name } else { c.context }, std.num.min<f32>(s.w - s.side_w() - 200.0, 640.0), 12.5, ui.FACE_REGULAR, TEXT)
                 v.space()
                 if !note.is_empty() { say(mut v, "n", note, 11.5, ui.FACE_REGULAR, color) }
             }
@@ -341,7 +341,7 @@ priv fn status_menu(s: State, d: Detail, mut v: ui.View<Msg>) {
         v.rect("away", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.clear()) }) })
         v.on_click(.ToggleStatus)
         v.decorative()
-        v.col("place", ui.Box { h: .Fill, pad: ui.Insets { left: SIDE_W + 20.0, top: TOP_H + 12.0 + 30.0 + 28.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        v.col("place", ui.Box { h: .Fill, pad: ui.Insets { left: s.side_w() + 20.0, top: TOP_H + 12.0 + 30.0 + 28.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
             let look = v.style(ui.Style { overlay: true, bg: .Some(rgb(0x1E1A22)), border_w: 1.0, border: .Some(rgb(0x3A3440)), radius: 10.0, pad: ui.Insets.all(5.0), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.45 })
             v.col("menu", ui.Box { w: .Fixed(264.0), gap: 2.0, style: look }) { mut v =>
                 v.describe_dialog()
@@ -523,7 +523,7 @@ priv fn main_pane(s: State, mut v: ui.View<Msg>) {
 /// A strip that says what went wrong, with a way to try again.
 pub fn problem(s: State, why: str, mut v: ui.View<Msg>) {
     v.row("error", ui.Box { gap: 10.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(0x33161C)), pad: ui.Insets.xy(16.0, 8.0) }) }) { mut v =>
-        clipped(mut v, "t", why, s.w - SIDE_W - 140.0, 12.5, ui.FACE_REGULAR, RED)
+        clipped(mut v, "t", why, s.w - s.side_w() - 140.0, 12.5, ui.FACE_REGULAR, RED)
         v.space()
         push(mut v, "again", "Try again", .Soft, true, .Reload)
     }
@@ -539,9 +539,15 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             v.key(.Space, ui.Mods { shift: true }, .Page { down: false })
         }
         v.row("app", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { top: TOP_H } }) }) { mut v =>
-            sidebar(s, mut v)
-            rule_v(mut v, "vr")
+            if !s.prefs.side_hidden {
+                sidebar(s, mut v)
+                rule_v(mut v, "vr")
+            }
             main_pane(s, mut v)
+        }
+        // Beside the window's own buttons, so it's there while the sidebar isn't.
+        v.row("bar", ui.Box { h: .Fixed(TOP_H), align: .Center, pad: ui.Insets { left: 78.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+            symbol_button(mut v, "side", "sidebar.left", if s.prefs.side_hidden { "Show the sidebar" } else { "Hide the sidebar" }, true, .Pref(.Side))
         }
         if s.reviewing { review_panel(s, mut v) }
         if s.merge_open { if s.detail is .Some(d) { merge_panel(s, d, mut v) } }

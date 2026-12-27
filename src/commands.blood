@@ -159,6 +159,7 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
     if s.ahead.len() > 0 { out.push(Cmd { label: "Forward", key: cmd(']'), msg: .Forward }) }
     if s.pr is .Some(_) || s.place != Place.Home { out.push(Cmd { label: "All repositories", key: cmd('0'), msg: .Go(.Home) }) }
     out.push(Cmd { label: "Search pull requests", key: cmd('f'), msg: .FindPr })
+    out.push(Cmd { label: if s.prefs.side_hidden { "Show the sidebar" } else { "Hide the sidebar" }, key: cmd('b'), msg: .Pref(.Side) })
     out.push(Cmd { label: "Refresh the sidebar", msg: .Refresh })
     out.push(Cmd { label: "Customize the sidebar and tabs", key: cmd(','), msg: .Customize(true) })
     out

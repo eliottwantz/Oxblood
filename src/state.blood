@@ -411,7 +411,10 @@ pub fn State.viewed_count(s: State) -> u64 {
     n
 }
 
-pub fn State.diff_w(s: State) -> f32 { std.num.max<f32>(s.w - SIDE_W - FILES_W, 320.0) }
+/// The sidebar's width with its rule, or nothing while it's hidden.
+pub fn State.side_w(s: State) -> f32 { if s.prefs.side_hidden { 0.0 } else { SIDE_W } }
+
+pub fn State.diff_w(s: State) -> f32 { std.num.max<f32>(s.w - s.side_w() - FILES_W, 320.0) }
 
 pub fn State.diff_h(s: State) -> f32 {
     let dock = if s.target is .Some(_) { DOCK_H } else { 0.0 }
@@ -491,7 +494,7 @@ pub fn drop_tags(s: str) -> str {
 pub fn State.caret_at(s: State) -> Option<(f32, f32)> {
     if !s.typing || (!s.reviewing && s.target is .None) { return .None }
     let (e, cols, shown, x, y) = if s.reviewing { (s.summary.clone(), SUMMARY_COLS, SUMMARY_ROWS, s.w / 2.0 - 250.0, s.h / 2.0 - 130.0) } else {
-        (s.box.clone(), s.box_cols(), DOCK_ROWS, SIDE_W + FILES_W + 26.0, s.h - DOCK_H + 46.0)
+        (s.box.clone(), s.box_cols(), DOCK_ROWS, s.side_w() + FILES_W + 26.0, s.h - DOCK_H + 46.0)
     }
     let (row, col) = e.locate(e.rows(cols), e.caret)
     .Some((x + col.to_f32() * MONO_W, y + std.num.min(row, shown - 1).to_f32() * 18.0))
@@ -820,7 +823,13 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Forward => s.retrace(false)
         .Poll => s.poll()
         .OnPage(op) => s.page_op(op)
-        .Pref(op) => { s.prefs.change(op); s.save_prefs = true }
+        .Pref(op) => {
+            let was = s.side_w()
+            s.prefs.change(op)
+            s.save_prefs = true
+            // Lines wrap to the room they have.
+            if s.side_w() != was { s.menu = .None; s.relist(false); s.lay_docs(false) }
+        }
         .Customize(on) => { if on && s.is_covered() { return }; s.customizing = on }
         .AllChecks => s.all_checks = !s.all_checks
         .StepStack { up } => {
@@ -1069,7 +1078,10 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .CopyText { .. } => {}
         .OpenUrl(url) => { let job = open_job(url); s.outbox.push(move job) }
-        .FindPr => cmds.focus(search_id())
+        .FindPr => {
+            if s.prefs.side_hidden { update(mut s, .Pref(.Side), mut cmds) }
+            cmds.focus(search_id())
+        }
         .CommentAt { path, side, line } => {
             if !s.is_open() || s.file >= s.files.len() { return }
             if s.files[s.file].path != path { return }

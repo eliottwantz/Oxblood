@@ -83,13 +83,13 @@ priv fn home(s: State, mut v: ui.View<Msg>) {
                     icon(mut v, "i", if r.is_private { "lock" } else { "book.closed" }, 13.0, FAINT)
                     v.col("t", ui.Box { gap: 2.0 }) { mut v =>
                         v.row("n", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                            repo_name(mut v, "n", r.name, s.w - SIDE_W - 420.0, 13.5, ui.FACE_SEMIBOLD)
+                            repo_name(mut v, "n", r.name, s.w - s.side_w() - 420.0, 13.5, ui.FACE_SEMIBOLD)
                             if s.pinned(r.name) { icon(mut v, "p", "pin.fill", 9.0, AMBER) }
                             if r.is_archived { pill(mut v, "a", "Archived", AMBER) }
                             if r.is_fork { pill(mut v, "k", "Fork", MUTED) }
                         }
                         let about = (r.description ?? "").trim()
-                        if !about.is_empty() { clipped(mut v, "d", about, s.w - SIDE_W - 340.0, 12.0, ui.FACE_REGULAR, MUTED) }
+                        if !about.is_empty() { clipped(mut v, "d", about, s.w - s.side_w() - 340.0, 12.0, ui.FACE_REGULAR, MUTED) }
                     }
                     if r.language is .Some(l) { say(mut v, "l", l.name, 11.5, ui.FACE_REGULAR, MUTED) }
                     v.text_box("w", ago(s.now, r.pushed_at ?? ""), .Fixed(70.0), .Hug, v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(FAINT)) }))
@@ -103,7 +103,7 @@ priv fn home(s: State, mut v: ui.View<Msg>) {
 // ---- One repository ----
 
 priv fn repo_head(s: State, name: str, tab: RepoTab, mut v: ui.View<Msg>) {
-    let mw = s.w - SIDE_W
+    let mw = s.w - s.side_w()
     v.col("head", ui.Box { h: .Fixed(HEAD_H), style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 20.0, top: 12.0, right: 16.0 } }) }) { mut v =>
         v.row("a", ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0 }) { mut v =>
             repo_name(mut v, "t", name, mw - 440.0, 17.0, ui.FACE_SEMIBOLD)
@@ -200,7 +200,7 @@ priv fn code_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) 
         if p.blob_path != path || p.blob_got.busy && p.doc.of != p.blob_got.key || !p.blob_got.error.is_empty() { blank(p.blob_got, "", mut v); return }
         if s.shows_doc() { doc_view(s, p.doc, s.file_h(), false, mut v); return }
         if p.text.trim().is_empty() { blank(p.blob_got, "This file is empty", mut v); return }
-        v.scroll("read:$path", ui.Box { h: .Fill, pad: ui.Insets.xy(28.0, 22.0) }) { mut v => v.col("w", ui.Box { max_w: 860.0 }) { mut v => markdown(mut v, "md", join_wrapped(drop_refs(plain_body(p.text))), std.num.min<f32>(s.w - SIDE_W - 56.0, 860.0)) } }
+        v.scroll("read:$path", ui.Box { h: .Fill, pad: ui.Insets.xy(28.0, 22.0) }) { mut v => v.col("w", ui.Box { max_w: 860.0 }) { mut v => markdown(mut v, "md", join_wrapped(drop_refs(plain_body(p.text))), std.num.min<f32>(s.w - s.side_w() - 56.0, 860.0)) } }
         return
     }
     if p.dir.is_empty() { blank(p.level_got, "Nothing here", mut v); return }
@@ -209,7 +209,7 @@ priv fn code_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) 
             v.row("last", ui.Box { h: .Fixed(34.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
                 face(mut v, "f", c.who(), 16.0)
                 say(mut v, "w", c.who(), 12.0, ui.FACE_SEMIBOLD, TEXT)
-                clipped(mut v, "h", c.headline, s.w - SIDE_W - 330.0, 12.0, ui.FACE_REGULAR, MUTED)
+                clipped(mut v, "h", c.headline, s.w - s.side_w() - 330.0, 12.0, ui.FACE_REGULAR, MUTED)
                 v.space()
                 say(mut v, "o", c.oid[0..std.num.min(c.oid.len(), 7)], 11.5, ui.FACE_MONO, FAINT)
                 say(mut v, "a", ago(s.now, c.at), 11.5, ui.FACE_REGULAR, FAINT)
@@ -230,7 +230,7 @@ priv fn code_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) 
             v.row_ix(i, ui.Box { h: .Fixed(30.0), gap: 9.0, align: .Center, style: v.style(row_style(false, 18.0)) }) { mut v =>
                 v.on_click(code_at(name, rev, e.path))
                 icon(mut v, "i", if e.is_dir() { "folder.fill" } else if e.is_module() { "shippingbox" } else { "doc" }, 12.0, if e.is_dir() { LINK } else { FAINT })
-                clipped(mut v, "t", name_of(e.path), s.w - SIDE_W - 160.0, 13.0, ui.FACE_REGULAR, TEXT)
+                clipped(mut v, "t", name_of(e.path), s.w - s.side_w() - 160.0, 13.0, ui.FACE_REGULAR, TEXT)
                 v.space()
                 if e.size is .Some(n) { say(mut v, "z", size_text(n), 11.5, ui.FACE_REGULAR, FAINT) }
             }
@@ -241,7 +241,7 @@ priv fn code_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) 
             v.col("readme", ui.Box { pad: ui.Insets.all(18.0) }) { mut v =>
                 v.col("card", ui.Box { max_w: 900.0, gap: 10.0, style: card }) { mut v =>
                     say(mut v, "h", name_of(p.blob_path), 12.0, ui.FACE_SEMIBOLD, MUTED)
-                    markdown(mut v, "md", join_wrapped(drop_refs(plain_body(p.text))), std.num.min<f32>(s.w - SIDE_W - 36.0, 900.0) - 40.0)
+                    markdown(mut v, "md", join_wrapped(drop_refs(plain_body(p.text))), std.num.min<f32>(s.w - s.side_w() - 36.0, 900.0) - 40.0)
                 }
             }
         }
@@ -303,8 +303,8 @@ priv fn pulls_tab(s: State, mut v: ui.View<Msg>) {
                 let state: str = if b.commits.nodes.len() > 0 && b.commits.nodes[0].commit.rollup is .Some(r) { r.state.clone() } else { "" }
                 dot(mut v, "ci", if state.is_empty() { LINE } else { check_color(state) })
                 v.col("t", ui.Box { gap: 3.0 }) { mut v =>
-                    clipped(mut v, "t", b.title, s.w - SIDE_W - 300.0, 13.5, ui.FACE_MEDIUM, TEXT)
-                    clipped(mut v, "m", "#${b.number} by ${login_of(b.author)} · ${b.head_ref}", s.w - SIDE_W - 300.0, 11.5, ui.FACE_REGULAR, MUTED)
+                    clipped(mut v, "t", b.title, s.w - s.side_w() - 300.0, 13.5, ui.FACE_MEDIUM, TEXT)
+                    clipped(mut v, "m", "#${b.number} by ${login_of(b.author)} · ${b.head_ref}", s.w - s.side_w() - 300.0, 11.5, ui.FACE_REGULAR, MUTED)
                 }
                 if b.state == "OPEN" {
                     if b.is_draft { pill(mut v, "dr", "Draft", MUTED) } else if b.review_decision == .Some("APPROVED") { pill(mut v, "ap", "Approved", GREEN) } else if b.review_decision == .Some("CHANGES_REQUESTED") { pill(mut v, "ch", "Changes", RED) }
@@ -341,8 +341,8 @@ priv fn actions_tab(s: State, name: str, mut v: ui.View<Msg>) {
                 v.describe_click_label("$label: ${r.display_title}")
                 icon(mut v, "i", symbol, 14.0, color)
                 v.col("t", ui.Box { gap: 3.0 }) { mut v =>
-                    clipped(mut v, "t", r.display_title, s.w - SIDE_W - 320.0, 13.5, ui.FACE_MEDIUM, TEXT)
-                    clipped(mut v, "m", "${r.name ?? "Workflow"} #${r.run_number} · ${r.event.replace("_", " ")} by ${login_of(r.actor)}", s.w - SIDE_W - 320.0, 11.5, ui.FACE_REGULAR, MUTED)
+                    clipped(mut v, "t", r.display_title, s.w - s.side_w() - 320.0, 13.5, ui.FACE_MEDIUM, TEXT)
+                    clipped(mut v, "m", "${r.name ?? "Workflow"} #${r.run_number} · ${r.event.replace("_", " ")} by ${login_of(r.actor)}", s.w - s.side_w() - 320.0, 11.5, ui.FACE_REGULAR, MUTED)
                 }
                 if r.head_branch is .Some(b) { clipped(mut v, "b", b, 130.0, 11.5, ui.FACE_MONO, MUTED) }
                 let right = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(FAINT)) })
@@ -398,7 +398,7 @@ priv fn releases_tab(s: State, name: str, path: str, mut v: ui.View<Msg>) {
         rule_v(mut v, "vr")
         let .Some(i) = at else { blank(p.rel_got, "There's no release tagged $path", mut v); return }
         let r = p.releases[i]
-        let inner = std.num.min<f32>(s.w - SIDE_W - FILES_W - 56.0, 860.0)
+        let inner = std.num.min<f32>(s.w - s.side_w() - FILES_W - 56.0, 860.0)
         v.scroll("one:${r.tag_name}", ui.Box { h: .Fill, pad: ui.Insets.xy(28.0, 20.0) }) { mut v =>
             v.col("w", ui.Box { max_w: 860.0, gap: 12.0 }) { mut v =>
                 v.row("t", ui.Box { gap: 9.0, align: .Center }) { mut v =>
@@ -430,7 +430,7 @@ priv fn releases_tab(s: State, name: str, path: str, mut v: ui.View<Msg>) {
 // ---- One Actions run ----
 
 priv fn run_head(s: State, repo: str, r: WfRun, mut v: ui.View<Msg>) {
-    let mw = s.w - SIDE_W
+    let mw = s.w - s.side_w()
     let (_, label, color) = run_look(r.status ?? "", r.conclusion)
     v.col("head", ui.Box { h: .Fixed(HEAD_H), gap: 4.0, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 20.0, top: 12.0, right: 16.0 } }) }) { mut v =>
         v.row("a", ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0 }) { mut v =>
@@ -506,7 +506,7 @@ priv fn run_page(s: State, repo: str, mut v: ui.View<Msg>) {
                 for j in s.run.jobs { if j.id == s.run.job { job = .Some(j.clone()) } }
                 let .Some(j) = job else { center("none", "Pick a job", "", mut v); return }
                 bar(mut v) { mut v =>
-                    clipped(mut v, "t", j.name, s.w - SIDE_W - FILES_W - 260.0, 12.5, ui.FACE_MEDIUM, TEXT)
+                    clipped(mut v, "t", j.name, s.w - s.side_w() - FILES_W - 260.0, 12.5, ui.FACE_MEDIUM, TEXT)
                     v.space()
                     if s.run.log.lines.len() > 0 {
                         let any = s.run.log.open.len() > 0

@@ -15,6 +15,7 @@ pub struct Prefs {
     pub sidebar: Vec<Slot> = []
     pub tabs: Vec<Slot> = []
     pub pinned: Vec<str> = []
+    pub side_hidden: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -56,7 +57,7 @@ pub fn Prefs.fixed(p: Prefs) -> Prefs {
     let any = false
     for t in tabs { if t.on { any = true } }
     if !any { for t in mut tabs { t.on = true } }
-    Prefs { sidebar: complete(p.sidebar, SIDE_IDS), tabs: move tabs, pinned: p.pinned.clone() }
+    Prefs { sidebar: complete(p.sidebar, SIDE_IDS), tabs: move tabs, pinned: p.pinned.clone(), side_hidden: p.side_hidden }
 }
 
 pub fn usual_prefs() -> Prefs { Prefs {}.fixed() }
@@ -98,6 +99,8 @@ pub enum PrefOp {
     Move { group: Group, id: str, up: bool }
     Show { group: Group, id: str, on: bool }
     Fold(str)
+    /// Shows or hides the whole sidebar.
+    Side
     Pin { repo: str, on: bool }
     MovePin { repo: str, up: bool }
     Reset
@@ -111,6 +114,7 @@ pub fn Prefs.change(mut p: Prefs, op: PrefOp) {
             if group is .Sidebar { for x in mut p.sidebar { if x.id == id { x.on = on } } } else { for x in mut p.tabs { if x.id == id { x.on = on } } }
         }
         .Fold(id) => for x in mut p.sidebar { if x.id == id { x.folded = !x.folded } }
+        .Side => p.side_hidden = !p.side_hidden
         .Pin { repo, on } => { p.pinned.retain { r => r != repo }; if on { p.pinned.push(repo.clone()) } }
         .MovePin { repo, up } => {
             for i in 0..p.pinned.len() {

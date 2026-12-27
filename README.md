@@ -41,6 +41,7 @@ Everywhere:
 | `⌘F` | Search |
 | `⌘[` / `⌘]` | Back or forward |
 | `⌘0` | All repositories |
+| `⌘B` | Show or hide the sidebar |
 | `⌘,` | Customize the sidebar and tabs |
 | `⌘O` | Open the page on GitHub |
 | `⌘R` | Reload |
