@@ -2,6 +2,9 @@
 /// character boundaries. Drawing (`editor.blood`) wraps it to a fixed number of columns.
 namespace oxblood
 
+/// A preview is this many lines tall.
+pub const ATT_LINES: u64 = 4
+
 priv struct Snap { text: str, caret: u64 }
 
 pub struct Edit {
@@ -83,11 +86,34 @@ pub fn Edit.rows(e: Edit, cols: u64) -> Vec<(u64, u64)> {
     let at: u64 = 0
     loop {
         let end = e.text.find_from("\n", at) ?? e.text.len()
-        out.append_move(wrap_cols(e.text, at, end, cols))
+        // An attachment has a row to itself.
+        let from = at
+        let i = at
+        while i < end {
+            let d = std.text.decode_char(e.text, i)
+            if is_att(d.c) {
+                if from < i { out.append_move(wrap_cols(e.text, from, i, cols)) }
+                out.push((i, i + d.len))
+                from = i + d.len
+            }
+            i += d.len
+        }
+        if from < end || from == at { out.append_move(wrap_cols(e.text, from, end, cols)) }
         if end >= e.text.len() { break }
         at = end + 1
     }
     out
+}
+
+/// How many lines of text a row is as tall as.
+pub fn Edit.lines_of(e: Edit, row: (u64, u64)) -> u64 { if row.0 < row.1 && is_att(std.text.decode_char(e.text, row.0).c) { ATT_LINES } else { 1 } }
+
+/// The first row shown when `lines` lines fit, so that the caret's row is, and the line that row starts on.
+pub fn Edit.view(e: Edit, rows: Vec<(u64, u64)>, caret: u64, lines: u64) -> (u64, u64) {
+    let first = caret
+    let above: u64 = 0
+    while first > 0 && above + e.lines_of(rows[first - 1]) + e.lines_of(rows[caret]) <= lines { first -= 1; above += e.lines_of(rows[first]) }
+    (first, above)
 }
 
 /// The row and column a byte offset is drawn at.
@@ -139,6 +165,30 @@ priv fn Edit.splice(mut e: Edit, lo: u64, hi: u64, with: str, typing: bool) {
     e.caret = lo + with.len()
     e.anchor = e.caret
     e.typing = typing
+}
+
+/// Takes `ch` out as an edit of yours.
+pub fn Edit.cut(mut e: Edit, ch: str, cols: u64) {
+    let at = e.text.find(ch) ?? return
+    e.anchor = at
+    e.caret = at + ch.len()
+    e.apply(.Backspace, cols)
+}
+
+/// Takes `ch` out for good: undo doesn't bring it back.
+pub fn Edit.forget(mut e: Edit, ch: str) {
+    for p in mut e.undo { let (t, at) = without(p.text, ch, p.caret); p.text = move t; p.caret = at }
+    for p in mut e.redo { let (t, at) = without(p.text, ch, p.caret); p.text = move t; p.caret = at }
+    let (_, anchor) = without(e.text, ch, e.anchor)
+    let (text, caret) = without(e.text, ch, e.caret)
+    e.text = move text
+    e.caret = caret
+    e.anchor = anchor
+}
+
+priv fn without(s: str, ch: str, caret: u64) -> (str, u64) {
+    let at = s.find(ch) ?? return (s.clone(), caret)
+    (s.replace(ch, ""), if caret > at { caret - ch.len() } else { caret })
 }
 
 /// Line breaks as `\n`, and no control characters besides tabs, which are drawn as two spaces.

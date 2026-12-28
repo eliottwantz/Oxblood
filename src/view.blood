@@ -157,6 +157,9 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                 v.space()
                 say(mut v, "a", "+${d.additions}", 12.0, ui.FACE_MEDIUM, GREEN)
                 say(mut v, "d", "−${d.deletions}", 12.0, ui.FACE_MEDIUM, RED)
+                if d.can_update && !s.is_below() {
+                    symbol_button(mut v, "edit", "pencil", "Edit the description", true, .EditBody)
+                }
             }
             if plain_body(d.body).is_empty() { say(mut v, "no", "No description", 13.0, ui.FACE_REGULAR, FAINT) } else { markdown(s, mut v, "md", d.body, inner, s.pr_repo()) }
         }
@@ -191,7 +194,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
             }
         }
         let events = timeline(d)
-        let talking = s.target is .Some(.Talk)
+        let talking = s.is_below()
         for i in 0..events.len() {
             v.col_ix(i, ui.Box { max_w: 860.0, gap: 8.0, style: card }) { mut v =>
                 v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
@@ -480,8 +483,9 @@ priv fn review_panel(s: State, mut v: ui.View<Msg>) {
             v.describe_dialog()
             v.key(.Escape, ui.Mods {}, .CancelReview)
             v.key(.Enter, ui.Mods { cmd: true }, .SubmitReview)
+            if s.can_attach() { v.key(ui.KeyIn.Char { ch: 'a' }, ui.Mods { cmd: true, shift: true }, .ChooseFiles) }
             say(mut v, "t", "Finish your review", 16.0, ui.FACE_SEMIBOLD, TEXT)
-            text_box(mut v, "box", "Review summary", "Summary (Markdown works here)", s.summary, SUMMARY_COLS, SUMMARY_ROWS)
+            text_box(s, mut v, "box", "Review summary", "Summary (Markdown works here)", s.summary, SUMMARY_COLS, SUMMARY_ROWS)
             v.row("pick", ui.Box { gap: 8.0 }) { mut v =>
                 choice("c", "Comment", "No verdict", s.verdict is .Comment, .PickVerdict(.Comment), mut v)
                 choice("a", "Approve", "Ready to merge", s.verdict is .Approve, .PickVerdict(.Approve), mut v)
@@ -496,7 +500,7 @@ priv fn review_panel(s: State, mut v: ui.View<Msg>) {
                             let d = s.book.sets[k].comments[i]
                             v.row_ix(i, ui.Box { h: .Fixed(32.0), gap: 8.0, align: .Center }) { mut v =>
                                 clipped(mut v, "p", "${split_path(d.path).0}:${d.line}", 170.0, 11.5, ui.FACE_MONO, MUTED)
-                                clipped(mut v, "b", d.body.replace("\n", " "), 250.0, 12.0, ui.FACE_REGULAR, TEXT)
+                                clipped(mut v, "b", unlink(d.body).replace("\n", " "), 250.0, 12.0, ui.FACE_REGULAR, TEXT)
                                 v.space()
                                 push(mut v, "x", "Delete", .Quiet, !s.submitting, .DeleteDraft(i))
                             }
@@ -509,6 +513,7 @@ priv fn review_panel(s: State, mut v: ui.View<Msg>) {
                 let why = s.submit_block()
                 push(mut v, "send", if s.submitting { "Sending…" } else { "Submit review" }, .Strong, why.is_empty() && !s.submitting, .SubmitReview)
                 push(mut v, "cancel", "Cancel", .Quiet, !s.submitting, .CancelReview)
+                if s.can_attach() { attach_button(mut v, !s.submitting) }
                 v.space()
                 say(mut v, "why", if why.is_empty() { "⌘↩ to submit" } else { why }, 11.5, ui.FACE_REGULAR, FAINT)
             }
@@ -535,7 +540,7 @@ priv fn main_pane(s: State, mut v: ui.View<Msg>) {
         header(s, d, mut v)
         rule(mut v, "hr")
         if s.tab == 1 { files_tab(s, mut v) } else if s.tab == 2 { pr_commits_tab(s, pr, mut v) } else { overview(s, d, mut v) }
-        if s.target is .Some(.Talk) { dock(s, mut v) }
+        if s.is_below() { dock(s, mut v) }
         if s.find is .Some(f) { find_bar(f, mut v) }
     }
     menu_on(mut v, .Here)

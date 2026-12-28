@@ -71,6 +71,14 @@ pub fn run_picture(gh: str, dir: str, job: Job) -> Answer needs { std.sys.Fs, st
     let lost = Answer { ok: false, out: "", ..done.clone() }
     std.sys.Fs.make_dir_all("$dir/pictures") ?? return lost
     let part = "${done.out}.part"
+    // One you're attaching.
+    if local_path(job.key) is .Some(from) {
+        if (std.sys.Fs.stat(from) ?? return lost).len > PIC_BYTES { return lost }
+        std.sys.Fs.write(part, std.sys.Fs.read(from) ?? return lost) ?? return lost
+        if !shrink(part) { std.sys.Fs.remove(part) ?? (); return lost }
+        std.sys.Fs.rename(part, done.out) ?? return lost
+        return done
+    }
     // The shell only sends what `gh` prints to a file. Everything else reaches it as an argument.
     let cmd = std.sys.command("/bin/sh")
     for a in ["-c", "g=$$1; p=$$2; shift 2; exec \"$$g\" \"$$@\" > \"$$p\"", "sh", gh.clone(), part.clone()] { std.sys.arg(mut cmd, a) }

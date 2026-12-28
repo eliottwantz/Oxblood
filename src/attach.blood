@@ -1,0 +1,247 @@
+/// Images and videos attached to what you write. Each goes to GitHub right away, like on the web.
+/// `gh`'s own `--attach` does the same, but only for some commands.
+///
+/// In a text box each is one character, `ATT` and up, drawn as a preview. `written` turns them into
+/// Markdown to send or save, and `fold_in` the other way.
+namespace oxblood
+
+/// A file to attach. `size` is 0 when it can't be read.
+@derive(Eq, Show) pub struct Picked { pub path: str, pub size: u64 }
+
+/// One in the text. `md` is its Markdown: a mark that no link looks like until GitHub has it. `pic`
+/// is what `pic_key` calls its preview, or "" for what has none.
+pub struct Att { pub md: str, pub name: str, pub pic: str, pub video: bool, pub busy: bool = false }
+
+/// The first of the characters that stand for attachments, which Unicode leaves to each app.
+pub const ATT: u32 = 0xF0000
+const ATT_MAX: u32 = 0xFFFD
+pub fn is_att(c: u32) -> bool { c >= ATT && c < ATT + ATT_MAX }
+priv fn att_char(ix: u64) -> str { std.text.from_scalar(ATT + ix.to_u32()) }
+
+@derive(std.Json) priv struct UploadReply { pub url: str = "" }
+
+const IMAGE_MAX: u64 = 10 * 1024 * 1024
+const VIDEO_MAX: u64 = 100 * 1024 * 1024
+
+/// What GitHub takes, by the name's ending.
+priv fn content_type(name: str) -> str {
+    let (_, ext) = split_ext(name)
+    match ext.lower() {
+        "png" => "image/png"
+        "jpg" | "jpeg" => "image/jpeg"
+        "gif" => "image/gif"
+        "webp" => "image/webp"
+        "svg" => "image/svg+xml"
+        "mp4" => "video/mp4"
+        "mov" => "video/quicktime"
+        "webm" => "video/webm"
+        _ => ""
+    }
+}
+
+/// `shot.one.png` is `shot.one` and `png`.
+priv fn split_ext(name: str) -> (str, str) {
+    let dot = name.len()
+    for i in 0..name.len() { if name.byte(i) == '.' { dot = i } }
+    if dot >= name.len() { (name.clone(), "") } else { (name[0..dot].clone(), name[dot + 1..].clone()) }
+}
+
+/// Text that can't end the `[…]` it's in.
+priv fn bracketed(s: str) -> str { s.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]").replace("\n", " ") }
+
+pub fn upload_job(repo_id: u64, id: u64, f: Picked, name: str) -> Job {
+    let to: str = "https://uploads.github.com/user-attachments/assets?name=${enc_path(name)}&content_type=${enc_path(content_type(name)).replace("/", "%2F")}&repository_id=$repo_id"
+    Job { call: .Upload, seq: id, args: ["api", "--method", "POST", move to, "-H", "Content-Type: application/octet-stream", "--input", f.path.clone()] }
+}
+
+/// The open box sits below the whole page, not below a diff.
+pub fn State.is_below(s: State) -> bool { s.target is .Some(.Talk) || s.target is .Some(.Body { .. }) }
+
+/// GitHub takes files only from those who can push.
+pub fn State.can_attach(s: State) -> bool {
+    let p = s.rules.permission ?? ""
+    s.rules.repo_id > 0 && (p == "WRITE" || p == "MAINTAIN" || p == "ADMIN")
+}
+
+/// The text as GitHub gets it.
+pub fn State.written(s: State, text: str) -> str {
+    let out: str = ""
+    for c in text.chars() {
+        if is_att(c) && (c - ATT).to_u64() < s.atts.len() { out.push(s.atts[(c - ATT).to_u64()].md) } else { out.push_char(c) }
+    }
+    out
+}
+
+/// Markdown for a text box: what's attached in it, on lines of its own, becomes one character each.
+pub fn State.fold_in(mut s: State, text: str) -> str {
+    if !text.contains(ASSETS) && !text.contains("![Uploading ") { return text.clone() }
+    let out: str = ""
+    let fenced = false
+    let next = false
+    for l in text.split("\n") {
+        if next { out.push("\n") }
+        next = true
+        let t = l.trim()
+        if t.starts_with("```") { fenced = !fenced }
+        let ch = if fenced { "" } else { s.att_of(t) }
+        if ch.is_empty() { out.push(l) } else { out.push(l.replace(t, ch)) }
+    }
+    out
+}
+
+/// The character for a line that's only an attachment, or "".
+priv fn State.att_of(mut s: State, line: str) -> str {
+    for i in 0..s.atts.len() { if s.atts[i].md == line { return att_char(i) } }
+    let (url, name) = asset_in(line) ?? return ""
+    if s.atts.len() >= ATT_MAX.to_u64() { return "" }
+    // GitHub shows a link by itself as a video's player.
+    let video = url == line
+    s.atts.push(Att { md: line.clone(), name: if video { "Video" } else if name.is_empty() { "Image" } else { move name }, pic: if video { "" } else { pic_key(url, .None) ?? "" }, video })
+    att_char(s.atts.len() - 1)
+}
+
+const ASSETS: str = "https://github.com/user-attachments/assets/"
+
+/// The address and name in a line that's only a file attached on GitHub: `![name](…)`, `<img src="…">`
+/// or a video's bare link.
+priv fn asset_in(line: str) -> Option<(str, str)> {
+    let at = line.find(ASSETS) ?? return .None
+    let end = at + ASSETS.len()
+    while end < line.len() {
+        let b = line.byte(end)
+        if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-') { break }
+        end += 1
+    }
+    let (before, after) = (line[0..at].clone(), line[end..].clone())
+    let url = line[at..end].clone()
+    if before.is_empty() && after.is_empty() { return .Some((move url, "")) }
+    if before.starts_with("![") && before.ends_with("](") && after == ")" {
+        let name = before[2..before.len() - 2].clone()
+        // More than one on the line, or other text.
+        if name.contains("](") { return .None }
+        return .Some((move url, name.replace("\\", "")))
+    }
+    if before.starts_with("<img ") && before.ends_with("src=\"") && after.starts_with("\"") && after.ends_with(">") && !after[0..after.len() - 1].contains("<") && !after[0..after.len() - 1].contains(">") { return .Some((move url, "")) }
+    .None
+}
+
+priv fn State.waits_in(s: State, text: str) -> bool {
+    for i in 0..s.atts.len() { if s.atts[i].busy && (text.contains(att_char(i)) || text.contains(s.atts[i].md)) { return true } }
+    false
+}
+
+pub fn State.box_waits(s: State) -> bool { s.waits_in(s.box.text) }
+
+/// The previews the open text boxes need.
+pub fn State.att_pics(s: State, mut to: Vec<str>) {
+    for i in 0..s.atts.len() {
+        let a = s.atts[i]
+        let ch = att_char(i)
+        if a.pic.is_empty() || to.contains(a.pic) || !(s.box.text.contains(ch) || s.summary.text.contains(ch)) { continue }
+        to.push(a.pic.clone())
+    }
+}
+
+/// The picture for a character in a text box.
+pub fn State.att_at(s: State, c: u32) -> Option<(Att, Pic)> {
+    if !is_att(c) || (c - ATT).to_u64() >= s.atts.len() { return .None }
+    let a = s.atts[(c - ATT).to_u64()]
+    for p in s.pics { if !a.pic.is_empty() && p.key == a.pic { return .Some((a.clone(), p.clone())) } }
+    .Some((a.clone(), Pic { key: "", lost: true }))
+}
+
+/// Takes one out of the open text box, which undo brings back.
+pub fn State.unattach(mut s: State, c: u32) {
+    let ch = std.text.from_scalar(c)
+    let cols = s.box_cols()
+    if s.reviewing { s.summary.cut(ch, SUMMARY_COLS) } else { s.box.cut(ch, cols) }
+}
+
+/// The review has a file that isn't there yet, in its summary or a line comment.
+pub fn State.review_waits(s: State) -> bool {
+    if s.waits_in(s.summary.text) { return true }
+    if s.draft_set() is .Some(i) { for c in s.book.sets[i].comments { if s.waits_in(c.body) { return true } } }
+    false
+}
+
+/// A description can be emptied, but there's no such thing as an empty comment.
+pub fn State.can_save_box(s: State) -> bool {
+    !(s.target is .None) && !s.sending && !s.box_waits() && (!s.box.is_blank() || s.target is .Some(.Body { .. }))
+}
+
+/// Why GitHub wouldn't take a file, or "".
+priv fn refusal(f: Picked, name: str) -> str {
+    let kind = content_type(name)
+    if kind.is_empty() { return "GitHub takes only images (PNG, JPEG, GIF, WebP, SVG) and videos (MP4, MOV, WebM) here" }
+    if f.size == 0 { return "$name is empty or can't be read" }
+    if kind.starts_with("video/") { return if f.size > VIDEO_MAX { "$name is over 100 MB, the most GitHub takes for a video" } else { "" } }
+    if f.size > IMAGE_MAX { "$name is over 10 MB, the most GitHub takes for an image" } else { "" }
+}
+
+/// Uploads files into the text box that's open, or into a new comment.
+pub fn State.attach(mut s: State, files: Vec<Picked>, mut cmds: ui.Cmds<Msg>) {
+    if files.is_empty() { return }
+    if s.detail is .None { s.notice = "Open a pull request to attach files to it"; return }
+    if !s.can_attach() { s.notice = "GitHub takes files only from people with write access to the repository"; return }
+    if if s.reviewing { s.submitting } else { s.sending } { return }
+    if !s.reviewing && s.target is .None { s.open_box(.Talk, Edit {}, mut cmds) }
+    for f in files {
+        let name = split_path(f.path).0
+        let why = refusal(f, name)
+        if !why.is_empty() { s.notice = move why; continue }
+        if s.atts.len() >= ATT_MAX.to_u64() { return }
+        let id = s.atts.len()
+        let video = content_type(name).starts_with("video/")
+        // The file at a path can change, so its preview is kept under this moment too.
+        let pic: str = if video { "" } else { "$LOCAL${s.now}-$id:${f.path}" }
+        s.atts.push(Att { md: "![Uploading ${bracketed(name)}…](#$id)", name: name.clone(), pic: move pic, video, busy: true })
+        let cols = s.box_cols()
+        if s.reviewing { s.summary.put_block(att_char(id), video, SUMMARY_COLS) } else { s.box.put_block(att_char(id), video, cols) }
+        s.outbox.push(upload_job(s.rules.repo_id, id, f, name))
+    }
+    s.sync_pics()
+}
+
+/// Starts the `pic` of a file on this Mac: `file:`, what makes it unique, `:` and its path.
+const LOCAL: str = "file:"
+pub fn local_path(key: str) -> Option<str> {
+    if !key.starts_with(LOCAL) { return .None }
+    let at = key.find_from(":", LOCAL.len()) ?? return .None
+    .Some(key[at + 1..].clone())
+}
+
+/// Puts text on a line of its own. A video needs a paragraph of its own to show as a player.
+priv fn Edit.put_block(mut e: Edit, text: str, apart: bool, cols: u64) {
+    let (lo, hi) = e.range()
+    let gap: str = if apart { "\n\n" } else { "\n" }
+    let before = e.text[0..lo].clone()
+    let pre: str = if before.is_empty() || before.ends_with(gap) { "" } else if before.ends_with("\n") { "\n" } else { gap.clone() }
+    let post: str = if e.text[hi..].starts_with(gap) { "" } else { gap }
+    e.apply(.Insert("$pre$text$post"), cols)
+}
+
+/// GitHub has it, so its link is known. One that didn't make it goes away.
+pub fn State.take_upload(mut s: State, a: Answer, why: str) {
+    if a.seq >= s.atts.len() || !s.atts[a.seq].busy { return }
+    let u = s.atts[a.seq].clone()
+    let url = (std.json.decode<UploadReply>(a.out) ?? UploadReply {}).url
+    let ok = a.ok && url.starts_with("https://")
+    let md: str = if !ok { "" } else if u.video { move url } else { "![${bracketed(split_ext(u.name).0)}]($url)" }
+    if !ok {
+        s.notice = "Couldn't attach ${u.name}: ${if why.is_empty() { "GitHub sent no link to it" } else { why.clone() }}"
+        s.box.forget(att_char(a.seq))
+        s.summary.forget(att_char(a.seq))
+    }
+    // It may be in a draft by now.
+    for d in mut s.book.sets {
+        if d.summary.contains(u.md) { d.summary = d.summary.replace(u.md, md); s.save = true }
+        for c in mut d.comments { if c.body.contains(u.md) { c.body = c.body.replace(u.md, md); s.save = true } }
+    }
+    s.atts[a.seq] = Att { md: move md, busy: false, ..u.clone() }
+    s.sync_pics()
+}
+
+pub fn attach_button(mut v: ui.View<Msg>, on: bool) {
+    push(mut v, "att", "Attach", .Quiet, on, .ChooseFiles)
+    tip(mut v, "Attach images or videos (⇧⌘A). You can also paste or drop them.", "")
+}

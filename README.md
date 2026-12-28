@@ -7,7 +7,8 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
   conversations, comment on lines of a diff with syntax colors, reply to and resolve threads, then send
   everything as one review, or send a comment right away.
   Suggest a change by editing the lines in place. Read diffs in one column or side by side, with or without
-  whitespace changes. See its commits one by one, only what's new since
+  whitespace changes. Attach images and videos to comments, reviews and the description: choose them, paste them
+  or drop them on the window. They show as previews while you write. See its commits one by one, only what's new since
   you last reviewed it, and who reviews it, and ask someone to. Merge, make it a draft, close it or reopen it. A pull request in a GitHub
   stack shows the whole stack, and merging it takes the open ones below it along. Large diffs load when
   you ask for them. Unsent comments are kept on disk until you send or delete them.
@@ -129,6 +130,8 @@ In a pull request:
 | `⌘G` | Suggest a change, while writing a comment on new lines |
 | `N` | Show only what's new since your review, or all changes |
 | `C` | Write a comment on the whole pull request |
+| `E` | Edit the description |
+| `⇧⌘A` | Attach images or videos, while writing. `⌘V` pastes them, and dropping them works too. |
 | `A` | Ask someone to review |
 | `⌘1` / `⌘2` / `⌘3` | Overview, Files or Commits |
 | `⇧⌘M` | Copy the link as Markdown |
@@ -163,6 +166,7 @@ logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code 
 `find.blood` finds and selects text in diffs, files and logs.
 `compare.blood` compares two branches or tags, and `blame.blood` shows who last changed each line.
 `split.blood` holds side-by-side diffs, hidden whitespace and suggested changes.
+`attach.blood` uploads what you attach and keeps its place in the text.
 `news.blood` decides what's worth a notification, and `mac/oxblood_mac.m` shows it.
 `theme.blood` holds the colors: each is written as its dark one, and `rgb(v, …)` turns it light when needed.
 `tip.blood` the labels on buttons, `side_view.blood` the sidebar and `settings_view.blood` the settings, which
@@ -204,6 +208,8 @@ People who use the app need `gh`, signed in.
 - GitHub sends a job's log only once the job ends.
 - github.com only.
 - A suggested change can be read and written, but not applied: GitHub's API has no way to.
+- Attachments need write access to the repository, and only images (up to 10 MB) and videos (up to 100 MB) work.
+  That's GitHub's rule for `gh`. An uploaded file stays on GitHub even if you don't send the comment.
 - Conversations, reviews and viewed marks load one page each: 60 to 100, depending on the kind.
 - GitHub sends no full diff past 20,000 lines or 300 files, so a large file in a pull request that size
   can't be loaded.

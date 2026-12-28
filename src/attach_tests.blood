@@ -1,0 +1,126 @@
+namespace oxblood
+
+priv fn writer() -> State {
+    let s = opened("me")
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { can_update: true, body: "Hello", ..d.clone() })
+    s.rules = DetailRepo { permission: .Some("WRITE"), repo_id: 42 }
+    s
+}
+priv fn shot(name: str) -> Msg { .Attach([Picked { path: "/tmp/$name", size: 100 }]) }
+priv fn uploaded(mut s: State, id: u64, ok: bool) {
+    let cmds = ui.Cmds.new<Msg>()
+    answer(mut s, Answer { call: .Upload, seq: id, ok, out: if ok { "{\"url\":\"https://github.com/user-attachments/assets/u$id\"}" } else { "{\"message\":\"Nope\"}" }, err: "" }, mut cmds)
+}
+
+test "a dropped picture starts a comment, which waits for it" {
+    let s = writer()
+    send(mut s, [shot("a [b].c.PNG")])
+    assert s.target == .Some(.Talk) && s.box_waits() && !s.can_save_box()
+    let j = s.outbox[0].clone()
+    assert j.call is .Upload && j.args[3] == "https://uploads.github.com/user-attachments/assets?name=a%20%5Bb%5D.c.PNG&content_type=image%2Fpng&repository_id=42" && j.args[7] == "/tmp/a [b].c.PNG"
+    send(mut s, [.Type(.Insert("see it")), .SaveComment])
+    assert !s.sending
+    uploaded(mut s, 0, true)
+    assert s.written(s.box.text) == "![a \\[b\\].c](https://github.com/user-attachments/assets/u0)\nsee it" && s.box.caret == s.box.text.len()
+    send(mut s, [.Type(.Undo), .Type(.Redo), .SaveComment])
+    assert s.sending && s.outbox[s.outbox.len() - 1].stdin.contains("assets/u0)\\nsee it")
+}
+
+test "a video gets its own paragraph, and a failed one leaves nothing behind" {
+    let s = writer()
+    send(mut s, [.StartTalk, .Type(.Insert("Watch")), shot("v.mov")])
+    uploaded(mut s, 0, true)
+    let was = "Watch\n\nhttps://github.com/user-attachments/assets/u0\n\n"
+    assert s.written(s.box.text) == was
+    send(mut s, [shot("w.png")])
+    uploaded(mut s, 1, false)
+    assert s.written(s.box.text) == "$was\n" && !s.box_waits() && s.notice == "Couldn't attach w.png: Nope"
+}
+
+test "what GitHub wouldn't take isn't sent" {
+    let s = writer()
+    send(mut s, [.StartTalk, shot("notes.txt")])
+    assert s.notice.contains("only images")
+    send(mut s, [.Attach([Picked { path: "/tmp/a.png", size: 11 * 1024 * 1024 }])])
+    assert s.notice.contains("10 MB")
+    send(mut s, [.Attach([Picked { path: "/tmp/a.png", size: 0 }])])
+    assert s.notice.contains("empty") && asked(s, .Upload) == 0 && s.box.is_blank()
+    s.rules.permission = .Some("READ")
+    send(mut s, [shot("a.png")])
+    assert asked(s, .Upload) == 0 && s.notice.contains("write access")
+}
+
+test "a review waits for files in its summary and its line comments" {
+    let s = writer()
+    s.target = .Some(.New { path: "a.txt", side: .Right, line: 1, start: 0 })
+    send(mut s, [shot("a.png")])
+    // Going to another file keeps the comment as a draft, and the link still finds it.
+    send(mut s, [.PickFile(1), .StartReview, shot("b.png")])
+    assert s.book.sets[0].comments.len() == 1 && s.submit_block().contains("upload")
+    uploaded(mut s, 1, true)
+    assert s.written(s.summary.text).contains("assets/u1") && s.submit_block().contains("upload")
+    uploaded(mut s, 0, true)
+    assert s.book.sets[0].comments[0].body == "![a](https://github.com/user-attachments/assets/u0)" && s.submit_block().is_empty()
+}
+
+test "the description is edited in place, and never over someone else's edit" {
+    let s = writer()
+    send(mut s, [find_cmd(s.commands(), "Edit the description")])
+    assert s.box.text == "Hello" && s.can_save_box()
+    // Nothing changed, so it closes without asking, or sending anything.
+    send(mut s, [.SaveComment])
+    assert s.target is .None && s.outbox.is_empty()
+    send(mut s, [.EditBody, .Type(.Insert(" there")), .StartReview])
+    assert !s.reviewing && s.notice == REPLY_FIRST
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { body: "Theirs", ..d.clone() })
+    send(mut s, [.SaveComment])
+    assert !s.sending && s.notice.contains("changed on GitHub")
+    s.detail = .Some(d.clone())
+    send(mut s, [.SaveComment])
+    let j = s.outbox[s.outbox.len() - 1].clone()
+    assert s.sending && j.args[2] == "PATCH" && j.args[3] == "repos/o/r/pulls/7" && j.stdin == "{\"body\":\"Hello there\"}"
+}
+
+test "attachments in a text come back as they were, one character each" {
+    let s = writer()
+    let a = "https://github.com/user-attachments/assets/1a-2B"
+    let img = "<img width=\"10\" alt=\"x\" src=\"$a\" />"
+    for text in ["", "\n", "\n\n![one]($a)", "![one]($a)", "a\n  ![o \\[n\\]e]($a)  \n\n$a\n$img\nend\n", "```\n![one]($a)\n```", "see ![one]($a) there", "| ![one]($a) | ![two]($a) |", "![one]($a) ![two]($a)", "[docs]($a)"] {
+        let f = s.fold_in(text)
+        assert s.written(f) == text
+    }
+    let f = s.fold_in("$a\n$img\n![one]($a)")
+    let n: u64 = 0
+    for _c in f.chars() { n += 1 }
+    assert n == 5 && s.fold_in("in ![one]($a) text").contains(a) && s.fold_in("```\n$a\n```").contains(a)
+}
+
+test "a preview is drawn, stepped over, clicked away and brought back" {
+    let s = writer()
+    s.w = 1360.0
+    s.h = 860.0
+    send(mut s, [.StartTalk, .Type(.Insert("ab")), shot("one.png"), .Type(.Insert("cd"))])
+    assert asked(s, .Picture) == 1 && local_path(s.pics[0].key) == .Some("/tmp/one.png")
+    send(mut s, [.Pictured { key: s.pics[0].key.clone(), image: ui.ImageId { raw: 3 }, w: 640.0, h: 320.0 }])
+    uploaded(mut s, 0, true)
+    // Text, the picture and text: three rows, the middle one four lines tall.
+    let rows = s.box.rows(80)
+    assert rows.len() == 3 && s.box.lines_of(rows[1]) == ATT_LINES && s.box.view(rows, 2, DOCK_ROWS) == (0, 5) && s.box.view(rows, 2, 3) == (2, 0)
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    let (x, y) = (s.side_w() + 26.0, s.h - DOCK_H + 46.0)
+    click(mut w, mut s, x + 400.0, y + 18.0 * 5.5)
+    assert s.box.caret == s.box.text.len()
+    click(mut w, mut s, x + 60.0, y + 18.0 * 3.0)
+    assert s.box.caret == rows[1].1
+    let full = s.box.text.clone()
+    send(mut s, [.Type(.Backspace)])
+    assert s.box.text == "ab\n\ncd"
+    send(mut s, [.Type(.Undo), .Unattach(ATT)])
+    assert s.box.text == "ab\n\ncd"
+    send(mut s, [.Type(.Undo)])
+    assert s.box.text == full
+}

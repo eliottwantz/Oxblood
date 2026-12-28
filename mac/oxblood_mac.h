@@ -1,5 +1,5 @@
-// What Oxblood asks of macOS that Blood's window library has no way to: notifications, and whether
-// the Mac is set to light. Everything here is called from the main thread.
+// What Oxblood asks of macOS that Blood's window library has no way to: notifications, files to
+// attach, and whether the Mac is set to light. Everything here is called from the main thread.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -19,3 +19,10 @@ uint32_t ox_notes(void);
 void ox_note(const uint8_t *title, size_t title_n, const uint8_t *body, size_t body_n, const uint8_t *link, size_t link_n);
 /// The link of the notification you clicked, or 0 bytes. Taking it forgets it.
 size_t ox_clicked(uint8_t *out, size_t cap);
+
+/// Asks which images and videos to attach. The answer is news.
+void ox_choose(void);
+/// Takes the files on the clipboard, or saves the picture there as one. 0 when it holds neither, or text.
+uint32_t ox_paste(void);
+/// The next file you chose, pasted or dropped on the window, or 0 bytes. Taking it forgets it.
+size_t ox_file(uint8_t *out, size_t cap);

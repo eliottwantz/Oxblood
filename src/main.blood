@@ -24,6 +24,20 @@ priv fn work(gh: str, from: (str, str), cache: str, save: bool, jobs: std.sync.C
     }
 }
 
+/// The files you chose, pasted or dropped, and how large they are.
+priv fn picked_files() -> Vec<oxblood.Picked> needs { std.sys.Fs, oxblood.Mac } {
+    let out: Vec<oxblood.Picked> = []
+    let path: Vec<u8> = Vec.filled(4096, 0u8)
+    loop {
+        let n = oxblood.Mac.file(mut path)
+        if n == 0 { return out }
+        let at = std.text.from_utf8_lossy(path[0..n])
+        let size: u64 = try { std.sys.Fs.stat(at)?.len } catch { std.sys.IoError { .. } => 0 }
+        out.push(oxblood.Picked { path: move at, size })
+    }
+    out
+}
+
 /// The off-screen tour `--shots` takes: what to do, then the file to draw.
 priv fn tour(step: u64) -> Option<(Vec<oxblood.Msg>, str)> {
     match step {
@@ -98,11 +112,12 @@ priv fn step(
             let due = if s.trouble is .Some(_) { s.now - s.refreshed >= oxblood.RETRY_S } else { s.prefs.refresh > 0 && s.now - s.refreshed >= s.prefs.refresh.to_i64() * 60 }
             if due { oxblood.update(mut s, .Refresh, mut cmds) }
         }
+        .ChooseFiles => oxblood.Mac.choose()
         .Paste => {
-            if ui.engine.host_clipboard_read(host) is .Some(t) { oxblood.update(mut s, .Type(.Insert(t.replace("\r\n", "\n"))), mut cmds) }
+            if oxblood.Mac.paste() == 1 { oxblood.update(mut s, .Attach(picked_files()), mut cmds) } else if ui.engine.host_clipboard_read(host) is .Some(t) { oxblood.update(mut s, .Type(.Insert(t.replace("\r\n", "\n"))), mut cmds) }
         }
         .Copy { cut } => {
-            let picked = if s.reviewing { s.summary.selected() } else { s.box.selected() }
+            let picked = s.written(if s.reviewing { s.summary.selected() } else { s.box.selected() })
             // The box can have the keyboard while the selection is in the code.
             if picked.is_empty() && !cut { step(mut s, .CopyPicked, mut cmds, host, jobs, answers, path, prefs, cache); return }
             if !picked.is_empty() && ui.engine.host_clipboard_write(host, picked) && cut { oxblood.update(mut s, .Type(.Insert("")), mut cmds) }
@@ -125,6 +140,8 @@ priv fn step(
             let link: Vec<u8> = Vec.filled(500, 0u8)
             let n = oxblood.Mac.clicked(mut link)
             if n > 0 { oxblood.update(mut s, .OpenNote(std.text.from_utf8_lossy(link[0..n])), mut cmds) }
+            let files = picked_files()
+            if files.len() > 0 { oxblood.update(mut s, .Attach(move files), mut cmds) }
         }
         .ClearCache => {
             if !cache.is_empty() { oxblood.clear_cache(cache) }

@@ -15,6 +15,6 @@ Package {
     ]
     ffi: Ffi {
         symbols: ["ox_*"]
-        macos: Link { c_sources: ["mac/oxblood_mac.m"], include_dirs: ["mac"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit", "UserNotifications"] }
+        macos: Link { c_sources: ["mac/oxblood_mac.m"], include_dirs: ["mac"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit", "UserNotifications", "UniformTypeIdentifiers"] }
     }
 }

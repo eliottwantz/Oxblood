@@ -69,6 +69,8 @@ priv fn State.wanted_pics(s: State) -> Vec<str> {
         for r in d.reviews.nodes { pics_in(plain_body(r.body), .None, mut out) }
         for c in d.comments.nodes { pics_in(plain_body(c.body), .None, mut out) }
         for t in d.threads.nodes { for c in t.comments.nodes { pics_in(plain_body(c.body), .None, mut out) } }
+        if s.draft_set() is .Some(i) { for c in s.book.sets[i].comments { pics_in(c.body, .None, mut out) } }
+        s.att_pics(mut out)
         return out
     }
     let p = s.page

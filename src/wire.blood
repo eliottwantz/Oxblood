@@ -140,6 +140,7 @@ namespace oxblood
 /// How a repository lets you merge. `default_method` is the one you used last.
 @derive(std.Json) pub struct DetailRepo {
     pub pr: Option<Detail> = .None
+    pub repo_id: u64 = 0
     pub permission: Option<str> = .None
     pub default_method: str = ""
     pub can_merge: bool = false

@@ -254,6 +254,7 @@ priv fn dock_title(s: State) -> str {
         .Some(.Edit { .. }) => "Edit your comment"
         .Some(.Reply { .. }) => "Reply"
         .Some(.Talk) => "Comment on this pull request"
+        .Some(.Body { .. }) => "Edit the description"
         .None => ""
     }
 }
@@ -262,28 +263,31 @@ pub fn dock(s: State, mut v: ui.View<Msg>) {
     // These go out at once.
     let reply = s.target is .Some(.Reply { .. })
     let talk = s.target is .Some(.Talk)
+    let body = s.target is .Some(.Body { .. })
     v.col("dock", ui.Box { h: .Fixed(DOCK_H), gap: 8.0, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets.xy(16.0, 10.0) }) }) { mut v =>
         v.key(.Enter, ui.Mods { cmd: true }, .SaveComment)
         v.key(.Escape, ui.Mods {}, .CancelComment)
+        if s.can_attach() { v.key(ui.KeyIn.Char { ch: 'a' }, ui.Mods { cmd: true, shift: true }, .ChooseFiles) }
         if s.can_suggest() is .Some(_) { v.key(ui.KeyIn.Char { ch: 'g' }, ui.Mods { cmd: true }, .Suggest) }
         v.row("top", ui.Box { h: .Fixed(18.0), align: .Center }) { mut v =>
             say(mut v, "t", dock_title(s), 12.5, ui.FACE_SEMIBOLD, TEXT)
         }
-        text_box(mut v, "box", "Comment", "Markdown works here", s.box, s.box_cols(), DOCK_ROWS)
+        text_box(s, mut v, "box", "Comment", "Markdown works here", s.box, s.box_cols(), DOCK_ROWS)
         v.row("act", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-            let label: str = if s.sending { "Sending…" } else if reply { "Send reply" } else if talk { "Send comment" } else { "Add to review" }
-            push(mut v, "save", label, .Strong, !s.box.is_blank() && !s.sending, .SaveComment)
+            let label: str = if s.sending { "Sending…" } else if s.box_waits() { "Uploading…" } else if body { "Save" } else if reply { "Send reply" } else if talk { "Send comment" } else { "Add to review" }
+            push(mut v, "save", label, .Strong, s.can_save_box(), .SaveComment)
             if s.target is .Some(.New { .. }) {
-                push(mut v, "now", "Send now", .Soft, !s.box.is_blank() && !s.sending, .SendNow)
+                push(mut v, "now", "Send now", .Soft, s.can_save_box(), .SendNow)
                 tip(mut v, "Send only this comment, without a review", "")
             }
             push(mut v, "cancel", "Cancel", .Quiet, !s.sending, .CancelComment)
             v.space()
+            if s.can_attach() { attach_button(mut v, !s.sending) }
             if s.can_suggest() is .Some(_) {
                 push(mut v, "sug", "Suggest a change", .Quiet, !s.sending, .Suggest)
                 tip(mut v, "Put the code in the box and change it into what it should be (⌘G)", "")
             }
-            say(mut v, "tip", if reply || talk { "⌘↩ to send" } else { "⌘↩ to add" }, 11.0, ui.FACE_REGULAR, FAINT)
+            say(mut v, "tip", if body { "⌘↩ to save" } else if reply || talk { "⌘↩ to send" } else { "⌘↩ to add" }, 11.0, ui.FACE_REGULAR, FAINT)
         }
     }
 }
@@ -340,7 +344,7 @@ pub fn files_tab(s: State, mut v: ui.View<Msg>) {
                     push(mut v, "b", "Show whitespace changes", .Soft, true, .Pref(.Calm(false)))
                 }
             } else { diff_list(s, mut v) }
-            if !(s.target is .None) && !(s.target is .Some(.Talk)) { dock(s, mut v) }
+            if !(s.target is .None) && !s.is_below() { dock(s, mut v) }
         }
     }
 }

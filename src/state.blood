@@ -77,6 +77,8 @@ pub enum Target {
     Reply { thread: str }
     /// A comment on the whole pull request.
     Talk
+    /// The pull request's description, which was `was` when you opened it.
+    Body { was: str }
 }
 
 @derive(Copy, Eq, Show)
@@ -155,6 +157,12 @@ pub enum Msg {
     Suggest
     /// Opens the box for a comment on the whole pull request.
     StartTalk
+    EditBody
+    /// Asks for files to attach.
+    ChooseFiles
+    Attach(Vec<Picked>)
+    /// Takes out the attachment this character stands for.
+    Unattach(u32)
     AskReview { who: str, on: bool }
     /// Only what's new since your last review, or all changes.
     Since(bool)
@@ -296,6 +304,8 @@ pub struct State {
     pub target: Option<Target> = .None
     pub box: Edit = Edit {}
     pub sending: bool = false
+    /// What's attached in the text boxes, by the number in its character.
+    pub atts: Vec<Att> = []
     /// One of the text boxes has the keyboard.
     pub typing: bool = false
     pub open_threads: Vec<str> = []
@@ -451,6 +461,7 @@ priv fn State.want_faces(mut s: State, d: Detail) {
 pub fn State.submit_block(s: State) -> str {
     let body = !s.summary.is_blank()
     if s.is_old() { return s.old_text() }
+    if s.review_waits() { return "Wait for the files to upload" }
     match s.verdict {
         .Approve => if s.is_mine() { "You can't approve your own pull request" } else { "" }
         .RequestChanges => if s.is_mine() { "You can't request changes on your own pull request" } else if body { "" } else { "Say what needs to change" }
@@ -573,7 +584,7 @@ pub fn State.code_cols(s: State) -> u64 {
     if s.is_split() { return std.num.max<u64>(((s.half_w() - HALF_GUTTER - 8.0) / s.mono_w()).to_u64(), 20) }
     std.num.max<u64>(((s.diff_w() - GUTTER_W - 20.0) / s.mono_w()).to_u64(), 20)
 }
-pub fn State.box_cols(s: State) -> u64 { std.num.max<u64>((((if s.target is .Some(.Talk) { s.w - s.side_w() } else { s.diff_w() }) - 56.0) / MONO_W).to_u64(), 20) }
+pub fn State.box_cols(s: State) -> u64 { std.num.max<u64>((((if s.is_below() { s.w - s.side_w() } else { s.diff_w() }) - 56.0) / MONO_W).to_u64(), 20) }
 pub fn State.note_w(s: State) -> f32 { std.num.min<f32>(s.diff_w() - 72.0, 720.0) }
 
 /// The diff row at `y` points below the top of the list.
@@ -663,10 +674,11 @@ pub fn drop_tags(s: str) -> str {
 pub fn State.caret_at(s: State) -> Option<(f32, f32)> {
     if !s.typing || (!s.reviewing && s.target is .None) { return .None }
     let (e, cols, shown, x, y) = if s.reviewing { (s.summary.clone(), SUMMARY_COLS, SUMMARY_ROWS, s.w / 2.0 - 250.0, s.h / 2.0 - 130.0) } else {
-        (s.box.clone(), s.box_cols(), DOCK_ROWS, s.side_w() + (if s.target is .Some(.Talk) { 0.0 } else { FILES_W }) + 26.0, s.h - DOCK_H + 46.0)
+        (s.box.clone(), s.box_cols(), DOCK_ROWS, s.side_w() + (if s.is_below() { 0.0 } else { FILES_W }) + 26.0, s.h - DOCK_H + 46.0)
     }
-    let (row, col) = e.locate(e.rows(cols), e.caret)
-    .Some((x + col.to_f32() * MONO_W, y + std.num.min(row, shown - 1).to_f32() * 18.0))
+    let rows = e.rows(cols)
+    let (row, col) = e.locate(rows, e.caret)
+    .Some((x + col.to_f32() * MONO_W, y + e.view(rows, row, shown).1.to_f32() * 18.0))
 }
 
 /// Markdown links as their text alone: `[docs](https://x)` reads "docs".
@@ -913,7 +925,9 @@ priv fn State.drop_empty_sets(mut s: State) {
 pub fn State.settle_box(mut s: State) -> bool {
     if s.target is .None { return true }
     if s.sending { return false }
-    if !s.box.is_blank() {
+    if s.target is .Some(.Body { was }) {
+        if s.written(s.box.text) != was { return false }
+    } else if !s.box.is_blank() {
         if s.target is .Some(.Reply { .. }) || s.target is .Some(.Talk) { return false }
         s.keep_comment()
     }
@@ -924,7 +938,7 @@ pub fn State.settle_box(mut s: State) -> bool {
 }
 
 priv fn State.keep_comment(mut s: State) {
-    let body = s.box.text.trim()
+    let body = s.written(s.box.text).trim()
     let .Some(set) = s.ensure_set() else { return }
     match s.target.clone() {
         .Some(.New { path, side, line, start }) => {
@@ -946,9 +960,11 @@ priv fn State.close_box(mut s: State) {
     s.relist(false)
 }
 
-priv fn State.open_box(mut s: State, move target: Target, move box: Edit, mut cmds: ui.Cmds<Msg>) {
+pub fn State.open_box(mut s: State, move target: Target, move box: Edit, mut cmds: ui.Cmds<Msg>) {
     s.target = .Some(move target)
-    s.box = move box
+    let text = s.fold_in(box.text)
+    s.box = if text == box.text { move box } else { Edit.of(text) }
+    s.sync_pics()
     s.relist(false)
     s.refocus(mut cmds)
 }
@@ -961,7 +977,7 @@ pub fn menu_id() -> ui.Id { ui.key("root").child("context").child("place").child
 
 /// Gives the keyboard back to the text box that's open, if any.
 priv fn State.refocus(s: State, mut cmds: ui.Cmds<Msg>) {
-    cmds.focus(if s.reviewing { summary_id() } else if s.target is .Some(.Talk) { talk_id() } else if s.target is .Some(_) { box_id() } else { ui.Id.none() })
+    cmds.focus(if s.reviewing { summary_id() } else if s.is_below() { talk_id() } else if s.target is .Some(_) { box_id() } else { ui.Id.none() })
 }
 
 pub fn summary_id() -> ui.Id { ui.key("root").child("review").child("panel").child("box") }
@@ -1098,6 +1114,16 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
             s.open_box(.Talk, Edit {}, mut cmds)
         }
+        .EditBody => {
+            let .Some(d) = s.detail else { return }
+            if !d.can_update || s.target is .Some(.Body { .. }) { return }
+            let was = d.body.replace("\r\n", "\n")
+            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            s.open_box(.Body { was: was.clone() }, Edit.of(was), mut cmds)
+        }
+        .ChooseFiles => {}
+        .Attach(files) => s.attach(files, mut cmds)
+        .Unattach(c) => if !(if s.reviewing { s.submitting } else { s.sending }) { s.unattach(c) }
         .SendNow => s.send_now()
         .Suggest => if !s.sending { s.suggest() }
         .PickFile(ix) => s.pick_file(ix)
@@ -1179,6 +1205,8 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.open_box(t.clone(), Edit {}, mut cmds)
         }
         .Type(op) => {
+            // Copied from here, maybe.
+            let op: EditOp = if op is .Insert(t) { .Insert(s.fold_in(t)) } else { op.clone() }
             if s.reviewing {
                 if !s.submitting { s.summary.apply(op, SUMMARY_COLS) }
             } else if !s.sending {
@@ -1189,16 +1217,17 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .BoxFocus(on) => s.typing = on
         .Paste | .Copy { .. } => {}
         .SaveComment => {
-            if s.target is .None || s.sending || s.box.is_blank() { return }
-            if s.target is .Some(.Talk) { s.send_now(); return }
+            if !s.can_save_box() { return }
+            if s.is_below() { s.send_now(); return }
             if s.target is .Some(.Reply { thread }) {
-                let job = reply_job(thread, s.box.text.trim(), s.seq)
+                let job = reply_job(thread, s.written(s.box.text).trim(), s.seq)
                 s.outbox.push(move job)
                 s.sending = true
                 return
             }
             s.keep_comment()
             s.close_box()
+            s.sync_pics()
         }
         .CancelComment => if !s.sending { s.close_box() }
         .EditDraft(ix) => {
@@ -1254,7 +1283,9 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
             s.relist(false)
             let text = if s.draft_set() is .Some(i) { s.book.sets[i].summary.clone() } else { "" }
+            let text = s.fold_in(text)
             s.summary = Edit.of(text)
+            s.sync_pics()
             s.reviewing = true
             s.review_error = ""
             s.verdict = .Comment
@@ -1263,7 +1294,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .CancelReview => {
             if s.submitting { return }
             // The summary is kept for next time.
-            let text = s.summary.text.clone()
+            let text = s.written(s.summary.text)
             if s.ensure_set() is .Some(i) {
                 s.book.sets[i].summary = move text
                 s.drop_empty_sets()
@@ -1286,7 +1317,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                     })
                 }
             }
-            let review = NewReview { commit_id: d.head.clone(), event: s.verdict.wire(), body: s.summary.text.trim(), comments: move comments }
+            let review = NewReview { commit_id: d.head.clone(), event: s.verdict.wire(), body: s.written(s.summary.text).trim(), comments: move comments }
             let job = submit_job(pr, s.seq, review)
             s.outbox.push(move job)
             s.submitting = true
@@ -1655,6 +1686,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
         .Picture => s.take_pic(a)
         .Update => s.take_update(a)
         .Watch => s.take_watched(a)
+        .Upload => s.take_upload(a, why)
         .Open => if !a.ok { s.notice = why.clone() }
         _ => {
             s.take_page(a, why, same)

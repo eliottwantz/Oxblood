@@ -11,6 +11,9 @@ pub extern service Mac {
     fn notes() -> u32 = "ox_notes"
     fn note(title: [u8], body: [u8], link: [u8]) = "ox_note"
     fn clicked(mut out: [u8]) -> u64 = "ox_clicked"
+    fn choose() = "ox_choose"
+    fn paste() -> u32 = "ox_paste"
+    fn file(mut out: [u8]) -> u64 = "ox_file"
 }
 
 /// One notification. `link` is the page a click on it opens.

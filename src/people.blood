@@ -32,6 +32,9 @@ pub fn talk_job(pr: PrRef, seq: u64, body: str) -> Job {
     Job { call: .Talk, seq, args: ["api", "--method", "POST", "repos/${pr.repo}/issues/${pr.number}/comments", "--input", "-"], stdin: std.json.encode<NewTalk>(NewTalk { body: body.clone() }) }
 }
 
+/// Replaces the description.
+pub fn body_job(pr: PrRef, seq: u64, body: str) -> Job { Job { args: ["api", "--method", "PATCH", "repos/${pr.repo}/pulls/${pr.number}", "--input", "-"], ..talk_job(pr, seq, body) } }
+
 priv fn note_job(pr: PrRef, seq: u64, n: NewNote) -> Job {
     Job { call: .Talk, seq, args: ["api", "--method", "POST", "repos/${pr.repo}/pulls/${pr.number}/comments", "--input", "-"], stdin: std.json.encode<NewNote>(n) }
 }
@@ -95,12 +98,17 @@ pub fn State.people_picks(s: State, q: str) -> Vec<Cmd> {
 
 /// Sends the open comment by itself, rather than with a review.
 pub fn State.send_now(mut s: State) {
-    if s.sending || s.box.is_blank() { return }
+    if !s.can_save_box() { return }
     let .Some(pr) = s.pr.clone() else { return }
     let .Some(d) = s.detail.clone() else { return }
-    let body = s.box.text.trim()
+    let body = s.written(s.box.text).trim()
     match s.target.clone() {
         .Some(.Talk) => s.outbox.push(talk_job(pr, s.seq, body))
+        .Some(.Body { was }) => {
+            if d.body.replace("\r\n", "\n") != was { s.notice = "The description changed on GitHub since. Copy yours, then cancel and edit it again."; return }
+            if s.written(s.box.text) == was { let _ = s.settle_box(); return }
+            s.outbox.push(body_job(pr, s.seq, body))
+        }
         .Some(.New { path, side, line, start }) => {
             // The lines were counted on this head, so it must be the real one.
             if s.is_old() { s.notice = "Wait for the newest commits first"; return }

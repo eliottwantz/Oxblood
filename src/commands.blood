@@ -150,6 +150,7 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
             out.push(Cmd { label: "Show Files", key: cmd('2'), msg: .Tab(1) })
             out.push(Cmd { label: "Show Commits", key: cmd('3'), msg: .Tab(2) })
             out.push(Cmd { label: "Write a comment", key: plain('c'), msg: .StartTalk })
+            if d.can_update { out.push(Cmd { label: "Edit the description", key: plain('e'), msg: .EditBody }) }
             if s.can_ask() { out.push(Cmd { label: "Ask someone to review", key: plain('a'), msg: .PickIn(.People) }) }
             if s.reviewed_at() is .Some(_) { out.push(Cmd { label: if s.since.on { "Show all changes" } else { "Show only what's new since your review" }, key: plain('n'), msg: .Since(!s.since.on) }) }
             out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
@@ -395,6 +396,7 @@ pub fn State.menu_items(s: State, on: Spot) -> Vec<Cmd> {
             }
             out.push(Cmd { label: "Paste", key: cmd('v'), msg: .Paste })
             out.push(Cmd { label: "Select all", key: cmd('a'), msg: .Type(.SelectAll), gap: true })
+            if s.can_attach() { out.push(Cmd { label: "Attach files…", key: cmd_shift('a'), msg: .ChooseFiles, gap: true }) }
         }
     }
     if s.has_picked() && (on is .Row(_) || on is .DocLine_(_)) {

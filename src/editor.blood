@@ -4,9 +4,6 @@ namespace oxblood
 priv const EDIT_LINE: f32 = 18.0
 priv const EDIT_PAD: f32 = 10.0
 
-/// The first row shown, so that the caret's row is always one of `rows`.
-priv fn first_row(caret: u64, rows: u64) -> u64 { if caret < rows { 0 } else { caret + 1 - rows } }
-
 /// What a key does in a text box, or `.None` to leave it to the app's shortcuts.
 priv fn edit_key(key: ui.KeyIn, m: ui.Mods) -> Option<Msg> {
     let extend = m.shift
@@ -36,11 +33,11 @@ priv fn edit_key(key: ui.KeyIn, m: ui.Mods) -> Option<Msg> {
 }
 
 /// The box is focused by its key's id; click it, or send `Cmds.focus`.
-pub fn text_box(mut v: ui.View<Msg>, key: str, label: str, hint: str, e: Edit, cols: u64, shown: u64) {
+pub fn text_box(s: State, mut v: ui.View<Msg>, key: str, label: str, hint: str, e: Edit, cols: u64, shown: u64) {
     let cw = v.measure_text("0000000000", ui.Font.sized(12.0, ui.FACE_MONO)) / 10.0
     let rows = e.rows(cols)
     let (crow, ccol) = e.locate(rows, e.caret)
-    let first = first_row(crow, shown)
+    let (first, _) = e.view(rows, crow, shown)
     let (lo, hi) = e.range()
     let mono = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(rgb(v, TEXT)), skip_text_measure: true })
     let faint = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(rgb(v, FAINT)) })
@@ -50,8 +47,15 @@ pub fn text_box(mut v: ui.View<Msg>, key: str, label: str, hint: str, e: Edit, c
         bg: .Some(rgb(v, BG)), border_w: 1.0, border: .Some(rgb(v, 0x4A4150)), radius: 7.0, pad: ui.Insets.all(EDIT_PAD), clip_children: true
     })
     v.col(key, ui.Box { h: .Fixed(shown.to_f32() * EDIT_LINE + EDIT_PAD * 2.0), style: frame }) { mut v =>
-        for r in first..std.num.min(rows.len(), first + shown) {
+        let used: u64 = 0
+        for r in first..rows.len() {
+            if used >= shown { break }
+            used += e.lines_of(rows[r])
             let (from, to) = rows[r]
+            if from < to && s.att_at(std.text.decode_char(e.text, from).c) is .Some((a, p)) {
+                att_row(mut v, r, a, p, AttLook { c: std.text.decode_char(e.text, from).c, picked: lo < hi && lo <= from && hi >= to, caret: if r == crow { .Some(ccol) } else { .None } })
+                continue
+            }
             v.stack_ix(r, ui.Box { h: .Fixed(EDIT_LINE) }) { mut v =>
                 let a = std.num.max(lo, from)
                 let b = std.num.min(hi, to)
@@ -73,8 +77,11 @@ pub fn text_box(mut v: ui.View<Msg>, key: str, label: str, hint: str, e: Edit, c
             }
         }
     }
+    let tall: Vec<u64> = [e.lines_of(x) for x in rows]
     v.on_input { move ev =>
-        let row = first + (std.num.max<f32>(ev.y - EDIT_PAD, 0.0) / EDIT_LINE).to_u64()
+        let row = first
+        let left = (std.num.max<f32>(ev.y - EDIT_PAD, 0.0) / EDIT_LINE).to_u64()
+        while row < tall.len() && left >= tall[row] { left -= tall[row]; row += 1 }
         let col = (std.num.max<f32>(ev.x - EDIT_PAD, 0.0) / cw + 0.5).to_u64()
         match ev.kind {
             .Down { .. } if asks_menu(ev) => .Send(menu_msg(ev, .TextBox))
@@ -87,8 +94,38 @@ pub fn text_box(mut v: ui.View<Msg>, key: str, label: str, hint: str, e: Edit, c
             _ => .Pass
         }
     }
-    v.describe(0, e.text)
+    v.describe(0, s.written(e.text))
     v.describe_click_label(label)
+}
+
+/// Which attachment a row is, whether it's in the selection, and the side the caret is on.
+@derive(Copy) priv struct AttLook { c: u32, picked: bool, caret: Option<u64> }
+
+priv const THUMB_H: f32 = 64.0
+priv const THUMB_W: f32 = 220.0
+
+/// An attachment: its picture, its name and a way to take it out.
+priv fn att_row(mut v: ui.View<Msg>, r: u64, a: Att, p: Pic, look: AttLook) {
+    let k = if p.w > 0.0 && p.h > 0.0 { std.num.min<f32>(std.num.min<f32>(THUMB_W / p.w, THUMB_H / p.h), 1.0) } else { 0.0 }
+    let (w, h): (f32, f32) = if k > 0.0 { (std.num.max<f32>(p.w * k, 1.0), std.num.max<f32>(p.h * k, 1.0)) } else { (THUMB_H, THUMB_H) }
+    let caret = v.style(ui.Style { bg: .Some(rgb(v, 0xFF5A72)) })
+    v.row_ix(r, ui.Box { h: .Fixed(EDIT_LINE * ATT_LINES.to_f32()), align: .Center }) { mut v =>
+        v.rect("before", ui.Box { w: .Fixed(2.0), h: .Fixed(THUMB_H), style: if look.caret == .Some(0) { caret } else { v.style(ui.Style {}) } })
+        let frame = v.style(ui.Style { radius: 8.0, pad: ui.Insets.all(2.0), bg: if look.picked { .Some(rgb(v, BLOOD).with_alpha(0.45)) } else { .None } })
+        v.row("frame", ui.Box { w: .Hug, align: .Center, style: frame }) { mut v =>
+            v.stack("pic", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: 6.0, clip_children: true, bg: if p.image.is_none() { .Some(rgb(v, RAISED)) } else { .None } }) }) { mut v =>
+                if !p.image.is_none() { v.image("i", ui.Size { w, h }, p.image) } else {
+                    v.col("no", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v => icon(mut v, "s", if a.video { "film" } else { "photo" }, 20.0, MUTED) }
+                }
+            }
+        }
+        v.rect("after", ui.Box { w: .Fixed(2.0), h: .Fixed(THUMB_H), style: if look.caret is .Some(n) && n > 0 { caret } else { v.style(ui.Style {}) } })
+        v.col("what", ui.Box { w: .Hug, gap: 3.0, pad: ui.Insets { left: 10.0, right: 6.0 } }) { mut v =>
+            clipped(mut v, "n", a.name, 260.0, 12.0, ui.FACE_MEDIUM, TEXT)
+            if a.busy { say(mut v, "u", "Uploading…", 11.5, ui.FACE_REGULAR, MUTED) }
+        }
+        symbol_button(mut v, "x", "xmark.circle", "Remove ${a.name}", true, .Unattach(look.c))
+    }
 }
 
 /// A tab takes two columns here.

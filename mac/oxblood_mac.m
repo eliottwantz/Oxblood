@@ -1,6 +1,8 @@
 #import <AppKit/AppKit.h>
 #import <UserNotifications/UserNotifications.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <fcntl.h>
+#include <objc/runtime.h>
 #include <stdatomic.h>
 #include <unistd.h>
 #include "oxblood_mac.h"
@@ -17,6 +19,38 @@ static void tell(void) {
 @end
 
 static OxListener *g_listener = nil;
+static NSMutableArray<NSString *> *g_files = nil;
+
+static NSArray<NSURL *> *files_on(NSPasteboard *board) {
+    return [board readObjectsForClasses:@[NSURL.class] options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}] ?: @[];
+}
+
+static void add_files(NSArray<NSURL *> *urls) {
+    if (!g_files) g_files = [NSMutableArray new];
+    for (NSURL *u in urls) if (u.path) [g_files addObject:u.path];
+}
+
+// AppKit asks a window's delegate about what's dragged over the window. Blood's delegate doesn't
+// answer, so it borrows these two, which don't use `self`.
+static NSDragOperation drag_over(id self, SEL cmd, id<NSDraggingInfo> drag) {
+    return files_on(drag.draggingPasteboard).count > 0 ? NSDragOperationCopy : NSDragOperationNone;
+}
+
+static BOOL drag_drop(id self, SEL cmd, id<NSDraggingInfo> drag) {
+    NSArray<NSURL *> *urls = files_on(drag.draggingPasteboard);
+    if (urls.count == 0) return NO;
+    add_files(urls);
+    tell();
+    return YES;
+}
+
+static void take_drops(NSWindow *w) {
+    Class c = object_getClass(w.delegate);
+    if (!c || [w isKindOfClass:NSPanel.class]) return;
+    class_addMethod(c, @selector(draggingEntered:), (IMP)drag_over, "Q@:@");
+    class_addMethod(c, @selector(performDragOperation:), (IMP)drag_drop, "B@:@");
+    [w registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+}
 
 // Outside of an app bundle, asking for the center ends the program.
 static UNUserNotificationCenter *center(void) {
@@ -33,6 +67,8 @@ static void read_settings(void) {
 
 @implementation OxListener
 - (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context { tell(); }
+
+- (void)gotKeyboard:(NSNotification *)note { take_drops(note.object); }
 
 // Back from System Settings, the answer may be another one.
 - (void)cameForward:(NSNotification *)note { read_settings(); }
@@ -60,6 +96,7 @@ int32_t ox_start(void) {
     g_listener = [OxListener new];
     [NSApplication.sharedApplication addObserver:g_listener forKeyPath:@"effectiveAppearance" options:0 context:NULL];
     [NSNotificationCenter.defaultCenter addObserver:g_listener selector:@selector(cameForward:) name:NSApplicationDidBecomeActiveNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:g_listener selector:@selector(gotKeyboard:) name:NSWindowDidBecomeMainNotification object:nil];
     center().delegate = g_listener;
     read_settings();
     return g_pipe[0];
@@ -97,11 +134,66 @@ void ox_note(const uint8_t *title, size_t title_n, const uint8_t *body, size_t b
     }];
 }
 
-size_t ox_clicked(uint8_t *out, size_t cap) {
-    NSString *s = g_listener.clicked;
-    g_listener.clicked = nil;
+static size_t give(NSString *s, uint8_t *out, size_t cap) {
     NSData *d = [s dataUsingEncoding:NSUTF8StringEncoding];
     if (!d || d.length > cap) return 0;
     memcpy(out, d.bytes, d.length);
     return d.length;
+}
+
+size_t ox_clicked(uint8_t *out, size_t cap) {
+    NSString *s = g_listener.clicked;
+    g_listener.clicked = nil;
+    return give(s, out, cap);
+}
+
+void ox_choose(void) {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.allowsMultipleSelection = YES;
+    panel.message = @"Choose images or videos to attach";
+    panel.prompt = @"Attach";
+    NSMutableArray<UTType *> *types = [NSMutableArray new];
+    for (NSString *ext in @[@"png", @"jpg", @"gif", @"webp", @"svg", @"mp4", @"mov", @"webm"]) {
+        UTType *t = [UTType typeWithFilenameExtension:ext];
+        if (t) [types addObject:t];
+    }
+    panel.allowedContentTypes = types;
+    void (^done)(NSModalResponse) = ^(NSModalResponse answer) {
+        if (answer != NSModalResponseOK) return;
+        add_files(panel.URLs);
+        tell();
+    };
+    NSWindow *w = NSApplication.sharedApplication.mainWindow;
+    if (w) [panel beginSheetModalForWindow:w completionHandler:done]; else [panel beginWithCompletionHandler:done];
+}
+
+uint32_t ox_paste(void) {
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+    NSArray<NSURL *> *urls = files_on(board);
+    if (urls.count > 0) { add_files(urls); return 1; }
+    // Text copied from a document can come with a picture of itself.
+    if ([board availableTypeFromArray:@[NSPasteboardTypeString]]) return 0;
+    NSData *png = [board dataForType:NSPasteboardTypePNG];
+    if (!png) {
+        NSData *tiff = [board dataForType:NSPasteboardTypeTIFF];
+        png = tiff ? [[NSBitmapImageRep imageRepWithData:tiff] representationUsingType:NSBitmapImageFileTypePNG properties:@{}] : nil;
+    }
+    if (!png) return 0;
+    // macOS clears this folder by itself.
+    NSURL *dir = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSURL *file = [dir URLByAppendingPathComponent:@"image.png"];
+    if (![NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil]) return 0;
+    if (![png writeToURL:file atomically:YES]) return 0;
+    add_files(@[file]);
+    return 1;
+}
+
+size_t ox_file(uint8_t *out, size_t cap) {
+    while (g_files.count > 0) {
+        NSString *path = g_files.firstObject;
+        [g_files removeObjectAtIndex:0];
+        size_t n = give(path, out, cap);
+        if (n > 0) return n;
+    }
+    return 0;
 }
