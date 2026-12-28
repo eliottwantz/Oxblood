@@ -1,0 +1,150 @@
+/// Who reviews a pull request, asking someone to, and comments that go out at once.
+namespace oxblood
+
+/// Someone asked to review: a person has a `login` and a team a `slug`.
+@derive(std.Json) pub struct Asked { pub login: str = "", pub avatar: str = "", pub slug: str = "" }
+@derive(std.Json) pub struct AskedNode { pub who: Option<Asked> = .None }
+@derive(std.Json) pub struct AskedList { pub nodes: Vec<AskedNode> = [] }
+
+@derive(std.Json) pub struct Person { pub login: str = "", pub name: Option<str> = .None }
+@derive(std.Json) priv struct PeopleList { pub nodes: Vec<Person> = [] }
+@derive(std.Json) priv struct PeopleRepo { pub people: PeopleList = PeopleList {} }
+@derive(std.Json) priv struct PeopleData { pub repo: Option<PeopleRepo> = .None }
+@derive(std.Json) priv struct PeopleReply { pub data: Option<PeopleData> = .None }
+
+@derive(std.Json) priv struct NewTalk { pub body: str }
+/// A line comment that isn't part of a review.
+@derive(std.Json) priv struct NewNote {
+    pub commit_id: str
+    pub path: str
+    pub line: u64
+    pub side: str
+    @std.Json(omit_empty: true) pub start_line: Option<u64> = .None
+    @std.Json(omit_empty: true) pub start_side: Option<str> = .None
+    pub body: str
+}
+@derive(std.Json) priv struct NewAsk {
+    @std.Json(omit_empty: true) pub reviewers: Vec<str> = []
+    @std.Json(omit_empty: true) pub team_reviewers: Vec<str> = []
+}
+
+pub fn talk_job(pr: PrRef, seq: u64, body: str) -> Job {
+    Job { call: .Talk, seq, args: ["api", "--method", "POST", "repos/${pr.repo}/issues/${pr.number}/comments", "--input", "-"], stdin: std.json.encode<NewTalk>(NewTalk { body: body.clone() }) }
+}
+
+priv fn note_job(pr: PrRef, seq: u64, n: NewNote) -> Job {
+    Job { call: .Talk, seq, args: ["api", "--method", "POST", "repos/${pr.repo}/pulls/${pr.number}/comments", "--input", "-"], stdin: std.json.encode<NewNote>(n) }
+}
+
+/// Asks `who` to review, or takes that back. A team's name starts with `@`.
+pub fn ask_job(pr: PrRef, seq: u64, who: str, on: bool) -> Job {
+    let body = if who.starts_with("@") { NewAsk { team_reviewers: [who[1..].clone()] } } else { NewAsk { reviewers: [who.clone()] } }
+    Job { call: .Ask, seq, key: "", args: ["api", "--method", if on { "POST" } else { "DELETE" }, "repos/${pr.repo}/pulls/${pr.number}/requested_reviewers", "--input", "-"], stdin: std.json.encode<NewAsk>(body) }
+}
+
+/// Where someone stands: asked, or what their last review said.
+@derive(Eq, Show)
+pub struct Standing { pub who: str, pub asked: bool, pub state: str = "" }
+
+/// Everyone who reviews the open pull request, those still asked last. The author's own comments
+/// don't count.
+pub fn State.standings(s: State) -> Vec<Standing> {
+    let .Some(d) = s.detail else { return [] }
+    let waiting: Vec<str> = []
+    for n in d.requests.nodes { if n.who is .Some(w) { waiting.push(if w.slug.is_empty() { w.login.clone() } else { "@${w.slug}" }) } }
+    let out: Vec<Standing> = []
+    for r in d.reviews.nodes {
+        let who = login_of(r.author)
+        if who == login_of(d.author) || waiting.contains(who) || r.state == "PENDING" { continue }
+        let known = false
+        for x in mut out {
+            if x.who != who { continue }
+            known = true
+            // A comment after a verdict leaves the verdict standing.
+            if r.state != "COMMENTED" { x.state = r.state.clone() }
+        }
+        if !known { out.push(Standing { who: move who, asked: false, state: r.state.clone() }) }
+    }
+    for w in waiting { if !w.is_empty() { out.push(Standing { who: w.clone(), asked: true }) } }
+    out
+}
+
+pub fn State.can_ask(s: State) -> bool {
+    let p = s.rules.permission ?? ""
+    s.is_open() && (p == "TRIAGE" || p == "WRITE" || p == "MAINTAIN" || p == "ADMIN")
+}
+
+pub fn State.take_people(mut s: State, a: Answer) {
+    let got = std.json.decode<PeopleReply>(a.out) ?? PeopleReply {}
+    let .Some(PeopleData { repo: .Some(r) }) = got.data else { s.people_got.error = UNREAD.clone(); return }
+    s.people = r.people.nodes.clone()
+}
+
+/// Whom the picker offers to ask.
+pub fn State.people_picks(s: State, q: str) -> Vec<Cmd> {
+    let author = if s.detail is .Some(d) { login_of(d.author) } else { "" }
+    let waiting: Vec<str> = [x.who.clone() for x in s.standings() if x.asked]
+    let all: Vec<Cmd> = []
+    for p in s.people { if p.login != author && !waiting.contains(p.login) { all.push(Cmd { label: p.login.clone(), note: (p.name ?? "").clone(), msg: .AskReview { who: p.login.clone(), on: true } }) } }
+    if q.is_empty() { return all }
+    let out = ranked_picks(all, q)
+    // Only the first 100 are listed.
+    if out.is_empty() && s.people.len() >= 100 && !q.contains(" ") { out.push(Cmd { label: "Ask $q", msg: .AskReview { who: q.clone(), on: true } }) }
+    out
+}
+
+/// Sends the open comment by itself, rather than with a review.
+pub fn State.send_now(mut s: State) {
+    if s.sending || s.box.is_blank() { return }
+    let .Some(pr) = s.pr.clone() else { return }
+    let .Some(d) = s.detail.clone() else { return }
+    let body = s.box.text.trim()
+    match s.target.clone() {
+        .Some(.Talk) => s.outbox.push(talk_job(pr, s.seq, body))
+        .Some(.New { path, side, line, start }) => {
+            // The lines were counted on this head, so it must be the real one.
+            if s.is_old() { s.notice = "Wait for the newest commits first"; return }
+            let n = NewNote { commit_id: d.head.clone(), path: path.clone(), line, side: side.wire(), start_line: if start > 0 { .Some(start) } else { .None }, start_side: if start > 0 { .Some(side.wire()) } else { .None }, body: move body }
+            s.outbox.push(note_job(pr, s.seq, n))
+        }
+        _ => return
+    }
+    s.sending = true
+}
+
+priv fn standing_look(x: Standing) -> (str, str, u32) {
+    if x.asked { return ("clock", "Waiting for their review", AMBER) }
+    match x.state {
+        "APPROVED" => ("checkmark.circle.fill", "Approved", GREEN)
+        "CHANGES_REQUESTED" => ("xmark.circle.fill", "Requested changes", RED)
+        "DISMISSED" => ("minus.circle", "Their review was dismissed", FAINT)
+        _ => ("bubble.left", "Commented", MUTED)
+    }
+}
+
+pub fn reviewers_card(s: State, card: ui.StyleId, mut v: ui.View<Msg>) {
+    let all = s.standings()
+    if all.is_empty() && !s.can_ask() { return }
+    v.col("people", ui.Box { max_w: 860.0, gap: 2.0, style: card }) { mut v =>
+        v.row("h", ui.Box { h: .Fixed(28.0), align: .Center }) { mut v =>
+            say(mut v, "t", if all.is_empty() { "No reviewers yet" } else { "Reviewers" }, 13.0, ui.FACE_SEMIBOLD, TEXT)
+            v.space()
+            if s.can_ask() {
+                push(mut v, "ask", "Ask someone", .Soft, true, .PickIn(.People))
+                tip(mut v, "Ask someone to review this", "Ask someone to review")
+            }
+        }
+        for i in 0..all.len() {
+            let x = all[i]
+            let (symbol, what, color) = standing_look(x)
+            v.row_ix(i, ui.Box { h: .Fixed(32.0), gap: 9.0, align: .Center, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
+                if x.who.starts_with("@") { icon(mut v, "f", "person.2.fill", 13.0, MUTED) } else { face(s, mut v, "f", x.who, 18.0) }
+                say(mut v, "n", if x.who.starts_with("@") { x.who[1..].clone() } else { x.who.clone() }, 13.0, ui.FACE_MEDIUM, TEXT)
+                icon(mut v, "i", symbol, 12.0, color)
+                say(mut v, "w", what, 12.0, ui.FACE_REGULAR, MUTED)
+                v.space()
+                if s.can_ask() { push(mut v, "go", if x.asked { "Take back" } else { "Ask again" }, .Quiet, true, .AskReview { who: x.who.clone(), on: !x.asked }) }
+            }
+        }
+    }
+}

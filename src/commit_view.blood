@@ -17,18 +17,22 @@ pub fn commits_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>
     }
     if p.history.is_empty() { blank(p.history_got, if path.is_empty() { "No commits yet" } else { "No commits changed this" }, mut v); return }
     v.scroll("commits:$rev:$path", ui.Box { h: .Fill }) { mut v =>
-        let day: str = ""
-        for i in 0..p.history.len() {
-            let c = p.history[i]
-            let on = day_of(c.at, s.zone)
-            if on != day {
-                v.row("day$i", ui.Box { h: .Fixed(34.0), align: .End, pad: ui.Insets { left: 18.0, bottom: 6.0 } }) { mut v => say(mut v, "t", on, 12.0, ui.FACE_SEMIBOLD, MUTED) }
-                day = on
-            }
-            commit_row(s, i, name, path, c, mut v)
-        }
+        commit_rows(s, name, path, p.history, mut v)
         if !p.history_next.is_empty() { more(mut v, p.history_got.busy, .OnPage(.MoreCommits)) }
         if !p.history_got.error.is_empty() { v.row("bad", ui.Box { justify: .Center, pad: ui.Insets.all(8.0) }) { mut v => clipped(mut v, "t", p.history_got.error, 600.0, 12.0, ui.FACE_REGULAR, RED) } }
+    }
+}
+
+/// Commits under the day they were made.
+pub fn commit_rows(s: State, name: str, path: str, list: Vec<Commit>, mut v: ui.View<Msg>) {
+    let day: str = ""
+    for i in 0..list.len() {
+        let on = day_of(list[i].at, s.zone)
+        if on != day {
+            v.row("day$i", ui.Box { h: .Fixed(34.0), align: .End, pad: ui.Insets { left: 18.0, bottom: 6.0 } }) { mut v => say(mut v, "t", on, 12.0, ui.FACE_SEMIBOLD, MUTED) }
+            day = on
+        }
+        commit_row(s, i, name, path, list[i], mut v)
     }
 }
 

@@ -73,6 +73,8 @@ pub enum Target {
     New { path: str, side: Side, line: u64, start: u64 }
     Edit { ix: u64 }
     Reply { thread: str }
+    /// A comment on the whole pull request.
+    Talk
 }
 
 @derive(Copy, Eq, Show)
@@ -135,6 +137,13 @@ pub enum Msg {
     Paste
     Copy { cut: bool }
     SaveComment
+    /// Sends the comment by itself, without a review.
+    SendNow
+    /// Opens the box for a comment on the whole pull request.
+    StartTalk
+    AskReview { who: str, on: bool }
+    /// Only what's new since your last review, or all changes.
+    Since(bool)
     CancelComment
     EditDraft(u64)
     DeleteDraft(u64)
@@ -263,6 +272,13 @@ pub struct State {
     /// One of the text boxes has the keyboard.
     pub typing: bool = false
     pub open_threads: Vec<str> = []
+    pub pr_commits: PrCommits = PrCommits {}
+    pub since: Since = Since {}
+    /// The tab each pull request was left on.
+    pub pr_tabs: Map<str, u64> = Map.new()
+    /// Those who can be asked to review.
+    pub people_got: Fetch = Fetch {}
+    pub people: Vec<Person> = []
 
     pub book: DraftBook = DraftBook {}
     pub reviewing: bool = false
@@ -386,6 +402,7 @@ pub fn State.want_new_face(mut s: State, login: str, url: str) {
 priv fn State.want_faces(mut s: State, d: Detail) {
     s.want_face(d.author)
     for r in d.reviews.nodes { s.want_face(r.author) }
+    for n in d.requests.nodes { if n.who is .Some(w) { s.want_face(.Some(Actor { login: w.login.clone(), avatar: w.avatar.clone() })) } }
     for c in d.comments.nodes { s.want_face(c.author) }
     for t in d.threads.nodes { for c in t.comments.nodes { s.want_face(c.author) } }
 }
@@ -513,7 +530,7 @@ pub fn State.row_h(s: State) -> f32 { ROW_H - 12.0 + s.prefs.code_size.to_f32() 
 pub fn State.mono_w(s: State) -> f32 { MONO_W * s.prefs.code_size.to_f32() / 12.0 }
 
 pub fn State.code_cols(s: State) -> u64 { std.num.max<u64>(((s.diff_w() - GUTTER_W - 20.0) / s.mono_w()).to_u64(), 20) }
-pub fn State.box_cols(s: State) -> u64 { std.num.max<u64>(((s.diff_w() - 56.0) / MONO_W).to_u64(), 20) }
+pub fn State.box_cols(s: State) -> u64 { std.num.max<u64>((((if s.target is .Some(.Talk) { s.w - s.side_w() } else { s.diff_w() }) - 56.0) / MONO_W).to_u64(), 20) }
 pub fn State.note_w(s: State) -> f32 { std.num.min<f32>(s.diff_w() - 72.0, 720.0) }
 
 /// The diff row at `y` points below the top of the list.
@@ -603,7 +620,7 @@ pub fn drop_tags(s: str) -> str {
 pub fn State.caret_at(s: State) -> Option<(f32, f32)> {
     if !s.typing || (!s.reviewing && s.target is .None) { return .None }
     let (e, cols, shown, x, y) = if s.reviewing { (s.summary.clone(), SUMMARY_COLS, SUMMARY_ROWS, s.w / 2.0 - 250.0, s.h / 2.0 - 130.0) } else {
-        (s.box.clone(), s.box_cols(), DOCK_ROWS, s.side_w() + FILES_W + 26.0, s.h - DOCK_H + 46.0)
+        (s.box.clone(), s.box_cols(), DOCK_ROWS, s.side_w() + (if s.target is .Some(.Talk) { 0.0 } else { FILES_W }) + 26.0, s.h - DOCK_H + 46.0)
     }
     let (row, col) = e.locate(e.rows(cols), e.caret)
     .Some((x + col.to_f32() * MONO_W, y + std.num.min(row, shown - 1).to_f32() * 18.0))
@@ -674,7 +691,8 @@ pub fn State.relist(mut s: State, top: bool) {
             let want: Option<(Side, u64)> = .Some((Side.from_wire(threads[t].side), line))
             let here = false
             for a in anchors { if a == want { here = true } }
-            if line == 0 || !here {
+            // Old lines since your review are counted on another commit.
+            if line == 0 || !here || (s.since.on && Side.from_wire(threads[t].side) is .Left) {
                 rows.push(.Thread(t))
                 heights.push(thread_h(s, threads[t]))
                 placed[t] = true
@@ -698,6 +716,7 @@ pub fn State.relist(mut s: State, top: bool) {
                 placed[t] = true
             }
             for k in 0..drafts.len() {
+                if s.since.on && Side.from_wire(drafts[k].side) is .Left { continue }
                 if drafts[k].path == path && (Side.from_wire(drafts[k].side), drafts[k].line) == at {
                     rows.push(.Draft(k))
                     heights.push(draft_h(s, drafts[k]))
@@ -747,6 +766,8 @@ pub fn State.close_pr(mut s: State) {
     s.file = 0
     s.tab = 0
     s.open_threads = []
+    s.pr_commits = PrCommits {}
+    s.since = Since {}
     s.diff_wanted = false
     s.diff_busy = false
     s.diff_error = ""
@@ -789,7 +810,7 @@ priv fn State.load_inbox(mut s: State) {
 }
 
 priv fn State.load_diff(mut s: State) {
-    if s.diff_busy || !s.on_diff() { return }
+    if s.diff_busy || !s.on_diff() || s.since.on { return }
     let job = if s.pr is .Some(pr) { diff_job(pr, s.seq, if s.detail is .Some(d) { d.head } else { "" }) } else { commit_diff_job(s.commit.repo, s.commit.oid, s.seq) }
     s.diff_wanted = true
     s.diff_busy = true
@@ -828,7 +849,7 @@ pub fn State.settle_box(mut s: State) -> bool {
     if s.target is .None { return true }
     if s.sending { return false }
     if !s.box.is_blank() {
-        if s.target is .Some(.Reply { .. }) { return false }
+        if s.target is .Some(.Reply { .. }) || s.target is .Some(.Talk) { return false }
         s.keep_comment()
     }
     s.target = .None
@@ -850,7 +871,8 @@ priv fn State.keep_comment(mut s: State) {
     s.save = true
 }
 
-pub const REPLY_FIRST: str = "Send or cancel your reply first"
+const NOT_HERE: str = "GitHub takes comments only on lines the whole pull request changes. Show all changes to comment there."
+pub const REPLY_FIRST: str = "Send or cancel your comment first"
 
 priv fn State.close_box(mut s: State) {
     s.target = .None
@@ -863,17 +885,18 @@ priv fn State.open_box(mut s: State, move target: Target, move box: Edit, mut cm
     s.target = .Some(move target)
     s.box = move box
     s.relist(false)
-    cmds.focus(box_id())
+    s.refocus(mut cmds)
 }
 
 pub fn box_id() -> ui.Id { ui.key("root").child("app").child("main").child("body").child("pane").child("dock").child("box") }
+pub fn talk_id() -> ui.Id { ui.key("root").child("app").child("main").child("dock").child("box") }
 pub fn search_id() -> ui.Id { ui.key("root").child("app").child("side").child("find").child("q") }
 pub fn picker_id() -> ui.Id { ui.key("root").child("picker").child("place").child("panel").child("top").child("q") }
 pub fn menu_id() -> ui.Id { ui.key("root").child("context").child("place").child("menu") }
 
 /// Gives the keyboard back to the text box that's open, if any.
 priv fn State.refocus(s: State, mut cmds: ui.Cmds<Msg>) {
-    cmds.focus(if s.reviewing { summary_id() } else if s.target is .Some(_) { box_id() } else { ui.Id.none() })
+    cmds.focus(if s.reviewing { summary_id() } else if s.target is .Some(.Talk) { talk_id() } else if s.target is .Some(_) { box_id() } else { ui.Id.none() })
 }
 
 pub fn summary_id() -> ui.Id { ui.key("root").child("review").child("panel").child("box") }
@@ -982,9 +1005,25 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.quiet = false
             if s.pr is .None { s.reload_page(); return }
             if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            s.leave_since()
+            s.pr_commits.got = Fetch {}
             s.load_pr()
+            s.need_pr()
         }
-        .Tab(t) => s.tab = t
+        .Tab(t) => { s.tab = t; s.need_pr() }
+        .Since(on) => s.show_since(on)
+        .AskReview { who, on } => {
+            let .Some(pr) = s.pr.clone() else { return }
+            if !s.can_ask() { return }
+            s.outbox.push(ask_job(pr, s.seq, who, on))
+            s.notice = if on { "Asking ${who.replace("@", "")}…" } else { "Taking it back…" }
+        }
+        .StartTalk => {
+            if s.detail is .None || s.target is .Some(.Talk) { return }
+            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            s.open_box(.Talk, Edit {}, mut cmds)
+        }
+        .SendNow => s.send_now()
         .PickFile(ix) => s.pick_file(ix)
         .StepFile { down } => {
             if s.tab != 1 { s.tab = 1; return }
@@ -1032,6 +1071,9 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.pressing = false
             let .Some(d) = s.drag else { return }
             let .Some(t) = s.range_target(d.0, d.1) else { return }
+            if t is .New { path, side, line, start } {
+                if !s.can_note(path, side, line) || (start > 0 && !s.can_note(path, side, start)) { s.notice = NOT_HERE.clone(); s.drag = .None; return }
+            }
             // Moving an unsent comment to other lines keeps its text.
             if s.target is .Some(.New { .. }) {
                 s.target = .Some(t.clone())
@@ -1054,6 +1096,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Paste | .Copy { .. } => {}
         .SaveComment => {
             if s.target is .None || s.sending || s.box.is_blank() { return }
+            if s.target is .Some(.Talk) { s.send_now(); return }
             if s.target is .Some(.Reply { thread }) {
                 let job = reply_job(thread, s.box.text.trim(), s.seq)
                 s.outbox.push(move job)
@@ -1230,6 +1273,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .CommentAt { path, side, line } => {
             if !s.is_open() || s.file >= s.files.len() { return }
             if s.files[s.file].path != path { return }
+            if !s.can_note(path, side, line) { s.notice = NOT_HERE.clone(); return }
             if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
             for i in 0..s.files[s.file].lines.len() { if s.files[s.file].lines[i].anchor() == .Some((side, line)) { s.drag = .Some((i, i)) } }
             s.open_box(.New { path: path.clone(), side, line, start: 0 }, Edit {}, mut cmds)
@@ -1362,6 +1406,11 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
                 s.detail = .Some(d.clone())
                 s.rules = r.clone()
                 // The files must be the ones of this head: it's what a review or a merge approves.
+                if was != d.head {
+                    s.leave_since()
+                    s.pr_commits.got = Fetch {}
+                    s.need_pr()
+                }
                 if was != d.head && !s.files_busy {
                     if s.pr is .Some(pr) {
                         let job = files_job(pr, s.seq)
@@ -1394,12 +1443,14 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
             if same && s.files.len() > 0 { return }
             let got = try std.json.decode<Vec<FileWire>>(a.out)
             let .Ok(wires) = got else { s.error = "GitHub sent an answer this app can't read"; return }
+            if s.since.on { s.since.full = files_of(wires); return }
             s.set_files(wires)
         }
         .Diff => {
             if a.seq != s.seq { return }
             if !a.kept { s.diff_busy = false }
             if !a.ok { s.diff_error = why.clone(); return }
+            if s.since.on { return }
             for (path, patch) in split_diff(a.out) {
                 for f in mut s.files {
                     if f.path != path || !(f.patch is .None) { continue }
@@ -1479,6 +1530,18 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
             s.close_box()
             s.reload_detail()
         }
+        .Talk => {
+            s.sending = false
+            if !a.ok { s.notice = why.clone(); return }
+            if a.seq != s.seq { return }
+            s.close_box()
+            s.reload_detail()
+        }
+        .Ask => {
+            s.notice = if a.ok { "GitHub let them know" } else { why.clone() }
+            if a.ok { cmds.after(std.time.seconds(3), .ClearNotice) }
+            if a.seq == s.seq { s.reload_detail() }
+        }
         .Resolve | .Viewed => {
             if a.ok || a.seq != s.seq { return }
             // The change was shown before GitHub agreed to it; show what GitHub has instead.
@@ -1499,13 +1562,17 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
     }
 }
 
-/// Shows these changed files, staying on the one that's open.
-pub fn State.set_files(mut s: State, wires: Vec<FileWire>) {
-    let kept = if s.file < s.files.len() { s.files[s.file].path.clone() } else { "" }
-    s.files = [File {
+pub fn files_of(wires: Vec<FileWire>) -> Vec<File> {
+    [File {
         path: f.filename.clone(), old_path: (f.previous_filename ?? "").clone(), status: f.status.clone()
         additions: f.additions, deletions: f.deletions, patch: f.patch.clone()
     } for f in wires]
+}
+
+/// Shows these changed files, staying on the one that's open.
+pub fn State.set_files(mut s: State, wires: Vec<FileWire>) {
+    let kept = if s.file < s.files.len() { s.files[s.file].path.clone() } else { "" }
+    s.files = files_of(wires)
     s.file = 0
     for i in 0..s.files.len() { if s.files[i].path == kept { s.file = i } }
     s.mark_viewed()
@@ -1513,11 +1580,11 @@ pub fn State.set_files(mut s: State, wires: Vec<FileWire>) {
     s.relist(kept.is_empty())
     s.fill_picker()
     let missing = false
-    for f in s.files { if f.is_left_out() { missing = true } }
+    for f in s.files { if !s.since.on && f.is_left_out() { missing = true } }
     if (s.diff_wanted || s.prefs.big_diffs) && missing { s.load_diff() }
 }
 
-priv fn State.mark_viewed(mut s: State) {
+pub fn State.mark_viewed(mut s: State) {
     let .Some(d) = s.detail else { return }
     let seen: Vec<str> = []
     let known: Vec<str> = []

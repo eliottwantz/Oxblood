@@ -53,7 +53,7 @@ namespace oxblood
 @derive(std.Json) pub struct HeadRollup { pub state: str = "", pub contexts: Checks = Checks {} }
 @derive(std.Json) pub struct HeadCommit { pub rollup: Option<HeadRollup> = .None }
 @derive(std.Json) pub struct HeadCommitNode { pub commit: HeadCommit }
-@derive(std.Json) pub struct HeadCommits { pub nodes: Vec<HeadCommitNode> = [] }
+@derive(std.Json) pub struct HeadCommits { pub total: u64 = 0, pub nodes: Vec<HeadCommitNode> = [] }
 
 @derive(std.Json) pub struct Comment {
     pub author: Option<Actor> = .None
@@ -132,6 +132,8 @@ namespace oxblood
     pub comments: Comments = Comments {}
     pub threads: Threads = Threads {}
     pub files: SeenFiles = SeenFiles {}
+    pub mine: Option<MyReview> = .None
+    pub requests: AskedList = AskedList {}
     pub stack: Option<Stack> = .None
 }
 /// How a repository lets you merge. `default_method` is the one you used last.

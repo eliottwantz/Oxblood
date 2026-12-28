@@ -1,0 +1,81 @@
+namespace oxblood
+
+/// The open pull request, last reviewed by you at `at`.
+priv fn reviewed(at: str) -> State {
+    let s = opened("them")
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { mine: .Some(MyReview { state: "COMMENTED", commit: .Some(Oid { oid: at.clone() }) }), ..d.clone() })
+    s.rules.permission = .Some("WRITE")
+    s
+}
+
+const NEWER: str = "{\"status\":\"ahead\",\"ahead_by\":1,\"behind_by\":0,\"files\":[{\"filename\":\"a.txt\",\"additions\":1,\"deletions\":1,\"patch\":\"@@ -2,2 +2,2 @@\\n-Two\\n+TWO\\n more\\n@@ -90 +91 @@\\n-x\\n+y\"},{\"filename\":\"base.txt\",\"additions\":1,\"patch\":\"@@ -1 +1 @@\\n-x\\n+y\"}]}"
+
+test "only what's new since your review shows, and all of it comes back" {
+    assert reviewed("abc").reviewed_at() is .None
+    let s = reviewed("old")
+    go(mut s, [.PickFile(1), .Since(true)])
+    let last = s.outbox[s.outbox.len() - 1].args.clone()
+    assert last[1].contains("compare/old...abc") && s.files.is_empty() && s.tab == 1
+    reply(mut s, .Since, NEWER)
+    // A file that came with the base branch isn't this pull request's.
+    assert [f.path.clone() for f in s.files] == ["a.txt"]
+    // Rows: 0 hunk, 1 -Two, 2 +TWO, 3 more, 4 hunk, 5 -x, 6 +y.
+    go(mut s, [.Press { row: 1, extend: false }, .Release])
+    assert s.target is .None && s.notice == NOT_HERE
+    go(mut s, [.Press { row: 6, extend: false }, .Release])
+    assert s.target is .None
+    go(mut s, [.Press { row: 2, extend: false }, .Release])
+    assert s.target == .Some(.New { path: "a.txt", side: .Right, line: 2, start: 0 })
+    go(mut s, [.CancelComment, .Since(false)])
+    assert s.files.len() == 2 && !s.since.on && s.files[0].path == "a.txt"
+}
+
+test "a comment can go out by itself" {
+    let s = opened("them")
+    go(mut s, [.PickFile(0), .Press { row: 3, extend: false }, .Release, .Type(.Insert("now")), .SendNow, .SendNow])
+    assert asked(s, .Talk) == 1 && s.sending && s.outbox[s.outbox.len() - 1].stdin.contains("\"commit_id\":\"abc\"")
+    let cmds = ui.Cmds.new<Msg>()
+    answer(mut s, Answer { call: .Talk, seq: s.seq, ok: true, out: "{}", err: "" }, mut cmds)
+    assert !s.sending && s.target is .None && s.draft_count() == 0
+    go(mut s, [.StartTalk, .Type(.Insert("hello")), .PickFile(1)])
+    // It isn't lost by looking elsewhere, and it never becomes a draft.
+    assert s.notice == REPLY_FIRST && s.box.text == "hello"
+    go(mut s, [.SaveComment])
+    let j = s.outbox[s.outbox.len() - 1].clone()
+    assert j.args[3] == "repos/o/r/issues/7/comments" && j.stdin == "{\"body\":\"hello\"}"
+}
+
+priv fn by(who: str, state: str) -> Review { Review { author: .Some(Actor { login: who.clone() }), state: state.clone() } }
+
+test "reviewers stand as their last verdict, and those asked wait" {
+    let s = reviewed("abc")
+    let d = s.detail ?? Detail {}
+    let reviews: Vec<Review> = [by("ann", "APPROVED"), by("ann", "COMMENTED"), by("them", "COMMENTED"), by("bob", "APPROVED")]
+    s.detail = .Some(Detail { reviews: Reviews { nodes: move reviews }, requests: AskedList { nodes: [AskedNode { who: .Some(Asked { login: "bob" }) }, AskedNode { who: .Some(Asked { slug: "core" }) }] }, ..d.clone() })
+    assert s.standings() == [Standing { who: "ann", asked: false, state: "APPROVED" }, Standing { who: "bob", asked: true }, Standing { who: "@core", asked: true }]
+    go(mut s, [.PickIn(.People)])
+    reply(mut s, .People, "{\"data\":{\"repo\":{\"people\":{\"nodes\":[{\"login\":\"them\",\"name\":null},{\"login\":\"bob\",\"name\":null},{\"login\":\"eve\",\"name\":\"Eve\"}]}}}}")
+    // Neither the author nor someone already asked.
+    assert [p.label.clone() for p in s.picks()] == ["eve"]
+    go(mut s, [.AskReview { who: "eve", on: true }, .AskReview { who: "@core", on: false }])
+    let n = s.outbox.len()
+    assert s.outbox[n - 2].stdin == "{\"reviewers\":[\"eve\"]}" && s.outbox[n - 1].args[2] == "DELETE" && s.outbox[n - 1].stdin == "{\"team_reviewers\":[\"core\"]}"
+}
+
+test "a pull request's commits open, and going back returns to them" {
+    let s = opened("them")
+    go(mut s, [.Tab(2)])
+    reply(mut s, .PrCommits, "{\"data\":{\"repo\":{\"pr\":{\"commits\":{\"total\":1,\"nodes\":[{\"commit\":{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"headline\":\"One\\n\\nmore\",\"at\":\"2026-12-28T23:30:00Z\"}}]}}}}}")
+    assert s.pr_commits.list[0].headline == "One"
+    go(mut s, [commit_at("o/r", OID_A)])
+    assert s.in_commit()
+    go(mut s, [.Back])
+    assert s.pr is .Some(_) && s.tab == 2 && asked(s, .PrCommits) == 2
+    let seen: Vec<str> = ["⌘K"]
+    for c in reviewed("old").commands() {
+        let .Some(k) = c.key else { continue }
+        assert !seen.contains(key_text(k))
+        seen.push(key_text(k))
+    }
+}

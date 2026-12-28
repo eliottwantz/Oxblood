@@ -5,7 +5,8 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
 
 - **Pull requests.** The sidebar lists the ones waiting for you. Read the description, checks and
   conversations, comment on lines of a diff with syntax colors, reply to and resolve threads, then send
-  everything as one review. Merge, make it a draft, close it or reopen it. A pull request in a GitHub
+  everything as one review, or send a comment right away. See its commits one by one, only what's new since
+  you last reviewed it, and who reviews it, and ask someone to. Merge, make it a draft, close it or reopen it. A pull request in a GitHub
   stack shows the whole stack, and merging it takes the open ones below it along. Large diffs load when
   you ask for them. Unsent comments are kept on disk until you send or delete them.
   The ones you've opened are kept on disk, so they open at once and catch up with GitHub a moment later.
@@ -100,7 +101,10 @@ In a pull request:
 | `S` | Change the status: open, draft or closed |
 | `⌘↩` | Add the comment, submit the review, or merge |
 | `Esc` | Close the comment box or panel |
-| `⌘1` / `⌘2` | Overview or Files |
+| `N` | Show only what's new since your review, or all changes |
+| `C` | Write a comment on the whole pull request |
+| `A` | Ask someone to review |
+| `⌘1` / `⌘2` / `⌘3` | Overview, Files or Commits |
 | `⇧⌘M` | Copy the link as Markdown |
 | `⇧⌘B` | Copy the branch name |
 | `⇧⌘P` | Copy the file's path |
@@ -129,6 +133,7 @@ and `look.blood` draw it; `prose.blood` wraps text that has inline code;
 `page_view.blood` draws them and `page_commands.blood` lists their commands. `doc.blood` lays out files and
 logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code tab,
 `overview.blood` the Overview. `commits.blood` holds the history and the commit page, and `commit_view.blood` draws them. `bar_view.blood` draws the title bar,
+`since.blood` holds a pull request's commits and what's new since your review, and `people.blood` its reviewers.
 `tip.blood` the labels on buttons, `side_view.blood` the sidebar and `settings_view.blood` the settings, which
 `settings.blood` holds.
 `account.blood` helps with signing in and looks for newer versions.

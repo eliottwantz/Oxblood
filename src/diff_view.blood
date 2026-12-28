@@ -34,6 +34,7 @@ priv fn file_list(s: State, mut v: ui.View<Msg>) {
             if !s.in_commit() { say(mut v, "seen", "${s.viewed_count()} viewed", 12.0, ui.FACE_REGULAR, FAINT) }
         }
         rule(mut v, "r")
+        since_bar(s, mut v)
         v.scroll("list", ui.Box { h: .Fill }) { mut v =>
             for i in 0..s.files.len() {
                 let (name, dir) = split_path(s.files[i].path)
@@ -230,12 +231,15 @@ priv fn dock_title(s: State) -> str {
         }
         .Some(.Edit { .. }) => "Edit your comment"
         .Some(.Reply { .. }) => "Reply"
+        .Some(.Talk) => "Comment on this pull request"
         .None => ""
     }
 }
 
-priv fn dock(s: State, mut v: ui.View<Msg>) {
+pub fn dock(s: State, mut v: ui.View<Msg>) {
+    // These go out at once.
     let reply = s.target is .Some(.Reply { .. })
+    let talk = s.target is .Some(.Talk)
     v.col("dock", ui.Box { h: .Fixed(DOCK_H), gap: 8.0, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(16.0, 10.0) }) }) { mut v =>
         v.key(.Enter, ui.Mods { cmd: true }, .SaveComment)
         v.key(.Escape, ui.Mods {}, .CancelComment)
@@ -244,11 +248,15 @@ priv fn dock(s: State, mut v: ui.View<Msg>) {
         }
         text_box(mut v, "box", "Comment", "Markdown works here", s.box, s.box_cols(), DOCK_ROWS)
         v.row("act", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-            let label: str = if s.sending { "Sending…" } else if reply { "Send reply" } else { "Add to review" }
+            let label: str = if s.sending { "Sending…" } else if reply { "Send reply" } else if talk { "Send comment" } else { "Add to review" }
             push(mut v, "save", label, .Strong, !s.box.is_blank() && !s.sending, .SaveComment)
+            if s.target is .Some(.New { .. }) {
+                push(mut v, "now", "Send now", .Soft, !s.box.is_blank() && !s.sending, .SendNow)
+                tip(mut v, "Send only this comment, without a review", "")
+            }
             push(mut v, "cancel", "Cancel", .Quiet, !s.sending, .CancelComment)
             v.space()
-            say(mut v, "tip", if reply { "⌘↩ to send" } else { "⌘↩ to add" }, 11.0, ui.FACE_REGULAR, FAINT)
+            say(mut v, "tip", if reply || talk { "⌘↩ to send" } else { "⌘↩ to add" }, 11.0, ui.FACE_REGULAR, FAINT)
         }
     }
 }
@@ -259,7 +267,8 @@ pub fn files_tab(s: State, mut v: ui.View<Msg>) {
         v.col("pane", ui.Box { h: .Fill }) { mut v =>
             if s.file >= s.files.len() {
                 v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    say(mut v, "t", if s.files_busy { "Loading the diff…" } else { "No files changed" }, 13.0, ui.FACE_REGULAR, FAINT)
+                    if s.since.on && !s.since.got.error.is_empty() { clipped(mut v, "e", s.since.got.error, s.diff_w() - 40.0, 12.5, ui.FACE_REGULAR, RED); return }
+                    say(mut v, "t", if s.files_busy || s.since.got.busy { "Loading the diff…" } else if s.since.on { "The new commits change nothing in these files" } else { "No files changed" }, 13.0, ui.FACE_REGULAR, FAINT)
                 }
                 return
             }
@@ -281,7 +290,10 @@ pub fn files_tab(s: State, mut v: ui.View<Msg>) {
             }
             if f.patch is .None && s.rows.is_empty() {
                 v.col("nopatch", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
-                    if f.is_left_out() {
+                    if f.is_left_out() && s.since.on {
+                        say(mut v, "t", "This change is too large to show by itself", 13.0, ui.FACE_REGULAR, MUTED)
+                        push(mut v, "all", "Show all changes", .Soft, true, .Since(false))
+                    } else if f.is_left_out() {
                         say(mut v, "t", "Large diffs aren't loaded by default", 13.0, ui.FACE_REGULAR, MUTED)
                         push(mut v, "load", if s.diff_busy { "Loading…" } else { "Load diff" }, .Soft, !s.diff_busy, .LoadDiff)
                         if !s.diff_error.is_empty() {
@@ -294,7 +306,7 @@ pub fn files_tab(s: State, mut v: ui.View<Msg>) {
                     }
                 }
             } else { diff_list(s, mut v) }
-            if s.target is .Some(_) { dock(s, mut v) }
+            if !(s.target is .None) && !(s.target is .Some(.Talk)) { dock(s, mut v) }
         }
     }
 }

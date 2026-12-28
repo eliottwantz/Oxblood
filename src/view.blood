@@ -88,6 +88,7 @@ priv fn header(s: State, d: Detail, mut v: ui.View<Msg>) {
         v.row("tabs", ui.Box { gap: 4.0 }) { mut v =>
             tab(s, 0, "Overview", mut v)
             tab(s, 1, "Files  ${d.changed_files}", mut v)
+            tab(s, 2, if d.commits.total > 0 { "Commits  ${d.commits.total}" } else { "Commits" }, mut v)
             if s.stack() is .Some((prs, at)) {
                 v.space()
                 v.row("stack", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
@@ -159,6 +160,15 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
             }
             if plain_body(d.body).is_empty() { say(mut v, "no", "No description", 13.0, ui.FACE_REGULAR, FAINT) } else { markdown(s, mut v, "md", d.body, inner, s.pr_repo()) }
         }
+        if s.is_open() && s.reviewed_at() is .Some(_) {
+            v.row("news", ui.Box { max_w: 860.0, gap: 8.0, align: .Center, style: card }) { mut v =>
+                icon(mut v, "i", "sparkles", 13.0, AMBER)
+                say(mut v, "t", "There are new commits since your last review", 13.0, ui.FACE_MEDIUM, TEXT)
+                v.space()
+                push(mut v, "see", "See what's new", .Soft, true, .Since(true))
+            }
+        }
+        reviewers_card(s, card, mut v)
         stack_card(s, d, card, mut v)
         checks(s, d, card, mut v)
         let open: u64 = 0
@@ -181,6 +191,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
             }
         }
         let events = timeline(d)
+        let talking = s.target is .Some(.Talk)
         for i in 0..events.len() {
             v.col_ix(i, ui.Box { max_w: 860.0, gap: 8.0, style: card }) { mut v =>
                 v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
@@ -192,6 +203,12 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                 if !plain_body(events[i].body).is_empty() { markdown(s, mut v, "md", events[i].body, inner, s.pr_repo()) }
             }
             menu_on(mut v, .Said { url: events[i].url.clone(), body: events[i].body.clone() })
+        }
+        if !talking {
+            v.row("talk", ui.Box {}) { mut v =>
+                push(mut v, "b", "Write a comment", .Soft, true, .StartTalk)
+                tip(mut v, "Comment on the whole pull request", "Write a comment")
+            }
         }
     }
 }
@@ -364,7 +381,7 @@ pub fn keycap(c: Cmd, mut v: ui.View<Msg>) {
 }
 
 priv fn pick_hint(from: From) -> str {
-    match from { .All => "Command, pull request or file", .Revs => "Branch or tag", .Files => "File", .Flows => "Workflow" }
+    match from { .All => "Command, pull request or file", .Revs => "Branch or tag", .Files => "File", .Flows => "Workflow", .People => "Who should review this" }
 }
 
 priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
@@ -392,7 +409,7 @@ priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
                 rule(mut v, "r")
                 v.col("list", ui.Box { pad: ui.Insets.all(6.0) }) { mut v =>
                     let wait = s.wants_files() && !s.on_diff() && s.page.tree_got.error.is_empty() && (s.page.tree.is_empty() || s.page.tree_got.busy)
-                    if picks.is_empty() { v.row("no", ui.Box { h: .Fixed(PICK_ROW_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say(mut v, "t", if wait { "Loading the files…" } else { "Nothing matches" }, 13.0, ui.FACE_REGULAR, FAINT) } }
+                    if picks.is_empty() { v.row("no", ui.Box { h: .Fixed(PICK_ROW_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say(mut v, "t", if wait { "Loading the files…" } else if p.from is .People && s.people_got.busy { "Loading who can review…" } else if p.from is .People && p.query.is_empty() { "Nobody else here can be asked" } else { "Nothing matches" }, 13.0, ui.FACE_REGULAR, FAINT) } }
                     for i in first..std.num.min(first + PICK_ROWS, picks.len()) {
                         let on = i == p.at
                         let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(10.0, 0.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.3) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.36) } else { rgb(RAISED) }) })
@@ -517,7 +534,8 @@ priv fn main_pane(s: State, mut v: ui.View<Msg>) {
         }
         header(s, d, mut v)
         rule(mut v, "hr")
-        if s.tab == 1 { files_tab(s, mut v) } else { overview(s, d, mut v) }
+        if s.tab == 1 { files_tab(s, mut v) } else if s.tab == 2 { pr_commits_tab(s, pr, mut v) } else { overview(s, d, mut v) }
+        if s.target is .Some(.Talk) { dock(s, mut v) }
     }
     menu_on(mut v, .Here)
 }

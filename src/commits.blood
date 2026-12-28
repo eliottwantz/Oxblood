@@ -45,7 +45,7 @@ pub fn CommitPage.full(p: CommitPage) -> str { if p.info is .Some(c) { c.oid.clo
 
 pub fn GitPerson.shown(p: GitPerson) -> str { if p.user is .Some(u) { u.login.clone() } else { (p.name ?? "ghost").clone() } }
 
-priv fn first_line(t: str) -> str { t[0..t.find("\n") ?? t.len()].trim().clone() }
+pub fn first_line(t: str) -> str { t[0..t.find("\n") ?? t.len()].trim().clone() }
 
 /// The message's first line, and the rest of it.
 pub fn CommitInfo.title(c: CommitInfo) -> str { first_line(c.message) }

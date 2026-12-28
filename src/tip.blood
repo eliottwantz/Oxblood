@@ -96,7 +96,7 @@ pub fn tip_view(s: State, mut v: ui.View<Msg>) {
 /// The open page is being read from GitHub, because you opened it or asked again.
 pub fn State.page_busy(s: State) -> bool {
     if s.quiet { return false }
-    if s.pr is .Some(_) { return s.detail_busy || s.files_busy || s.diff_busy }
+    if s.pr is .Some(_) { return s.detail_busy || s.files_busy || s.diff_busy || s.since.got.busy || (s.tab == 2 && s.pr_commits.got.busy) }
     let p = s.page
     match s.place {
         .Home => s.repos.got.busy

@@ -1,0 +1,135 @@
+/// A pull request's commits, and only what changed in it since you last reviewed it.
+namespace oxblood
+
+/// Your last review. `commit` is null once GitHub has dropped that commit.
+@derive(std.Json) pub struct MyReview { pub state: str = "", pub commit: Option<Oid> = .None }
+
+@derive(std.Json) priv struct PrCommitNode { pub commit: Commit = Commit {} }
+@derive(std.Json) priv struct PrCommitList { pub total: u64 = 0, pub nodes: Vec<PrCommitNode> = [] }
+@derive(std.Json) priv struct PrCommitsPr { pub commits: PrCommitList = PrCommitList {} }
+@derive(std.Json) priv struct PrCommitsRepo { pub pr: Option<PrCommitsPr> = .None }
+@derive(std.Json) priv struct PrCommitsData { pub repo: Option<PrCommitsRepo> = .None }
+@derive(std.Json) priv struct PrCommitsReply { pub data: Option<PrCommitsData> = .None }
+
+pub struct PrCommits { pub got: Fetch = Fetch {}, pub list: Vec<Commit> = [], pub total: u64 = 0 }
+
+@derive(std.Json) pub struct CompareReply { pub status: str = "", pub total_commits: u64 = 0, pub ahead_by: u64 = 0, pub behind_by: u64 = 0, pub files: Vec<FileWire> = [] }
+
+/// What's new since your review. While it's on, `State.files` holds only that, and `full` the rest.
+pub struct Since {
+    pub on: bool = false
+    pub got: Fetch = Fetch {}
+    pub full: Vec<File> = []
+    /// The branch was rewritten, so GitHub can't tell only what's new.
+    pub rewritten: bool = false
+}
+
+/// The commit you last reviewed, when it's no longer the newest one.
+pub fn State.reviewed_at(s: State) -> Option<str> {
+    let .Some(d) = s.detail else { return .None }
+    let .Some(r) = d.mine else { return .None }
+    let .Some(c) = r.commit else { return .None }
+    if r.state == "PENDING" || c.oid.is_empty() || c.oid == d.head { .None } else { .Some(c.oid.clone()) }
+}
+
+/// Asks for what the open tab or the picker lacks.
+pub fn State.need_pr(mut s: State) {
+    let .Some(pr) = s.pr.clone() else { return }
+    if s.tab == 2 {
+        let j = pr_commits_job(pr)
+        if s.pr_commits.got.key != j.key { s.pr_commits.got = Fetch { key: j.key.clone(), busy: true }; s.ask(move j) }
+    }
+    if s.picker is .Some(p) && p.from is .People {
+        let j = people_job(pr.repo)
+        if s.people_got.key != j.key { s.people = []; s.people_got = Fetch { key: j.key.clone(), busy: true }; s.ask(move j) }
+    }
+}
+
+pub fn State.take_pr_commits(mut s: State, a: Answer) {
+    let got = std.json.decode<PrCommitsReply>(a.out) ?? PrCommitsReply {}
+    let .Some(PrCommitsData { repo: .Some(r) }) = got.data else { s.pr_commits.got.error = UNREAD.clone(); return }
+    let .Some(p) = r.pr else { s.pr_commits.got.error = UNREAD.clone(); return }
+    s.pr_commits.total = p.commits.total
+    s.pr_commits.list = []
+    for n in p.commits.nodes {
+        s.pr_commits.list.push(Commit { headline: first_line(n.commit.headline), ..n.commit.clone() })
+        if n.commit.author is .Some(x) { s.want_face(x.user) }
+    }
+}
+
+/// Shows only what's new since your review, or everything again.
+pub fn State.show_since(mut s: State, on: bool) {
+    if on == s.since.on { return }
+    if !on { s.leave_since(); return }
+    let .Some(pr) = s.pr.clone() else { return }
+    let .Some(from) = s.reviewed_at() else { return }
+    let .Some(d) = s.detail.clone() else { return }
+    if s.files_busy && s.files.is_empty() { return }
+    if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+    let j = compare_job(.Since, pr.repo, from, d.head)
+    s.since = Since { on: true, got: Fetch { key: j.key.clone(), busy: true }, full: std.mem.take(mut s.files) }
+    s.file = 0
+    s.tab = 1
+    s.relist(true)
+    s.ask(move j)
+}
+
+/// Back to all of the pull request, on the same file.
+pub fn State.leave_since(mut s: State) {
+    if !s.since.on { return }
+    let was = if s.file < s.files.len() { s.files[s.file].path.clone() } else { "" }
+    s.files = std.mem.take(mut s.since.full)
+    s.since = Since {}
+    s.file = 0
+    for i in 0..s.files.len() { if s.files[i].path == was { s.file = i } }
+    s.drag = .None
+    s.mark_viewed()
+    s.relist(true)
+    s.fill_picker()
+}
+
+pub fn State.take_since(mut s: State, a: Answer) {
+    if !s.since.on { return }
+    let got = std.json.decode<CompareReply>(a.out) ?? { s.since.got.error = UNREAD.clone(); return }
+    s.since.rewritten = got.behind_by > 0
+    // A merge of the base branch brings files along that aren't this pull request's.
+    let ours: Vec<FileWire> = []
+    for f in got.files { for x in s.since.full { if x.path == f.filename { ours.push(f.clone()); break } } }
+    s.set_files(ours)
+}
+
+/// GitHub takes comments only on lines the whole pull request's diff has, and an old line here is one
+/// of the commit you reviewed.
+pub fn State.can_note(s: State, path: str, side: Side, line: u64) -> bool {
+    if !s.since.on { return true }
+    if side is .Left { return false }
+    for f in s.since.full {
+        if f.path != path { continue }
+        for l in parse_patch(f.patch ?? "", "") { if l.anchor() == .Some((side, line)) { return true } }
+    }
+    false
+}
+
+// ---- Drawing it ----
+
+/// The pull request's commits, oldest first as on GitHub.
+pub fn pr_commits_tab(s: State, pr: PrRef, mut v: ui.View<Msg>) {
+    let p = s.pr_commits
+    if p.list.is_empty() { blank(p.got, "No commits", mut v); return }
+    v.scroll("commits", ui.Box { h: .Fill }) { mut v =>
+        if p.total > p.list.len() { v.row("cut", ui.Box { h: .Fixed(34.0), align: .End, pad: ui.Insets { left: 18.0 } }) { mut v => say(mut v, "t", "The last ${p.list.len()} of ${grouped(p.total)}", 12.0, ui.FACE_REGULAR, FAINT) } }
+        commit_rows(s, pr.repo, "", p.list, mut v)
+        v.row("end", ui.Box { h: .Fixed(12.0) }) { _v => }
+    }
+}
+
+/// Above the changed files, when there's something since your review.
+pub fn since_bar(s: State, mut v: ui.View<Msg>) {
+    if s.reviewed_at() is .None && !s.since.on { return }
+    v.row("since", ui.Box { h: .Fixed(BAR_H), gap: 4.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        segment(mut v, "all", "All changes", !s.since.on, .Since(false))
+        segment(mut v, "new", "Since your review", s.since.on, .Since(true))
+        tip(mut v, if s.since.rewritten { "The branch was rewritten since, so this can show more than what's new" } else { "Only what changed after you last reviewed it" }, "Show only what's new since your review")
+    }
+    rule(mut v, "sr")
+}

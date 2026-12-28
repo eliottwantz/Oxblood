@@ -6,7 +6,7 @@ namespace oxblood
 pub struct Fetch { pub key: str = "", pub busy: bool = false, pub error: str = "", pub done: bool = false }
 
 /// True when `a` answers this and worked.
-priv fn Fetch.settle(mut f: Fetch, a: Answer, why: str) -> bool {
+pub fn Fetch.settle(mut f: Fetch, a: Answer, why: str) -> bool {
     if f.key != a.key { return false }
     if !a.kept { f.busy = false }
     f.error = why.clone()
@@ -372,7 +372,7 @@ pub fn State.load_repos(mut s: State) {
 
 /// Asks for whatever the open page still lacks.
 pub fn State.need(mut s: State) {
-    if s.pr is .Some(_) { return }
+    if s.pr is .Some(_) { s.need_pr(); return }
     match s.place.clone() {
         .Home => {
             if s.repos.got.key.is_empty() { s.load_repos() } else if !s.repos.got.busy && !s.repos.next.is_empty() && s.repos.got.error.is_empty() {
@@ -636,6 +636,9 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
             s.page.doc.row_h = s.row_h()
             s.page.doc.lay(c, h, true)
         }
+        .PrCommits => if s.pr_commits.got.settle(a, why) { s.take_pr_commits(a) }
+        .Since => if s.since.got.settle(a, why) { s.take_since(a) }
+        .People => if s.people_got.settle(a, why) { s.take_people(a) }
         .Commits => if s.page.history_got.settle(a, why) { s.take_history(a, same) }
         .CommitInfo => if s.commit.got.settle(a, why) { s.take_commit(a) }
         .CommitFiles => if s.commit.files_got.settle(a, why) { s.take_commit_files(a, same) }
@@ -767,6 +770,7 @@ pub fn State.visit(mut s: State, to: Place, record: bool) -> bool {
         if s.back.len() > TRAIL_MAX { let _ = s.back.try_remove(0) }
         s.ahead = []
     }
+    if from is .Pr(pr) { s.pr_tabs.insert(pr.label(), s.tab) }
     s.place = to.clone()
     s.quiet = false
     s.close_pr()
@@ -795,6 +799,8 @@ pub fn State.retrace(mut s: State, back: bool) {
         return
     }
     if back { s.ahead.push(move from) } else { s.back.push(move from) }
+    // A pull request opens again on the tab it was left on.
+    if to is .Pr(pr) { if s.pr_tabs.lookup(pr.label()) is .Some(t) { s.tab = t; s.need_pr() } }
 }
 
 /// Reads the open page again.

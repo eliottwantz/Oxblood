@@ -27,7 +27,7 @@ pub struct Picker {
 
 /// What the picker looks through.
 @derive(Copy, Eq, Show)
-pub enum From { All, Revs, Files, Flows }
+pub enum From { All, Revs, Files, Flows, People }
 
 pub struct Menu { pub x: f32, pub y: f32, pub items: Vec<Cmd>, pub at: Option<u64> = .None }
 
@@ -148,6 +148,10 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
             out.push(Cmd { label: "Open checks on GitHub", msg: .OpenUrl("${pr.url()}/checks") })
             out.push(Cmd { label: "Show Overview", key: cmd('1'), msg: .Tab(0) })
             out.push(Cmd { label: "Show Files", key: cmd('2'), msg: .Tab(1) })
+            out.push(Cmd { label: "Show Commits", key: cmd('3'), msg: .Tab(2) })
+            out.push(Cmd { label: "Write a comment", key: plain('c'), msg: .StartTalk })
+            if s.can_ask() { out.push(Cmd { label: "Ask someone to review", key: plain('a'), msg: .PickIn(.People) }) }
+            if s.reviewed_at() is .Some(_) { out.push(Cmd { label: if s.since.on { "Show all changes" } else { "Show only what's new since your review" }, key: plain('n'), msg: .Since(!s.since.on) }) }
             out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
             out.push(Cmd { label: "Next file", key: plain('j'), msg: .StepFile { down: true } })
             out.push(Cmd { label: "Previous file", key: plain('k'), msg: .StepFile { down: false } })
@@ -156,7 +160,7 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
                 out.push(Cmd { key: plain('v'), ..viewed_cmd(f, .ToggleViewed) })
                 out.push(Cmd { key: cmd_shift('p'), ..copy("Copy file path", "the path", f.path.clone()) })
                 out.push(copy("Copy link to file", "the link", diff_url(pr, f.path, .Right, 0)))
-                if f.is_left_out() && !s.diff_busy { out.push(Cmd { label: "Load large diffs", msg: .LoadDiff }) }
+                if f.is_left_out() && !s.diff_busy && !s.since.on { out.push(Cmd { label: "Load large diffs", msg: .LoadDiff }) }
             }
             if s.stack() is .Some((prs, at)) {
                 if at > 0 { out.push(Cmd { label: "Go to the pull request below", key: plain('['), msg: .StepStack { up: false } }) }

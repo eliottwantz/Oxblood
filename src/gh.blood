@@ -7,6 +7,7 @@ namespace oxblood
 pub enum Call {
     Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open, Diff, Merge, Status
     Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar, Picture, Folk, News, Commits, CommitInfo, CommitFiles, Update
+    PrCommits, Since, People, Talk, Ask
 }
 
 /// One command for a worker. `seq` names the pull request view it belongs to, so an answer that
@@ -49,7 +50,7 @@ priv const INBOX: str = "query { viewer { login } requested: search(query: \"is:
 
 priv const SEARCH: str = "query($$q: String!) { found: search(query: $$q, type: ISSUE, first: 50) { nodes { ...brief } } } "
 
-priv const DETAIL: str = "query($$owner: String!, $$name: String!, $$number: Int!) { repo: repository(owner: $$owner, name: $$name) { permission: viewerPermission default_method: viewerDefaultMergeMethod can_merge: mergeCommitAllowed can_squash: squashMergeAllowed can_rebase: rebaseMergeAllowed pr: pullRequest(number: $$number) { id number title body url state is_draft: isDraft mergeable merge_state: mergeStateStatus has_queue: isMergeQueueEnabled is_queued: isInMergeQueue created_at: createdAt additions deletions changed_files: changedFiles head: headRefOid base_ref: baseRefName head_ref: headRefName review_decision: reviewDecision can_update: viewerCanUpdate can_close: viewerCanClose can_reopen: viewerCanReopen author { login avatar: avatarUrl(size: 48) } commits(last: 1) { nodes { commit { rollup: statusCheckRollup { state contexts(first: 100) { total: totalCount nodes { ... on CheckRun { name status conclusion url: detailsUrl } ... on StatusContext { context state url: targetUrl } } } } } } } reviews(last: 60) { nodes { author { login avatar: avatarUrl(size: 48) } state body url created_at: createdAt } } comments(last: 60) { nodes { author { login avatar: avatarUrl(size: 48) } body url created_at: createdAt } } threads: reviewThreads(first: 100) { nodes { id is_resolved: isResolved is_outdated: isOutdated path line side: diffSide comments(first: 50) { nodes { author { login avatar: avatarUrl(size: 48) } body url created_at: createdAt } } } } files(first: 100) { nodes { path viewed: viewerViewedState } } stack { entries(first: 100) { nodes { position pr: pullRequest { number title state is_draft: isDraft base_ref: baseRefName mergeable merge_state: mergeStateStatus } } } } } } }"
+priv const DETAIL: str = "query($$owner: String!, $$name: String!, $$number: Int!) { repo: repository(owner: $$owner, name: $$name) { permission: viewerPermission default_method: viewerDefaultMergeMethod can_merge: mergeCommitAllowed can_squash: squashMergeAllowed can_rebase: rebaseMergeAllowed pr: pullRequest(number: $$number) { id number title body url state is_draft: isDraft mergeable merge_state: mergeStateStatus has_queue: isMergeQueueEnabled is_queued: isInMergeQueue created_at: createdAt additions deletions changed_files: changedFiles head: headRefOid base_ref: baseRefName head_ref: headRefName review_decision: reviewDecision can_update: viewerCanUpdate can_close: viewerCanClose can_reopen: viewerCanReopen author { login avatar: avatarUrl(size: 48) } commits(last: 1) { total: totalCount nodes { commit { rollup: statusCheckRollup { state contexts(first: 100) { total: totalCount nodes { ... on CheckRun { name status conclusion url: detailsUrl } ... on StatusContext { context state url: targetUrl } } } } } } } reviews(last: 60) { nodes { author { login avatar: avatarUrl(size: 48) } state body url created_at: createdAt } } comments(last: 60) { nodes { author { login avatar: avatarUrl(size: 48) } body url created_at: createdAt } } threads: reviewThreads(first: 100) { nodes { id is_resolved: isResolved is_outdated: isOutdated path line side: diffSide comments(first: 50) { nodes { author { login avatar: avatarUrl(size: 48) } body url created_at: createdAt } } } } files(first: 100) { nodes { path viewed: viewerViewedState } } mine: viewerLatestReview { state commit { oid } } requests: reviewRequests(first: 30) { nodes { who: requestedReviewer { ... on User { login avatar: avatarUrl(size: 48) } ... on Bot { login avatar: avatarUrl(size: 48) } ... on Mannequin { login avatar: avatarUrl(size: 48) } ... on Team { slug } } } } stack { entries(first: 100) { nodes { position pr: pullRequest { number title state is_draft: isDraft base_ref: baseRefName mergeable merge_state: mergeStateStatus } } } } } } }"
 
 priv const REPLY: str = "mutation($$id: ID!, $$body: String!) { addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $$id, body: $$body }) { comment { id } } }"
 priv const RESOLVE: str = "mutation($$id: ID!) { resolveReviewThread(input: { threadId: $$id }) { thread { id } } }"
@@ -229,6 +230,20 @@ pub fn commit_files_job(repo: str, oid: str) -> Job {
     read(Job { call: .CommitFiles, seq: 0, args: ["api", "--paginate", "-q", ".files[]?", "repos/$repo/commits/$oid?per_page=100"] })
 }
 
+priv const PR_COMMITS: str = "query($$owner: String!, $$name: String!, $$number: Int!) { repo: repository(owner: $$owner, name: $$name) { pr: pullRequest(number: $$number) { commits(last: 100) { total: totalCount nodes { commit { oid headline: message at: committedDate author { name user { login avatar: avatarUrl(size: 48) } } rollup: statusCheckRollup { state } } } } } } }"
+priv const PEOPLE: str = "query($$owner: String!, $$name: String!) { repo: repository(owner: $$owner, name: $$name) { people: assignableUsers(first: 100) { nodes { login name } } } }"
+
+pub fn pr_commits_job(pr: PrRef) -> Job { read(graphql(.PrCommits, 0, PR_COMMITS.clone(), Vars { owner: pr.owner(), name: pr.name(), number: .Some(pr.number) })) }
+
+/// Those who can be asked to review.
+pub fn people_job(repo: str) -> Job {
+    let at = PrRef { repo: repo.clone(), number: 0 }
+    read(graphql(.People, 0, PEOPLE.clone(), Vars { owner: at.owner(), name: at.name() }))
+}
+
+/// What `to` has that `from` doesn't.
+pub fn compare_job(call: Call, repo: str, from: str, to: str) -> Job { read(Job { call, seq: 0, args: ["api", "repos/$repo/compare/${enc_path(from)}...${enc_path(to)}?per_page=100"] }) }
+
 pub const RUNS_PAGE: u64 = 50
 
 pub fn runs_job(repo: str, workflow: u64, page: u64) -> Job {
@@ -320,9 +335,14 @@ pub fn search_query(text: str) -> str {
 pub fn failure_text(out: str, err: str) -> str {
     let reply = std.json.decode<ErrorReply>(out) ?? ErrorReply {}
     if reply.errors.len() > 0 && !reply.errors[0].message.is_empty() { return reply.errors[0].message.clone() }
-    let first = err.trim()
-    let line = first.find("\n") ?? first.len()
-    if line > 0 { return first[0..line].clone() }
+    // `gh` can print hints around the error, which has its name in front.
+    let first: str = ""
+    for l in err.lines() {
+        let x = l.trim()
+        if x.starts_with("gh: ") { return x.clone() }
+        if first.is_empty() && !x.starts_with("hint:") { first = x.clone() }
+    }
+    if !first.is_empty() { return first }
     if !reply.message.is_empty() { return reply.message.clone() }
     "gh failed without saying why"
 }

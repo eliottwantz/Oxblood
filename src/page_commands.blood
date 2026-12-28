@@ -62,7 +62,7 @@ pub fn State.page_cmds(s: State) -> Vec<Cmd> {
         }
         .Commit { repo, oid } => {
             // The list you came from, where you left it.
-            let listed = s.back.len() > 0 && s.back[s.back.len() - 1] is .Repo { tab: .Commits, .. }
+            let listed = s.back.len() > 0 && (s.back[s.back.len() - 1] is .Repo { tab: .Commits, .. } || s.back[s.back.len() - 1] is .Pr(_))
             out.push(Cmd { label: "Close commit", key: .Some((.Escape, ui.Mods {})), msg: if listed { .Back } else { .Go(s.tab_place(repo, .Commits)) } })
             out.push(Cmd { label: "Browse the code at this commit", key: plain('c'), msg: code_at(repo, s.commit.full(), "") })
             if s.commit.info is .Some(c) {
@@ -117,6 +117,7 @@ pub fn State.picks_in(s: State, from: From, q: str) -> Vec<Cmd> {
     let all: Vec<Cmd> = []
     match from {
         .All => {}
+        .People => return s.people_picks(q)
         .Revs => {
             let .Repo { name, tab, path, .. } = s.place else { return [] }
             let .Some(i) = s.page.info else { return [] }
@@ -220,9 +221,10 @@ pub fn State.page_items(s: State, on: Spot) -> Vec<Cmd> {
             out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(s.blob_url(path, 0)) })
         }
         .Commit_(oid) => {
-            let url = "https://github.com/${s.page.name}/commit/$oid"
-            if !s.in_commit() { out.push(Cmd { label: "Open", msg: commit_at(s.page.name, oid) }) }
-            out.push(Cmd { label: "Browse the code at this commit", msg: code_at(s.page.name, oid, "") })
+            let repo = s.here().repo()
+            let url = "https://github.com/${repo}/commit/$oid"
+            if !s.in_commit() { out.push(Cmd { label: "Open", msg: commit_at(repo, oid) }) }
+            out.push(Cmd { label: "Browse the code at this commit", msg: code_at(repo, oid, "") })
             out.push(Cmd { gap: true, ..copy("Copy commit hash", "the commit hash", oid.clone()) })
             out.push(copy("Copy link", "the link", url.clone()))
             out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(url.clone()) })
