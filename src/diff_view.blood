@@ -31,7 +31,7 @@ priv fn file_list(s: State, mut v: ui.View<Msg>) {
         v.row("sum", ui.Box { h: .Fixed(BAR_H), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
             say(mut v, "n", plural(s.files.len(), "file"), 12.0, ui.FACE_MEDIUM, MUTED)
             v.space()
-            say(mut v, "seen", "${s.viewed_count()} viewed", 12.0, ui.FACE_REGULAR, FAINT)
+            if !s.in_commit() { say(mut v, "seen", "${s.viewed_count()} viewed", 12.0, ui.FACE_REGULAR, FAINT) }
         }
         rule(mut v, "r")
         v.scroll("list", ui.Box { h: .Fill }) { mut v =>
@@ -270,6 +270,13 @@ pub fn files_tab(s: State, mut v: ui.View<Msg>) {
                 say(mut v, "a", "+${f.additions}", 12.0, ui.FACE_MEDIUM, GREEN)
                 say(mut v, "d", "−${f.deletions}", 12.0, ui.FACE_MEDIUM, RED)
                 v.space()
+                if s.in_commit() {
+                    if f.status != "removed" {
+                        push(mut v, "view", "View file", .Soft, true, code_at(s.commit.repo, s.commit.oid, f.path))
+                        tip(mut v, "See the whole file at this commit", "View file at this commit")
+                    }
+                    return
+                }
                 push(mut v, "seen", if f.viewed { "✓ Viewed" } else { "Mark viewed" }, if f.viewed { .Quiet } else { .Soft }, s.detail is .Some(_), .ToggleViewed)
             }
             if f.patch is .None && s.rows.is_empty() {

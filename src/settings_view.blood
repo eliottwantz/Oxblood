@@ -101,8 +101,9 @@ pub fn settings_page(s: State, mut v: ui.View<Msg>) {
         group(mut v, "rest", "Account and storage") { mut v =>
             setting(mut v, "who", if s.viewer.is_empty() { "Not signed in yet" } else { "Signed in as ${s.viewer}" }, "Through the GitHub CLI at ${s.gh}. Use gh auth switch in a terminal to change accounts.") { mut v => if !s.viewer.is_empty() { face(s, mut v, "f", s.viewer, 26.0) } }
             rule(mut v, "r1")
-            setting(mut v, "cache", "Cache", "Answers and avatars kept so pages open at once. Drafts and settings aren't part of it.") { mut v =>
+            setting(mut v, "cache", "Cache", "What GitHub answered, so pages open at once. Not your drafts or settings.") { mut v =>
                 if s.cache_size is .Some(n) { say(mut v, "n", size_text(n), 12.0, ui.FACE_REGULAR, MUTED) }
+                push(mut v, "show", "Show in Finder", .Soft, true, .ShowCache)
                 push(mut v, "clear", "Clear", .Soft, (s.cache_size ?? 0) > 0, .ClearCache)
             }
             rule(mut v, "r2")

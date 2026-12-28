@@ -58,6 +58,13 @@ pub struct RepoPage {
     pub news_of: Vec<str> = []
     pub news_asked: Map<str, bool> = Map.new()
 
+    /// The history of `history_of`, which names a branch and a path.
+    pub history_got: Fetch = Fetch {}
+    pub history: Vec<Commit> = []
+    pub history_of: str = "?"
+    pub history_next: str = ""
+    pub history_total: u64 = 0
+
     pub folk_got: Fetch = Fetch {}
     pub folk: Vec<Contributor> = []
 
@@ -123,6 +130,7 @@ pub enum PageOp {
     Filter(str)
     PullState(str)
     MorePulls
+    MoreCommits
     Flow(u64)
     MoreRuns
     MoreShipped
@@ -154,6 +162,7 @@ pub fn State.title(s: State) -> str {
         .Pr(p) => "${p.label()} — Oxblood"
         .Repo { name, path, .. } => if path.is_empty() { "$name — Oxblood" } else { "${name_of(path)} · $name — Oxblood" }
         .Run { repo, .. } => if s.run.run is .Some(r) { "${r.display_title} · $repo — Oxblood" } else { "$repo — Oxblood" }
+        .Commit { repo, oid } => if s.commit.info is .Some(c) { "${c.title()} · $repo — Oxblood" } else { "${short_oid(oid)} · $repo — Oxblood" }
         .Settings => "Settings — Oxblood"
     }
 }
@@ -381,6 +390,7 @@ pub fn State.need(mut s: State) {
             match tab {
                 .Overview => s.need_code(name, "", true)
                 .Code => s.need_code(name, path, false)
+                .Commits => s.need_history(name, rev, path)
                 .Pulls => {
                     let j = pulls_job(name, s.page.pull_state, "")
                     if s.page.pulls_got.key.is_empty() { s.page.pulls_got = begun(j); s.ask(move j) }
@@ -409,6 +419,7 @@ pub fn State.need(mut s: State) {
                 }
             }
         }
+        .Commit { repo, oid } => s.need_commit(repo, oid)
         .Run { repo, id, .. } => {
             let i = info_job(repo, "")
             if s.page.got.key.is_empty() { s.page.got = begun(i); s.ask(move i) }
@@ -625,6 +636,9 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
             s.page.doc.row_h = s.row_h()
             s.page.doc.lay(c, h, true)
         }
+        .Commits => if s.page.history_got.settle(a, why) { s.take_history(a, same) }
+        .CommitInfo => if s.commit.got.settle(a, why) { s.take_commit(a) }
+        .CommitFiles => if s.commit.files_got.settle(a, why) { s.take_commit_files(a, same) }
         .Pulls => {
             if !s.page.pulls_got.settle(a, why) { return }
             let got = std.json.decode<PullsReply>(a.out) ?? PullsReply {}
@@ -762,6 +776,8 @@ pub fn State.visit(mut s: State, to: Place, record: bool) -> bool {
         .Pr(pr) => s.open_pr(pr)
         .Repo { rev, .. } => if s.page.rev != rev { s.page.rev = rev.clone(); s.page.commit = .None }
         .Run { repo, id, job } => if s.run.id != id || s.run.repo != repo { s.run = RunPage { repo: repo.clone(), id, job } } else if job > 0 { s.pick_job(job) }
+        // Its files went away with the last page, so it's read again. What's kept shows at once.
+        .Commit { repo, oid } => { s.commit = CommitPage { repo: repo.clone(), oid: oid.clone() }; s.tab = 1; s.files_old = false }
         .Home | .Settings => {}
     }
     s.cache_size = .None
@@ -790,11 +806,13 @@ pub fn State.reload_page(mut s: State) {
             s.page.got = Fetch {}
             match tab {
                 .Overview | .Code => { if !s.page.tree_got.error.is_empty() { s.page.tree_got = Fetch {} }; if !s.page.blob_got.error.is_empty() { s.page.blob_got = Fetch {} }; if !s.page.news_got.error.is_empty() { s.page.news_got = Fetch {}; s.page.news_at = "" }; if !s.page.folk_got.error.is_empty() { s.page.folk_got = Fetch {} }; s.page.level_got = Fetch {} }
+                .Commits => s.page.history_of = "?"
                 .Pulls => s.page.pulls_got = Fetch {}
                 .Actions => { s.page.runs_got = Fetch {}; s.page.flows_got = Fetch {}; s.page.runs_page = 1 }
                 .Releases => { s.page.rel_got = Fetch {}; s.page.rel_page = 1; s.page.tags_got = Fetch {} }
             }
         }
+        .Commit { .. } => { s.commit.got = Fetch {}; if !s.commit.files_got.error.is_empty() { s.commit.files_got = Fetch {} } }
         .Run { .. } => { s.run.got = Fetch {}; s.run.jobs_got = Fetch {}; if !s.run.log_got.error.is_empty() { s.run.log_got = Fetch {} } }
     }
     s.need()
@@ -839,6 +857,7 @@ pub fn State.page_op(mut s: State, op: PageOp) {
             s.page.pulls_got = Fetch { done: true, ..begun(j) }
             s.ask(move j)
         }
+        .MoreCommits => s.more_history()
         .Flow(id) => {
             if s.page.flow == id { return }
             s.page.flow = id

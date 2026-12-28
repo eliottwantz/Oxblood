@@ -16,7 +16,7 @@ pub fn code_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
 }
 
 priv fn rev_chooser(s: State, rev: str, room: f32, mut v: ui.View<Msg>) {
-    let now: str = if !rev.is_empty() { rev.clone() } else if s.page.info is .Some(i) && i.default_ref is .Some(d) { d.name.clone() } else { "Branch" }
+    let now: str = if !rev.is_empty() { rev_label(rev) } else if s.page.info is .Some(i) && i.default_ref is .Some(d) { d.name.clone() } else { "Branch" }
     chooser(mut v, "rev", "arrow.triangle.branch", now, room, .PickIn(.Revs))
 }
 
@@ -141,6 +141,8 @@ priv fn path_bar(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) 
             for i in 0..facts.len() { if i > 0 { what.push(" · ") }; what.push(facts[i]) }
             say(mut v, "size", what, 11.5, ui.FACE_REGULAR, FAINT)
         }
+        push(mut v, "past", "History", .Quiet, true, history_at(name, rev, path))
+        tip(mut v, "See the commits that changed this file", "Show its history")
         if is_markdown(path) { push(mut v, "raw", if p.raw { "Preview" } else { "Source" }, .Quiet, true, .OnPage(.Raw(!p.raw))) }
         if !p.text.is_empty() { push(mut v, "copy", "Copy", .Soft, true, .CopyText { text: p.text.clone(), what: name_of(path) }) }
         symbol_button(mut v, "close", "xmark", "Close file", true, code_at(name, rev, parent_of(path)))
@@ -177,14 +179,17 @@ pub fn card(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { bg: .Some(rg
 /// The newest commit, and how its checks went.
 pub fn last_commit(s: State, name: str, w: f32, mut v: ui.View<Msg>) {
     let .Some(c) = s.page.commit else { return }
-    v.row("last", ui.Box { h: .Fixed(LAST_H), gap: 8.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+    let look = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)), pad: ui.Insets.xy(16.0, 0.0) })
+    v.row("last", ui.Box { h: .Fixed(LAST_H), gap: 8.0, align: .Center, style: look }) { mut v =>
+        v.on_click(commit_at(name, c.oid))
+        v.describe_click_label("Open the last commit: ${c.headline}")
         face(s, mut v, "f", c.who(), 18.0)
         clipped(mut v, "w", c.who(), 150.0, 12.0, ui.FACE_SEMIBOLD, TEXT)
         let named = std.num.min<f32>(v.measure_text(c.who(), ui.Font.sized(12.0, ui.FACE_SEMIBOLD)), 150.0)
         clipped(mut v, "h", c.headline, w - named - 230.0, 12.0, ui.FACE_REGULAR, MUTED)
         v.space()
         if c.rollup is .Some(r) {
-            let (symbol, label) = match r.state { "SUCCESS" => ("checkmark.circle.fill", "Its checks passed"), "FAILURE" | "ERROR" => ("xmark.circle.fill", "Some of its checks failed"), _ => ("clock", "Its checks are running") }
+            let (symbol, label) = checks_look(r.state)
             v.row("ci", ui.Box { w: .Hug, style: v.style(ui.Style { radius: 5.0, pad: ui.Insets.all(3.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)) }) }) { mut v =>
                 v.on_click(.Go(repo_place(name, .Actions)))
                 v.describe_click_label(label)

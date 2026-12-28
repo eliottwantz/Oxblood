@@ -88,14 +88,17 @@ pub fn PrRef.url(p: PrRef) -> str { "https://github.com/${p.repo}/pull/${p.numbe
 
 /// The pull request's diff at a file and, unless `line` is 0, a line of it. GitHub names files there
 /// by the SHA-256 of their path.
-pub fn diff_url(pr: PrRef, path: str, side: Side, line: u64) -> str {
+pub fn diff_url(pr: PrRef, path: str, side: Side, line: u64) -> str { file_url("${pr.url()}/files", path, side, line) }
+
+/// The same on any page of GitHub's that shows a diff.
+pub fn file_url(page: str, path: str, side: Side, line: u64) -> str {
     let hash: str = ""
     for b in std.crypto.sha256(std.bytes.of_str(path)) {
         hash.push(std.text.from_scalar(std.enc.hex_digit_lower(b.to_u64() / 16).to_u32()))
         hash.push(std.text.from_scalar(std.enc.hex_digit_lower(b.to_u64() % 16).to_u32()))
     }
     let at: str = if line == 0 { "" } else if side is .Left { "L$line" } else { "R$line" }
-    "${pr.url()}/files#diff-$hash$at"
+    "$page#diff-$hash$at"
 }
 
 pub fn copy(label: str, what: str, move text: str) -> Cmd {
@@ -262,7 +265,7 @@ pub fn join_lines(ls: Vec<str>) -> str {
 }
 
 priv fn State.row_items(s: State, r: u64) -> Vec<Cmd> {
-    let .Some(pr) = s.pr else { return [] }
+    let .Some(page) = s.diff_page() else { return [] }
     if r >= s.rows.len() || s.file >= s.files.len() { return [] }
     let f = s.files[s.file]
     let out: Vec<Cmd> = []
@@ -276,7 +279,7 @@ priv fn State.row_items(s: State, r: u64) -> Vec<Cmd> {
                 let what = plural(text.len(), "line")
                 out.push(copy(if text.len() == 1 { "Copy line" } else { "Copy $what" }, what, join_lines(text)))
             }
-            if at is .Some((side, n)) { out.push(copy("Copy link to line", "the link", diff_url(pr, f.path, side, n))) }
+            if at is .Some((side, n)) { out.push(copy("Copy link to line", "the link", file_url(page, f.path, side, n))) }
             for c in s.file_items(s.file) { out.push(c.clone()) }
         }
         .Thread(t) => {
@@ -309,13 +312,22 @@ priv fn said_items(url: str, body: str) -> Vec<Cmd> {
     out
 }
 
-priv fn State.file_items(s: State, i: u64) -> Vec<Cmd> {
-    let .Some(pr) = s.pr else { return [] }
+pub fn State.file_items(s: State, i: u64) -> Vec<Cmd> {
+    let .Some(page) = s.diff_page() else { return [] }
     if i >= s.files.len() { return [] }
     let f = s.files[i]
     let here = s.tab == 1 && i == s.file
     let seen = viewed_cmd(f, .SetViewed { path: f.path.clone(), viewed: !f.viewed })
-    let link = diff_url(pr, f.path, .Right, 0)
+    let link = file_url(page, f.path, .Right, 0)
+    if s.in_commit() {
+        let out: Vec<Cmd> = []
+        if f.status != "removed" { out.push(Cmd { label: "View file at this commit", msg: code_at(s.commit.repo, s.commit.oid, f.path) }) }
+        out.push(Cmd { label: "Show its history", msg: history_at(s.commit.repo, s.commit.oid, f.path) })
+        out.push(Cmd { gap: true, key: if here { cmd_shift('p') } else { .None }, ..copy("Copy file path", "the path", f.path.clone()) })
+        out.push(copy("Copy link to file", "the link", link.clone()))
+        out.push(Cmd { label: "Open file on GitHub", msg: .OpenUrl(link.clone()) })
+        return out
+    }
     [
         Cmd { gap: true, key: if here { cmd_shift('p') } else { .None }, ..copy("Copy file path", "the path", f.path.clone()) }
         copy("Copy link to file", "the link", link.clone())

@@ -36,7 +36,7 @@ priv fn tour(step: u64) -> Option<(Vec<oxblood.Msg>, str)> {
 }
 
 /// The same for a page that isn't a pull request.
-priv fn page_tour(step: u64, name: str) -> Option<(Vec<oxblood.Msg>, str)> {
+priv fn page_tour(step: u64, name: str, s: oxblood.State) -> Option<(Vec<oxblood.Msg>, str)> {
     match step {
         0 => .Some(([], "page"))
         1 => .Some(([.OpenPicker], "commands"))
@@ -45,13 +45,15 @@ priv fn page_tour(step: u64, name: str) -> Option<(Vec<oxblood.Msg>, str)> {
         4 => .Some(([.ClosePicker, .PickIn(.Files), .PickQuery("main")], "find"))
         5 => .Some(([.RunPick(.Some(0))], "file"))
         6 => .Some(([.PickIn(.Files), .PickQuery("main."), .RunPick(.Some(1))], "source"))
-        7 => .Some(([.Go(oxblood.repo_place(name, .Pulls))], "pulls"))
+        7 => .Some(([.ClosePicker, .Go(oxblood.repo_place(name, .Pulls))], "pulls"))
         8 => .Some(([.Go(oxblood.repo_place(name, .Actions))], "actions"))
         9 => .Some(([.Go(oxblood.repo_place(name, .Releases))], "releases"))
         10 => .Some(([.Go(.Home)], "home"))
         11 => .Some(([.Go(.Settings)], "settings"))
         // Where the house button is.
-        12 => .Some(([.Point { text: "All repositories", cmd: "All repositories", rect: ui.Rect.new(112.0, 12.0, 28.0, 28.0), at: 0 }, .ShowTip(1)], "label"))
+        12 => .Some(([.Go(oxblood.repo_place(name, .Commits))], "commits"))
+        13 => .Some((if s.page.history.len() > 0 { [oxblood.commit_at(name, s.page.history[0].oid)] } else { [] }, "commit"))
+        14 => .Some(([.Point { text: "All repositories", cmd: "All repositories", rect: ui.Rect.new(112.0, 12.0, 28.0, 28.0), at: 0 }, .ShowTip(1)], "label"))
         _ => .None
     }
 }
@@ -90,6 +92,12 @@ priv fn step(
             s.notice = "Cleared the cache"
             cmds.after(std.time.seconds(3), .ClearNotice)
         }
+        .ShowCache => {
+            if !cache.is_empty() {
+                std.sys.Fs.make_dir_all(cache) ?? ()
+                s.outbox.push(oxblood.folder_job(cache))
+            }
+        }
         other => oxblood.update(mut s, move other, mut cmds)
     }
     if s.here() is .Settings && s.cache_size is .None && !cache.is_empty() { s.cache_size = .Some(oxblood.cache_size(cache)) }
@@ -127,7 +135,7 @@ pub fn main() -> u8 {
 
         let gh = oxblood.find_gh()
         let path = if shots.is_empty() { oxblood.drafts_path() } else { "" }
-        let s = oxblood.State { now: now_s(), gh: gh.clone() }
+        let s = oxblood.State { now: now_s(), zone: oxblood.zone_now(), gh: gh.clone() }
         if !path.is_empty() { s.book = oxblood.load_drafts(if std.sys.Fs.exists(path) ?? false { path } else { oxblood.old_drafts_path() }) }
         let prefs = if shots.is_empty() { oxblood.prefs_path() } else { "" }
         if !prefs.is_empty() { s.prefs = oxblood.load_prefs(prefs) }
@@ -227,7 +235,7 @@ pub fn main() -> u8 {
                     let file = "$shots/$shot.png"
                     let _ = r.with_window(ui.app.MAIN) { mut w => if !w.screenshot(file) { std.sys.Stdio.eprintln("couldn't write $file") } }
                 }
-                let (msgs, name) = (if to is .Pr(_) || to is .Home { tour(at) } else { page_tour(at, to.repo()) }) ?? break
+                let (msgs, name) = (if to is .Pr(_) || to is .Home { tour(at) } else { page_tour(at, to.repo(), s) }) ?? break
                 at += 1
                 shot = name.clone()
                 for m in msgs { let _ = r.send(mut s, ui.app.MAIN, m.clone(), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs, saved) }) }

@@ -1,0 +1,140 @@
+/// The Commits tab, and the page of one commit.
+namespace oxblood
+
+const COMMIT_ROW_H: f32 = 52.0
+
+pub fn commits_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
+    let p = s.page
+    bar(mut v) { mut v =>
+        rev_chooser(s, rev, 220.0, mut v)
+        if !path.is_empty() {
+            say(mut v, "of", "History of", 12.0, ui.FACE_REGULAR, FAINT)
+            clipped(mut v, "path", path, s.w - s.side_w() - 480.0, 12.5, ui.FACE_MEDIUM, TEXT)
+            symbol_button(mut v, "all", "xmark", "Show every commit", true, history_at(name, rev, ""))
+        }
+        v.space()
+        if p.history_total > 0 { say(mut v, "n", if p.history_total == 1 { "1 commit" } else { "${grouped(p.history_total)} commits" }, 12.0, ui.FACE_REGULAR, FAINT) }
+    }
+    if p.history.is_empty() { blank(p.history_got, if path.is_empty() { "No commits yet" } else { "No commits changed this" }, mut v); return }
+    v.scroll("commits:$rev:$path", ui.Box { h: .Fill }) { mut v =>
+        let day: str = ""
+        for i in 0..p.history.len() {
+            let c = p.history[i]
+            let on = day_of(c.at, s.zone)
+            if on != day {
+                v.row("day$i", ui.Box { h: .Fixed(34.0), align: .End, pad: ui.Insets { left: 18.0, bottom: 6.0 } }) { mut v => say(mut v, "t", on, 12.0, ui.FACE_SEMIBOLD, MUTED) }
+                day = on
+            }
+            commit_row(s, i, name, path, c, mut v)
+        }
+        if !p.history_next.is_empty() { more(mut v, p.history_got.busy, .OnPage(.MoreCommits)) }
+        if !p.history_got.error.is_empty() { v.row("bad", ui.Box { justify: .Center, pad: ui.Insets.all(8.0) }) { mut v => clipped(mut v, "t", p.history_got.error, 600.0, 12.0, ui.FACE_REGULAR, RED) } }
+    }
+}
+
+/// "21,887".
+pub fn grouped(n: u64) -> str {
+    if n < 1000 { return "$n" }
+    let rest = n % 1000
+    "${grouped(n / 1000)},${if rest < 10 { "00" } else if rest < 100 { "0" } else { "" }}$rest"
+}
+
+/// A commit's hash, which copies the whole of it.
+priv fn oid_button(mut v: ui.View<Msg>, oid: str) {
+    let st = ui.Style { font: ui.Font.sized(11.5, ui.FACE_MONO), pad: ui.Insets.xy(7.0, 4.0), radius: 5.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(0x3A3440)), color: .Some(rgb(MUTED)) }
+    v.button_styled("oid", short_oid(oid), v.style(st), .CopyText { text: oid.clone(), what: "the commit hash" })
+    tip(mut v, "Copy the commit hash", "")
+}
+
+priv fn commit_row(s: State, i: u64, name: str, path: str, c: Commit, mut v: ui.View<Msg>) {
+    let room = s.w - s.side_w() - 240.0
+    v.row_ix(i, ui.Box { h: .Fixed(COMMIT_ROW_H), gap: 12.0, align: .Center, style: v.style(row_style(false, 18.0)) }) { mut v =>
+        v.on_click(commit_at(name, c.oid))
+        v.describe_click_label(c.headline)
+        face(s, mut v, "f", c.who(), 24.0)
+        v.col("t", ui.Box { gap: 3.0 }) { mut v =>
+            clipped(mut v, "t", c.headline, room, 13.5, ui.FACE_MEDIUM, TEXT)
+            clipped(mut v, "m", "${c.who()} committed ${ago(s.now, c.at)}", room, 11.5, ui.FACE_REGULAR, MUTED)
+        }
+        if c.rollup is .Some(r) {
+            let (symbol, label) = checks_look(r.state)
+            v.row("ci", ui.Box { w: .Hug }) { mut v => v.describe(0, label); icon(mut v, "i", symbol, 13.0, check_color(r.state)) }
+            tip(mut v, label, "")
+        }
+        oid_button(mut v, c.oid)
+        symbol_button(mut v, "code", "chevron.left.forwardslash.chevron.right", if path.is_empty() { "Browse the code at this commit" } else { "See it as it was at this commit" }, true, code_at(name, c.oid, path))
+    }
+    menu_on(mut v, .Commit_(c.oid.clone()))
+}
+
+// ---- One commit ----
+
+pub fn commit_page(s: State, repo: str, mut v: ui.View<Msg>) {
+    v.col("commit", ui.Box { h: .Fill }) { mut v =>
+        repo_tabs(s, repo, .Commits, mut v)
+        let p = s.commit
+        let .Some(c) = p.info else { blank(p.got, "", mut v); return }
+        commit_head(s, repo, c, mut v)
+        rule(mut v, "hr")
+        if s.files.is_empty() { blank(p.files_got, "This commit changes no files", mut v) } else { files_tab(s, mut v) }
+    }
+}
+
+priv fn commit_head(s: State, repo: str, c: CommitInfo, mut v: ui.View<Msg>) {
+    let w = s.w - s.side_w()
+    v.col("head", ui.Box { h: .Fixed(s.commit_h()), style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 18.0, top: 10.0, right: 12.0 } }) }) { mut v =>
+        v.row("t", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+            clipped(mut v, "t", c.title(), w - 190.0, 15.0, ui.FACE_SEMIBOLD, TEXT)
+            v.describe_heading()
+            v.space()
+            push(mut v, "code", "Browse the code", .Soft, true, code_at(repo, c.oid, ""))
+            tip(mut v, "See every file as it was at this commit", "Browse the code at this commit")
+        }
+        let h = s.body_h()
+        if h > 0.0 {
+            v.row("gap", ui.Box { h: .Fixed(5.0) }) { _v => }
+            v.scroll("body", ui.Box { h: .Fixed(h) }) { mut v => note(s, c.body(), mut v) }
+            v.row("gap2", ui.Box { h: .Fixed(5.0) }) { _v => }
+        }
+        v.row("m", ui.Box { h: .Fixed(28.0), gap: 7.0, align: .Center }) { mut v =>
+            let names: str = ""
+            for i in 0..c.authors.nodes.len() {
+                let who = c.authors.nodes[i].shown()
+                if i < 3 { face(s, mut v, "f$i", who, 18.0) }
+                if i > 0 { names.push(if i + 1 == c.authors.nodes.len() { " and " } else { ", " }) }
+                names.push(who)
+            }
+            clipped(mut v, "who", names, w * 0.25, 12.0, ui.FACE_SEMIBOLD, TEXT)
+            say(mut v, "at", "committed ${ago(s.now, c.at)}, ${day_of(c.at, s.zone)}", 12.0, ui.FACE_REGULAR, MUTED)
+            if c.signature is .Some(g) && g.is_valid {
+                pill(mut v, "sig", "Verified", GREEN)
+                tip(mut v, "GitHub checked its signature", "")
+            }
+            if c.rollup is .Some(r) {
+                let (symbol, label) = checks_look(r.state)
+                v.row("ci", ui.Box { w: .Hug, style: v.style(ui.Style { radius: 5.0, pad: ui.Insets.all(4.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)) }) }) { mut v =>
+                    v.on_click(.OpenUrl("https://github.com/$repo/commit/${c.oid}/checks"))
+                    v.describe_click_label("$label. Open them on GitHub")
+                    icon(mut v, "i", symbol, 13.0, check_color(r.state))
+                }
+                tip(mut v, "$label. Open them on GitHub", "")
+            }
+            for i in 0..std.num.min(c.pulls.nodes.len(), 2) {
+                let x = c.pulls.nodes[i]
+                crumb(mut v, "pr$i", if x.repo.name == repo { "#${x.number}" } else { "${x.repo.name}#${x.number}" }, 12.0, ui.FACE_MEDIUM, LINK, .OpenPr(PrRef { repo: x.repo.name.clone(), number: x.number }))
+                tip(mut v, x.title, "")
+            }
+            v.space()
+            say(mut v, "a", "+${grouped(c.additions)}", 12.0, ui.FACE_MEDIUM, GREEN)
+            say(mut v, "d", "−${grouped(c.deletions)}", 12.0, ui.FACE_MEDIUM, RED)
+            if c.parents.nodes.len() > 0 { say(mut v, "pt", if c.parents.nodes.len() == 1 { "Parent" } else { "Parents" }, 12.0, ui.FACE_REGULAR, FAINT) }
+            for i in 0..c.parents.nodes.len() {
+                let o = c.parents.nodes[i].oid
+                crumb(mut v, "p$i", short_oid(o), 11.5, ui.FACE_MONO, LINK, commit_at(repo, o))
+                tip(mut v, "Go to the commit before this one", if i == 0 { "Go to the parent commit" } else { "" })
+            }
+            oid_button(mut v, c.oid)
+        }
+    }
+    menu_on(mut v, .Commit_(c.oid.clone()))
+}

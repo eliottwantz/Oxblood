@@ -66,7 +66,7 @@ pub const REFRESHES: [u64; 5] = [1, 2, 5, 15, 0]
 pub enum Group { Sidebar, Tabs }
 
 pub const SIDE_IDS: [str; 5] = ["pinned", "requested", "mine", "reviewed", "repos"]
-pub const TAB_IDS: [str; 5] = ["overview", "code", "pulls", "actions", "releases"]
+pub const TAB_IDS: [str; 6] = ["overview", "code", "commits", "pulls", "actions", "releases"]
 
 pub fn slot_title(id: str) -> str {
     match id {
@@ -104,10 +104,14 @@ priv fn one_of(all: [u64], n: u64) -> bool {
 pub fn Prefs.fixed(p: Prefs) -> Prefs {
     let had: Vec<Slot> = []
     // Older settings have no Overview, which goes first, and keep tags in a tab of their own.
-    let (new, tagged) = (true, false)
-    for t in p.tabs { if t.id == "overview" { new = false }; if t.id == "tags" && t.on { tagged = true } }
+    // Commits goes after Code.
+    let (new, past, tagged) = (true, false, false)
+    for t in p.tabs { if t.id == "overview" { new = false }; if t.id == "commits" { past = true }; if t.id == "tags" && t.on { tagged = true } }
     if new { had.push(Slot { id: "overview" }) }
-    for t in p.tabs { had.push(Slot { on: t.on || (tagged && t.id == "releases"), ..t.clone() }) }
+    for t in p.tabs {
+        had.push(Slot { on: t.on || (tagged && t.id == "releases"), ..t.clone() })
+        if t.id == "code" && !past { had.push(Slot { id: "commits" }) }
+    }
     let tabs = complete(had, TAB_IDS)
     let any = false
     for t in tabs { if t.on { any = true } }
@@ -130,7 +134,7 @@ pub fn Prefs.list(p: Prefs, g: Group) -> Vec<Slot> { if g is .Sidebar { p.sideba
 pub fn Prefs.shown_tabs(p: Prefs) -> Vec<RepoTab> {
     let out: Vec<RepoTab> = []
     for t in p.tabs { if t.on { if RepoTab.of(t.id) is .Some(x) { out.push(x) } } }
-    if out.is_empty() { [.Overview, .Code, .Pulls, .Actions, .Releases] } else { out }
+    if out.is_empty() { [.Overview, .Code, .Commits, .Pulls, .Actions, .Releases] } else { out }
 }
 
 /// The last shown tab can't be hidden: a repository would have nothing to show.

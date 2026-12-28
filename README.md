@@ -12,7 +12,8 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
 - **Repositories.** Overview has the whole README, the newest commit with how its checks went, and beside
   them what there is to know: topics, stars, license, latest release, contributors and languages. Code is
   one file tree, on any branch or tag, with the last commit of each file. Folders open in place, and the
-  tree moves to the side when you open a file.
+  tree moves to the side when you open a file. Commits is the history of a branch or tag, or of one file.
+  A commit has its message, authors, checks, pull request and diff, and opens the code as it was then.
   Markdown is rendered, and its links to other files open in the app. So do GitHub links to pages the app
   has, and numbers like `owner/repo#12` or `#12`; an issue's number opens on GitHub. Pictures that GitHub
   hosts are shown, also from private repositories. Others stay links, so that no other server learns what
@@ -27,7 +28,7 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
 nearly everything. `⌘P` goes to a file by its name, or by some of its letters. Pin the repositories you use most with `⌘D`.
 
 `⌘,` opens the settings: where the app starts, how often the sidebar refreshes, the file tree, the code's text size, how pull requests open and merge, which sidebar sections and tabs show and in what order, and
-the cache.
+the cache, which it can also show in the Finder or clear.
 
 ## Run it
 
@@ -65,15 +66,24 @@ In a repository or a run:
 
 | Key | Does |
 |---|---|
-| `⌘1` to `⌘5` | The repository's tabs, in your order |
+| `⌘1` to `⌘6` | The repository's tabs, in your order |
 | `⌘D` | Pin or unpin the repository |
 | `T` | Go to a file, like `⌘P` |
 | `⇧⌘E` | Show or hide the file tree beside a file |
-| `Esc` | Close the file |
+| `H` | Show the open file's history |
+| `Esc` | Close the file or commit |
 | `B` | Switch branch or tag |
 | `⇧⌘P` | Copy the path |
 | `W` | Show one workflow |
 | `E` | Go to the first error in a log |
+
+In a commit:
+
+| Key | Does |
+|---|---|
+| `J` / `K` | Next or previous file |
+| `C` | Browse the code at this commit |
+| `[` | Go to the parent commit |
 
 In a pull request:
 
@@ -117,7 +127,7 @@ and `look.blood` draw it; `prose.blood` wraps text that has inline code;
 `place.blood` names every page and reads links. `pages.blood` holds the repository and run pages,
 `page_view.blood` draws them and `page_commands.blood` lists their commands. `doc.blood` lays out files and
 logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code tab,
-`overview.blood` the Overview. `bar_view.blood` draws the title bar,
+`overview.blood` the Overview. `commits.blood` holds the history and the commit page, and `commit_view.blood` draws them. `bar_view.blood` draws the title bar,
 `tip.blood` the labels on buttons, `side_view.blood` the sidebar and `settings_view.blood` the settings, which
 `settings.blood` holds.
 `cache.blood` keeps answers and avatars in `~/Library/Caches/Oxblood`, for a month and up to 300 MB. It's safe to

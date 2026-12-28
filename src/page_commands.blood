@@ -32,8 +32,8 @@ priv fn State.blob_url(s: State, path: str, line: u64) -> str {
 
 priv fn State.tab_cmds(s: State, repo: str) -> Vec<Cmd> {
     let tabs = s.prefs.shown_tabs()
-    let digits: [u32; 5] = ['1', '2', '3', '4', '5']
-    [Cmd { label: "Show ${tabs[i].title()}", key: cmd(digits[i]), msg: .Go(repo_place(repo, tabs[i])) } for i in 0..std.num.min(tabs.len(), 5)]
+    let digits: [u32; 6] = ['1', '2', '3', '4', '5', '6']
+    [Cmd { label: "Show ${tabs[i].title()}", key: cmd(digits[i]), msg: .Go(s.tab_place(repo, tabs[i])) } for i in 0..std.num.min(tabs.len(), 6)]
 }
 
 pub fn State.page_cmds(s: State) -> Vec<Cmd> {
@@ -53,10 +53,33 @@ pub fn State.page_cmds(s: State) -> Vec<Cmd> {
                 if !path.is_empty() { out.push(Cmd { key: cmd_shift('p'), ..copy(if s.on_file() { "Copy file path" } else { "Copy folder path" }, "the path", path.clone()) }) }
                 if s.on_file() && !s.page.text.is_empty() { out.push(copy("Copy the whole file", "the file", s.page.text.clone())) }
             }
+            if tab is .Commits { out.push(Cmd { label: "Switch branch or tag", key: plain('b'), msg: .PickIn(.Revs) }) }
+            if s.beside() { out.push(Cmd { label: "Show its history", key: plain('h'), msg: history_at(name, s.page.rev, path) }) }
             if tab is .Actions { out.push(Cmd { label: "Show one workflow", key: plain('w'), msg: .PickIn(.Flows) }) }
             out.push(Cmd { key: cmd_shift('c'), ..copy("Copy link", "the link", url.clone()) })
             for c in clone_cmds(name) { out.push(Cmd { gap: false, ..c.clone() }) }
             out.push(Cmd { key: cmd('d'), ..s.pin_cmd(name) })
+        }
+        .Commit { repo, oid } => {
+            // The list you came from, where you left it.
+            let listed = s.back.len() > 0 && s.back[s.back.len() - 1] is .Repo { tab: .Commits, .. }
+            out.push(Cmd { label: "Close commit", key: .Some((.Escape, ui.Mods {})), msg: if listed { .Back } else { .Go(s.tab_place(repo, .Commits)) } })
+            out.push(Cmd { label: "Browse the code at this commit", key: plain('c'), msg: code_at(repo, s.commit.full(), "") })
+            if s.commit.info is .Some(c) {
+                if c.parents.nodes.len() > 0 { out.push(Cmd { label: "Go to the parent commit", key: plain('['), msg: commit_at(repo, c.parents.nodes[0].oid) }) }
+                out.push(copy("Copy commit message", "the message", c.message.clone()))
+            }
+            out.push(copy("Copy commit hash", "the commit hash", s.commit.full()))
+            out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
+            out.push(Cmd { label: "Next file", key: plain('j'), msg: .StepFile { down: true } })
+            out.push(Cmd { label: "Previous file", key: plain('k'), msg: .StepFile { down: false } })
+            for c in s.file_items(s.file) { out.push(Cmd { gap: false, ..c.clone() }) }
+            let missing = false
+            for f in s.files { if f.is_left_out() { missing = true } }
+            if missing && !s.diff_busy { out.push(Cmd { label: "Load large diffs", msg: .LoadDiff }) }
+            out.push(Cmd { key: cmd_shift('c'), ..copy("Copy link", "the link", url.clone()) })
+            for c in s.tab_cmds(repo) { out.push(c.clone()) }
+            out.push(Cmd { key: cmd('d'), ..s.pin_cmd(repo) })
         }
         .Run { repo, .. } => {
             for c in s.again_cmds() { out.push(c.clone()) }
@@ -86,24 +109,27 @@ priv fn State.again_cmds(s: State) -> Vec<Cmd> {
     out
 }
 
+/// Another branch, tag or commit: its history from Commits, and its code from anywhere else.
+priv fn at_rev(tab: RepoTab, name: str, rev: str, path: str) -> Msg { if tab is .Commits { history_at(name, rev, path) } else { code_at(name, rev, path) } }
+
 /// What the picker lists when it's opened on one kind of thing.
 pub fn State.picks_in(s: State, from: From, q: str) -> Vec<Cmd> {
     let all: Vec<Cmd> = []
     match from {
         .All => {}
         .Revs => {
-            let .Repo { name, path, .. } = s.place else { return [] }
+            let .Repo { name, tab, path, .. } = s.place else { return [] }
             let .Some(i) = s.page.info else { return [] }
             let usual: str = if i.default_ref is .Some(d) { d.name.clone() } else { "" }
-            if !usual.is_empty() { all.push(Cmd { label: usual.clone(), note: "Default branch", msg: code_at(name, "", path) }) }
-            for b in i.heads.nodes { if b.name != usual { all.push(Cmd { label: b.name.clone(), note: "Branch", msg: code_at(name, b.name, path) }) } }
-            for t in i.tags.nodes { all.push(Cmd { label: t.name.clone(), note: "Tag", msg: code_at(name, t.name, path) }) }
+            if !usual.is_empty() { all.push(Cmd { label: usual.clone(), note: "Default branch", msg: at_rev(tab, name, "", path) }) }
+            for b in i.heads.nodes { if b.name != usual { all.push(Cmd { label: b.name.clone(), note: "Branch", msg: at_rev(tab, name, b.name, path) }) } }
+            for t in i.tags.nodes { all.push(Cmd { label: t.name.clone(), note: "Tag", msg: at_rev(tab, name, t.name, path) }) }
             if q.is_empty() { return all }
             let out = ranked_picks(all, q)
             // Only the first 100 of each are listed, and any commit works too.
             let exact = false
             for c in out { if c.label == q { exact = true } }
-            if !exact { out.push(Cmd { label: "Go to “$q”", note: "Branch, tag or commit", msg: code_at(name, q, path) }) }
+            if !exact { out.push(Cmd { label: "Go to “$q”", note: "Branch, tag or commit", msg: at_rev(tab, name, q, path) }) }
             return out
         }
         .Files => return if s.picker is .Some(p) { p.files.clone() } else { [] }
@@ -122,7 +148,7 @@ pub fn State.fill_picker(mut s: State) {
     let .Some(p) = s.picker.clone() else { return }
     if !(p.from is .Files) { return }
     let (name, rev) = if s.place is .Repo { rev, .. } { (s.here().repo(), rev.clone()) } else { (s.here().repo(), "") }
-    let paths: Vec<str> = if s.pr is .Some(_) { [f.path.clone() for f in s.files] } else { [e.path.clone() for e in s.page.tree if !e.is_dir() && !e.is_module()] }
+    let paths: Vec<str> = if s.on_diff() { [f.path.clone() for f in s.files] } else { [e.path.clone() for e in s.page.tree if !e.is_dir() && !e.is_module()] }
     let ranked: Vec<(u64, u64)> = []
     for i in 0..paths.len() { if file_rank(paths[i], p.query) is .Some(r) { ranked.push((r, i)) } }
     // Nothing typed yet keeps the order they came in.
@@ -131,7 +157,7 @@ pub fn State.fill_picker(mut s: State) {
     for k in 0..std.num.min(ranked.len(), FILES_MAX) {
         let i = ranked[k].1
         let path = paths[i].clone()
-        out.push(Cmd { label: name_of(path), note: parent_of(path), icon: .Some(icon_of(name_of(path))), msg: if s.pr is .Some(_) { .PickFile(i) } else { code_at(name, rev, path) } })
+        out.push(Cmd { label: name_of(path), note: parent_of(path), icon: .Some(icon_of(name_of(path))), msg: if s.on_diff() { .PickFile(i) } else { code_at(name, rev, path) } })
     }
     s.picker = .Some(Picker { files: move out, ..p.clone() })
 }
@@ -186,6 +212,8 @@ pub fn State.page_items(s: State, on: Spot) -> Vec<Cmd> {
         .Clone(name) => out = clone_cmds(name)
         .Entry_(path) => {
             if s.page.entry(path) is .Some(e) && e.is_dir() { out.push(Cmd { label: if s.page.files.open.contains(path) { "Close folder" } else { "Open folder" }, msg: .OnPage(.Fold(path.clone())) }) } else if s.here() != (Place.Repo { name: s.page.name.clone(), tab: .Code, rev: s.page.rev.clone(), path: path.clone() }) { out.push(Cmd { label: "Open", msg: code_at(s.page.name, s.page.rev, path) }) }
+            out.push(Cmd { label: "Show its history", msg: history_at(s.page.name, s.page.rev, path) })
+            if s.page.news.lookup(path) is .Some(c) { out.push(Cmd { label: "Open its last commit", msg: commit_at(s.page.name, c.oid) }) }
             out.push(Cmd { gap: true, ..copy("Copy path", "the path", path.clone()) })
             out.push(copy("Copy name", "the name", name_of(path)))
             out.push(copy("Copy link", "the link", s.blob_url(path, 0)))
@@ -193,7 +221,9 @@ pub fn State.page_items(s: State, on: Spot) -> Vec<Cmd> {
         }
         .Commit_(oid) => {
             let url = "https://github.com/${s.page.name}/commit/$oid"
-            out.push(copy("Copy commit hash", "the commit hash", oid.clone()))
+            if !s.in_commit() { out.push(Cmd { label: "Open", msg: commit_at(s.page.name, oid) }) }
+            out.push(Cmd { label: "Browse the code at this commit", msg: code_at(s.page.name, oid, "") })
+            out.push(Cmd { gap: true, ..copy("Copy commit hash", "the commit hash", oid.clone()) })
             out.push(copy("Copy link", "the link", url.clone()))
             out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(url.clone()) })
         }

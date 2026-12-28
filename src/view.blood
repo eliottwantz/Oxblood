@@ -391,7 +391,7 @@ priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
                 }
                 rule(mut v, "r")
                 v.col("list", ui.Box { pad: ui.Insets.all(6.0) }) { mut v =>
-                    let wait = s.wants_files() && s.pr is .None && s.page.tree_got.error.is_empty() && (s.page.tree.is_empty() || s.page.tree_got.busy)
+                    let wait = s.wants_files() && !s.on_diff() && s.page.tree_got.error.is_empty() && (s.page.tree.is_empty() || s.page.tree_got.busy)
                     if picks.is_empty() { v.row("no", ui.Box { h: .Fixed(PICK_ROW_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say(mut v, "t", if wait { "Loading the files…" } else { "Nothing matches" }, 13.0, ui.FACE_REGULAR, FAINT) } }
                     for i in first..std.num.min(first + PICK_ROWS, picks.len()) {
                         let on = i == p.at

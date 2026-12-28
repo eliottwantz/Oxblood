@@ -1,0 +1,188 @@
+/// A repository's history, and one commit of it with what it changed. The changed files go where a
+/// pull request's do, so they're drawn and searched the same way.
+namespace oxblood
+
+@derive(std.Json) pub struct Oid { pub oid: str = "" }
+@derive(std.Json) pub struct Parents { pub nodes: Vec<Oid> = [] }
+@derive(std.Json) pub struct People { pub nodes: Vec<GitPerson> = [] }
+@derive(std.Json, Copy) pub struct Signature { pub is_valid: bool = false }
+@derive(std.Json) pub struct CommitPull { pub number: u64 = 0, pub title: str = "", pub repo: RepoRef = RepoRef { name: "" } }
+@derive(std.Json) pub struct CommitPulls { pub nodes: Vec<CommitPull> = [] }
+
+@derive(std.Json) pub struct CommitInfo {
+    pub oid: str = ""
+    pub message: str = ""
+    pub at: str = ""
+    pub additions: u64 = 0
+    pub deletions: u64 = 0
+    /// Its author, then those who wrote it along.
+    pub authors: People = People {}
+    pub parents: Parents = Parents {}
+    pub signature: Option<Signature> = .None
+    pub rollup: Option<Rollup> = .None
+    pub pulls: CommitPulls = CommitPulls {}
+}
+@derive(std.Json) pub struct CommitRepo { pub at: Option<CommitInfo> = .None }
+@derive(std.Json) pub struct CommitData { pub repo: Option<CommitRepo> = .None }
+@derive(std.Json) pub struct CommitReply { pub data: Option<CommitData> = .None }
+
+@derive(std.Json) pub struct Past { pub total: u64 = 0, pub page: PageInfo = PageInfo {}, pub nodes: Vec<Commit> = [] }
+@derive(std.Json) pub struct HistoryAt { pub history: Option<Past> = .None }
+@derive(std.Json) pub struct HistoryRepo { pub at: Option<HistoryAt> = .None }
+@derive(std.Json) pub struct HistoryData { pub repo: Option<HistoryRepo> = .None }
+@derive(std.Json) pub struct HistoryReply { pub data: Option<HistoryData> = .None }
+
+pub struct CommitPage {
+    pub repo: str = ""
+    pub oid: str = ""
+    pub got: Fetch = Fetch {}
+    pub info: Option<CommitInfo> = .None
+    pub files_got: Fetch = Fetch {}
+}
+
+/// The whole hash, even when a link had only its start.
+pub fn CommitPage.full(p: CommitPage) -> str { if p.info is .Some(c) { c.oid.clone() } else { p.oid.clone() } }
+
+pub fn GitPerson.shown(p: GitPerson) -> str { if p.user is .Some(u) { u.login.clone() } else { (p.name ?? "ghost").clone() } }
+
+priv fn first_line(t: str) -> str { t[0..t.find("\n") ?? t.len()].trim().clone() }
+
+/// The message's first line, and the rest of it.
+pub fn CommitInfo.title(c: CommitInfo) -> str { first_line(c.message) }
+pub fn CommitInfo.body(c: CommitInfo) -> str { c.message[c.message.find("\n") ?? c.message.len()..].trim().replace("\r", "") }
+
+pub fn short_oid(oid: str) -> str { oid[0..std.num.min(oid.len(), 7)].clone() }
+
+pub fn is_oid(s: str) -> bool {
+    if s.len() < 7 || s.len() > 40 { return false }
+    for i in 0..s.len() { let c = s.byte(i); if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) { return false } }
+    true
+}
+
+/// A branch, tag or commit as it's named on a button.
+pub fn rev_label(rev: str) -> str { if rev.len() == 40 && is_oid(rev) { short_oid(rev) } else { rev.clone() } }
+
+/// A commit's checks as a symbol and what it means.
+pub fn checks_look(state: str) -> (str, str) {
+    match state { "SUCCESS" => ("checkmark.circle.fill", "Its checks passed"), "FAILURE" | "ERROR" => ("xmark.circle.fill", "Some of its checks failed"), _ => ("clock", "Its checks are running") }
+}
+
+/// "Dec 28, 2026", in the time zone `zone` seconds ahead of UTC. Empty for a time that isn't one.
+pub fn day_of(at: str, zone: i64) -> str {
+    let t = std.time.parse_rfc3339(at) ?? return ""
+    let d = std.time.at_offset(t, zone).date
+    "${std.time.month_short(d.month)} ${d.day.to_u64()}, ${d.year.to_i64()}"
+}
+
+priv fn seconds_of(d: std.time.DateTime) -> i64 { std.time.days_from_civil(d.date) * 86_400 + d.time.hour.to_i64() * 3600 + d.time.minute.to_i64() * 60 }
+
+/// How many seconds this Mac's clock is ahead of UTC.
+pub fn zone_now() -> i64 needs { std.sys.Clock } {
+    let now = std.time.Timestamp { ns: std.time.wall_ns() }
+    let l = std.time.local(now) ?? return 0
+    let u = std.time.utc(now)
+    seconds_of(l) - seconds_of(u)
+}
+
+pub fn State.in_commit(s: State) -> bool { s.pr is .None && s.place is .Commit { .. } }
+/// The page shows changed files: a pull request's or a commit's.
+pub fn State.on_diff(s: State) -> bool { s.pr is .Some(_) || s.in_commit() }
+
+/// Where GitHub shows the open diff.
+pub fn State.diff_page(s: State) -> Option<str> {
+    if s.pr is .Some(p) { return .Some("${p.url()}/files") }
+    if s.in_commit() { .Some(s.place.url()) } else { .None }
+}
+
+pub fn commit_at(repo: str, oid: str) -> Msg { .Go(.Commit { repo: repo.clone(), oid: oid.clone() }) }
+pub fn history_at(repo: str, rev: str, path: str) -> Msg { .Go(.Repo { name: repo.clone(), tab: .Commits, rev: rev.clone(), path: path.clone() }) }
+
+/// A repository's tab. Code and Commits stay on the branch the other one shows.
+pub fn State.tab_place(s: State, name: str, tab: RepoTab) -> Place {
+    let keep = (tab is .Code || tab is .Commits) && s.page.name == name && (s.in_commit() || (s.place is .Repo { tab: from, .. } && (from is .Code || from is .Commits)))
+    .Repo { name: name.clone(), tab, rev: if keep { s.page.rev.clone() } else { "" }, path: "" }
+}
+
+// ---- The room it takes ----
+
+const HEAD_MIN: f32 = 74.0
+const BODY_MAX: f32 = 126.0
+
+/// The room a commit's message has, past its first line. A longer one scrolls.
+pub fn State.body_h(s: State) -> f32 {
+    let .Some(c) = s.commit.info else { return 0.0 }
+    let body = c.body()
+    if body.is_empty() { 0.0 } else { std.num.min<f32>(s.note_h(body), BODY_MAX) }
+}
+pub fn State.commit_h(s: State) -> f32 { let b = s.body_h(); if b > 0.0 { HEAD_MIN + b + 10.0 } else { HEAD_MIN } }
+
+// ---- Reading ----
+
+pub fn State.need_history(mut s: State, name: str, rev: str, path: str) {
+    let of = "$rev $path"
+    if s.page.history_of == of { return }
+    let j = commits_job(name, Trail { rev: rev.clone(), path: path.clone() }, "")
+    s.page.history_of = move of
+    s.page.history = []
+    s.page.history_next = ""
+    s.page.history_total = 0
+    s.page.history_got = Fetch { key: j.key.clone(), busy: true }
+    s.ask(move j)
+}
+
+pub fn State.more_history(mut s: State) {
+    let .Repo { name, tab: .Commits, rev, path } = s.place else { return }
+    if s.page.history_got.busy || s.page.history_next.is_empty() { return }
+    let j = commits_job(name, Trail { rev: rev.clone(), path: path.clone() }, s.page.history_next)
+    s.page.history_got = Fetch { key: j.key.clone(), busy: true, done: true }
+    s.ask(move j)
+}
+
+pub fn State.need_commit(mut s: State, repo: str, oid: str) {
+    let i = info_job(repo, s.page.rev)
+    if s.page.got.key.is_empty() { s.page.got = Fetch { key: i.key.clone(), busy: true }; s.ask(move i) }
+    let c = commit_job(repo, oid)
+    if s.commit.got.key != c.key { s.commit.got = Fetch { key: c.key.clone(), busy: true }; s.ask(move c) }
+    let f = commit_files_job(repo, oid)
+    if s.commit.files_got.key != f.key { s.commit.files_got = Fetch { key: f.key.clone(), busy: true }; s.ask(move f) }
+}
+
+pub fn State.take_history(mut s: State, a: Answer, same: bool) {
+    let .Repo { name, tab: .Commits, rev, path } = s.place else { return }
+    let first = a.key == commits_job(name, Trail { rev: rev.clone(), path: path.clone() }, "").key
+    if first && same && s.page.history.len() > 0 { return }
+    let got = std.json.decode<HistoryReply>(a.out) ?? HistoryReply {}
+    let .Some(HistoryData { repo: .Some(r) }) = got.data else { s.page.history_got.error = UNREAD.clone(); return }
+    let .Some(HistoryAt { history: .Some(h) }) = r.at else { s.page.history_got.error = if rev.is_empty() { "This repository is empty" } else { "There's no branch, tag or commit named $rev" }; return }
+    if first { s.page.history = [] }
+    for c in h.nodes {
+        // GitHub's own headline is cut at 72 letters, so the first line comes from the message.
+        s.page.history.push(Commit { headline: first_line(c.headline), ..c.clone() })
+        if c.author is .Some(p) { s.want_face(p.user) }
+    }
+    s.page.history_total = h.total
+    s.page.history_next = if h.page.more { (h.page.end ?? "").clone() } else { "" }
+}
+
+pub fn State.take_commit(mut s: State, a: Answer) {
+    let got = std.json.decode<CommitReply>(a.out) ?? CommitReply {}
+    let .Some(CommitData { repo: .Some(r) }) = got.data else { s.commit.got.error = UNREAD.clone(); return }
+    let .Some(c) = r.at else { s.commit.got.error = "There's no commit ${s.commit.oid} here"; return }
+    for p in c.authors.nodes { s.want_face(p.user) }
+    s.commit.info = .Some(c.clone())
+    // The message takes room from the diff.
+    s.relist(false)
+}
+
+/// `gh` writes one file to a line.
+pub fn read_files(out: str) -> Option<Vec<FileWire>> {
+    let all: Vec<FileWire> = []
+    for l in out.lines() { if !l.trim().is_empty() { all.push((std.json.decode<FileWire>(l) ?? return .None).clone()) } }
+    .Some(all)
+}
+
+pub fn State.take_commit_files(mut s: State, a: Answer, same: bool) {
+    if same && s.files.len() > 0 { return }
+    let .Some(wires) = read_files(a.out) else { s.commit.files_got.error = UNREAD.clone(); return }
+    s.set_files(wires)
+}

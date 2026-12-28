@@ -1,0 +1,106 @@
+namespace oxblood
+
+const OID_A: str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const OID_B: str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+priv fn history_out(oid: str, more: bool) -> str { "{\"data\":{\"repo\":{\"at\":{\"history\":{\"total\":1234,\"page\":{\"more\":$more,\"end\":\"E\"},\"nodes\":[{\"oid\":\"$oid\",\"headline\":\"One\\n\\nmore\",\"at\":\"2026-12-28T23:30:00Z\",\"author\":{\"name\":\"Ann\",\"user\":null}}]}}}}}" }
+
+const COMMIT_OUT: str = "{\"data\":{\"repo\":{\"at\":{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"message\":\"One\\r\\n\\r\\nWhy it is so\",\"at\":\"2026-12-28T23:30:00Z\",\"additions\":1,\"deletions\":1,\"authors\":{\"nodes\":[{\"name\":\"Ann\",\"user\":null}]},\"parents\":{\"nodes\":[{\"oid\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}]},\"signature\":null,\"rollup\":null,\"pulls\":{\"nodes\":[]}}}}}"
+const CHANGED_OUT: str = "{\"filename\":\"a.go\",\"status\":\"modified\",\"additions\":1,\"deletions\":1,\"patch\":\"@@ -1 +1 @@\\n-x\\n+y\"}\n{\"filename\":\"gone.go\",\"status\":\"removed\",\"additions\":0,\"deletions\":1,\"patch\":\"@@ -1 +0,0 @@\\n-x\"}\n"
+
+priv fn reading() -> State {
+    let s = browsing()
+    s.w = 1360.0
+    s.h = 860.0
+    send(mut s, [.Go(repo_place("o/r", .Commits))])
+    reply(mut s, .Commits, history_out(OID_A, true))
+    s
+}
+
+test "history grows page by page, and starts over on another branch" {
+    let s = reading()
+    assert s.page.history_total == 1234 && s.page.history[0].headline == "One"
+    send(mut s, [.OnPage(.MoreCommits), .OnPage(.MoreCommits)])
+    assert asked(s, .Commits) == 2
+    reply(mut s, .Commits, history_out(OID_B, false))
+    assert [c.oid.clone() for c in s.page.history] == [OID_A, OID_B]
+    send(mut s, [.OnPage(.MoreCommits)])
+    assert asked(s, .Commits) == 2
+    // Another branch picked here stays on its commits, and Code then shows that branch.
+    send(mut s, [.PickIn(.Revs)])
+    let to = Msg.Tick
+    for c in s.picks_in(.Revs, "") { if c.label == "fix/one" { to = c.msg.clone() } }
+    send(mut s, [move to])
+    assert s.place == Place.Repo { name: "o/r", tab: .Commits, rev: "fix/one", path: "" } && s.page.history.is_empty()
+    assert s.tab_place("o/r", .Code) == Place.Repo { name: "o/r", tab: .Code, rev: "fix/one", path: "" }
+    assert s.tab_place("o/r", .Pulls) == repo_place("o/r", .Pulls)
+}
+
+test "a commit shows its message and files, and leads to its code" {
+    let s = reading()
+    send(mut s, [commit_at("o/r", OID_A)])
+    let before = s.diff_h()
+    reply(mut s, .CommitFiles, CHANGED_OUT)
+    reply(mut s, .CommitInfo, COMMIT_OUT)
+    assert s.files.len() == 2 && s.rows.len() > 0 && s.diff_h() < before
+    let .Some(c) = s.commit.info else { assert false; return }
+    assert c.title() == "One" && c.body() == "Why it is so"
+    // A removed file isn't there to view.
+    assert find_cmd(s.file_items(0), "View file at this commit") is .Go(.Repo { tab: .Code, path: "a.go", .. })
+    assert !labels(s.file_items(1)).contains("View file at this commit")
+    assert copied(s.file_items(0), "Copy link to file").starts_with("https://github.com/o/r/commit/$OID_A#diff-")
+    assert find_cmd(s.page_cmds(), "Close commit") is .Back
+    send(mut s, [.StepFile { down: true }])
+    assert s.file == 1
+    // The file picker goes through what changed.
+    send(mut s, [.PickIn(.Files)])
+    assert s.picks_in(.Files, "").len() == 2
+    send(mut s, [.ClosePicker, .Back])
+    assert s.place == repo_place("o/r", .Commits) && s.page.history.len() == 1
+    // Files of the commit before must not stay under the next one.
+    send(mut s, [commit_at("o/r", OID_B)])
+    assert s.files.is_empty() && s.commit.info is .None
+}
+
+test "left out diffs of a commit come from the commit" {
+    let s = reading()
+    send(mut s, [commit_at("o/r", OID_A)])
+    reply(mut s, .CommitFiles, "{\"filename\":\"big.go\",\"status\":\"modified\",\"additions\":900,\"deletions\":0}\n")
+    send(mut s, [.LoadDiff])
+    let j = s.outbox[s.outbox.len() - 1].clone()
+    assert j.call == Call.Diff && j.args[j.args.len() - 1] == "repos/o/r/commits/$OID_A"
+    reply(mut s, .Diff, "diff --git a/big.go b/big.go\n--- a/big.go\n+++ b/big.go\n@@ -1 +1,2 @@\n x\n+y\n")
+    assert !s.files[0].is_left_out() && !s.diff_busy
+}
+
+test "days are those of this Mac" {
+    assert day_of("2026-12-28T23:30:00Z", 0) == "Dec 28, 2026" && day_of("2026-12-28T23:30:00Z", 3600) == "Dec 29, 2026"
+    assert day_of("2026-01-01T01:00:00Z", -18000) == "Dec 31, 2025" && day_of("", 0) == ""
+    assert grouped(999) == "999" && grouped(1005) == "1,005" && grouped(1234567) == "1,234,567"
+}
+
+test "clicks open a commit, its code and its files" {
+    let s = reading()
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    let y = TOP_H + TABS_H + 1.0 + BAR_H + 1.0 + 34.0 + 26.0
+    click(mut w, mut s, SIDE_W + 200.0, y)
+    assert s.place == Place.Commit { repo: "o/r", oid: OID_A }
+    send(mut s, [.Back])
+    show(mut w, s)
+    // The last button of the row.
+    click(mut w, mut s, s.w - 18.0 - 14.0, y)
+    assert s.place == Place.Repo { name: "o/r", tab: .Code, rev: OID_A, path: "" }
+    send(mut s, [.Back, commit_at("o/r", OID_A)])
+    reply(mut s, .CommitInfo, COMMIT_OUT)
+    reply(mut s, .CommitFiles, CHANGED_OUT)
+    show(mut w, s)
+    let top = TOP_H + TABS_H + 2.0 + s.commit_h()
+    click(mut w, mut s, SIDE_W + 100.0, top + BAR_H + 44.0 + 22.0)
+    assert s.file == 1
+    // Lines can't be commented on here.
+    show(mut w, s)
+    click(mut w, mut s, SIDE_W + FILES_W + 200.0, top + BAR_H + 40.0)
+    assert s.drag is .None && s.in_commit()
+}

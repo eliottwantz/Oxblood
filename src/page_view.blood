@@ -53,6 +53,7 @@ pub fn page(s: State, mut v: ui.View<Msg>) {
         .Pr(_) => {}
         .Repo { name, tab, rev, path } => repo_page(s, name, tab, rev, path, mut v)
         .Run { repo, .. } => run_page(s, repo, mut v)
+        .Commit { repo, .. } => commit_page(s, repo, mut v)
         .Settings => settings_page(s, mut v)
     }
 }
@@ -98,7 +99,7 @@ priv fn repo_tabs(s: State, name: str, tab: RepoTab, mut v: ui.View<Msg>) {
         if !tabs.contains(tab) { tabs.push(tab) }
         for i in 0..tabs.len() {
             let n = if s.page.info is .Some(x) { match tabs[i] { .Pulls => x.open_pulls.total, .Releases => std.num.max(x.releases.total, x.tags.total), _ => 0 } } else { 0 }
-            tab_button(i, if n > 0 { "${tabs[i].title()}  $n" } else { tabs[i].title() }, tabs[i] == tab, .Go(repo_place(name, tabs[i])), mut v)
+            tab_button(i, if n > 0 { "${tabs[i].title()}  $n" } else { tabs[i].title() }, tabs[i] == tab, .Go(s.tab_place(name, tabs[i])), mut v)
         }
     }
     menu_on(mut v, .Repo_(name.clone()))
@@ -111,6 +112,7 @@ priv fn repo_page(s: State, name: str, tab: RepoTab, rev: str, path: str, mut v:
         match tab {
             .Overview => overview_tab(s, name, rev, mut v)
             .Code => code_tab(s, name, rev, path, mut v)
+            .Commits => commits_tab(s, name, rev, path, mut v)
             .Pulls => pulls_tab(s, mut v)
             .Actions => actions_tab(s, name, mut v)
             .Releases => releases_tab(s, name, path, mut v)
@@ -318,6 +320,7 @@ priv fn tag_pane(s: State, name: str, t: Tag, mut v: ui.View<Msg>) {
         }
         if !c.oid.is_empty() {
             v.row("c", ui.Box { h: .Fixed(40.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: card(mut v) }) { mut v =>
+                v.on_click(commit_at(name, c.oid))
                 clipped(mut v, "h", c.headline, inner - 190.0, 12.5, ui.FACE_REGULAR, TEXT)
                 v.space()
                 say(mut v, "o", c.oid[0..std.num.min(c.oid.len(), 7)], 11.5, ui.FACE_MONO, FAINT)

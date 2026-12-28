@@ -6,7 +6,7 @@ namespace oxblood
 @derive(Copy, Eq, Show)
 pub enum Call {
     Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open, Diff, Merge, Status
-    Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar, Picture, Folk, News
+    Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar, Picture, Folk, News, Commits, CommitInfo, CommitFiles
 }
 
 /// One command for a worker. `seq` names the pull request view it belongs to, so an answer that
@@ -85,6 +85,11 @@ pub fn diff_job(pr: PrRef, seq: u64, head: str) -> Job {
     Job { call: .Diff, seq, key: move key, args: ["api", "-H", "Accept: application/vnd.github.diff", "repos/${pr.repo}/pulls/${pr.number}"] }
 }
 
+/// The same for a commit.
+pub fn commit_diff_job(repo: str, oid: str, seq: u64) -> Job {
+    Job { call: .Diff, seq, key: "Diff $repo commit $oid", args: ["api", "-H", "Accept: application/vnd.github.diff", "repos/$repo/commits/$oid"] }
+}
+
 /// Starts a merge. This is the only merge request that works for stacks, where it takes the open
 /// pull requests below this one too. It also handles merge queues.
 pub fn merge_job(pr: PrRef, merge: NewMerge) -> Job {
@@ -138,6 +143,9 @@ pub fn is_web(url: str) -> bool { url.starts_with("https://") || url.starts_with
 pub fn open_job(url: str) -> Job {
     Job { call: .Open, seq: 0, program: "/usr/bin/open", args: [url.clone()] }
 }
+
+/// Shows a folder in the Finder.
+pub fn folder_job(path: str) -> Job { Job { call: .Open, seq: 0, program: "/usr/bin/open", args: [path.clone()] } }
 
 // ---- Repositories, Actions and releases ----
 
@@ -196,6 +204,29 @@ pub fn news_job(repo: str, oid: str, paths: Vec<str>) -> Job {
     let asks: str = ""
     for i in 0..paths.len() { asks.push(" f$i: history(first: 1, path: ${std.json.encode<str>(paths[i])}) { nodes { oid headline: messageHeadline at: committedDate } }") }
     read(graphql(.News, 0, "query($$owner: String!, $$name: String!, $$rev: String!) { repo: repository(owner: $$owner, name: $$name) { at: object(expression: $$rev) { ... on Commit {$asks } } } }", Vars { owner: at.owner(), name: at.name(), rev: oid.clone() }))
+}
+
+priv const HISTORY: str = "query($$owner: String!, $$name: String!, $$rev: String!, $$path: String, $$after: String) { repo: repository(owner: $$owner, name: $$name) { at: object(expression: $$rev) { ... on Commit { history(first: 50, after: $$after, path: $$path) { total: totalCount page: pageInfo { more: hasNextPage end: endCursor } nodes { oid headline: message at: committedDate author { name user { login avatar: avatarUrl(size: 48) } } rollup: statusCheckRollup { state } } } } } } }"
+
+priv const COMMIT: str = "query($$owner: String!, $$name: String!, $$rev: String!) { repo: repository(owner: $$owner, name: $$name) { at: object(expression: $$rev) { ... on Commit { oid message at: committedDate additions deletions authors(first: 10) { nodes { name user { login avatar: avatarUrl(size: 48) } } } parents(first: 4) { nodes { oid } } signature { is_valid: isValid } rollup: statusCheckRollup { state } pulls: associatedPullRequests(first: 2) { nodes { number title repo: repository { name: nameWithOwner } } } } } } }"
+
+/// The commits that lead to `rev`, or only those of them that changed `path`.
+pub struct Trail { pub rev: str, pub path: str }
+
+/// Those commits, newest first, from `after` on.
+pub fn commits_job(repo: str, of: Trail, after: str) -> Job {
+    let at = PrRef { repo: repo.clone(), number: 0 }
+    read(graphql(.Commits, 0, HISTORY.clone(), Vars { owner: at.owner(), name: at.name(), rev: "${if of.rev.is_empty() { "HEAD" } else { of.rev }}^{commit}", path: of.path.clone(), after: after.clone() }))
+}
+
+pub fn commit_job(repo: str, oid: str) -> Job {
+    let at = PrRef { repo: repo.clone(), number: 0 }
+    read(graphql(.CommitInfo, 0, COMMIT.clone(), Vars { owner: at.owner(), name: at.name(), rev: "$oid^{commit}" }))
+}
+
+/// What a commit changed. The answer has one file to a line, however many pages it came in.
+pub fn commit_files_job(repo: str, oid: str) -> Job {
+    read(Job { call: .CommitFiles, seq: 0, args: ["api", "--paginate", "-q", ".files[]?", "repos/$repo/commits/$oid?per_page=100"] })
 }
 
 pub const RUNS_PAGE: u64 = 50

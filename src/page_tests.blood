@@ -39,7 +39,7 @@ test "links lead to the page they name" {
     // These have no page here, so they must open in the browser.
     for t in ["https://github.com/o/r/issues/4", "https://example.com/o/r", "https://github.com/o", "hello", "a/b/c", "https://github.com/o/r/actions/workflows/x.yml"] { assert parse_place(t) is .None }
     // A place's own link leads back to it.
-    for p in [repo_place("o/r", .Overview), repo_place("o/r", .Code), repo_place("o/r", .Releases), Place.Repo { name: "o/r", tab: .Code, rev: "", path: "src" }, repo_place("o/r", .Actions), Place.Run { repo: "o/r", id: 5, job: 6 }, Place.Repo { name: "o/r", tab: .Code, rev: "main", path: "a b/ü.md" }] { assert parse_place(p.url()) == .Some(p.clone()) }
+    for p in [Place.Commit { repo: "o/r", oid: "c0ffee1" }, repo_place("o/r", .Commits), Place.Repo { name: "o/r", tab: .Commits, rev: "main", path: "a b.go" }, Place.Repo { name: "o/r", tab: .Commits, rev: "", path: "src" }, repo_place("o/r", .Overview), repo_place("o/r", .Code), repo_place("o/r", .Releases), Place.Repo { name: "o/r", tab: .Code, rev: "", path: "src" }, repo_place("o/r", .Actions), Place.Run { repo: "o/r", id: 5, job: 6 }, Place.Repo { name: "o/r", tab: .Code, rev: "main", path: "a b/ü.md" }] { assert parse_place(p.url()) == .Some(p.clone()) }
 }
 
 test "a repository opens on its folder, with folders first, and reads files at that commit" {
@@ -169,17 +169,19 @@ test "more runs add to the list, and news updates it in place" {
 test "the order you choose is the order you get" {
     let s = State { repos: RepoList { got: Fetch { key: "x" } } }
     send(mut s, [.Pref(.Move { group: .Tabs, id: "actions", up: true }), .Pref(.Move { group: .Tabs, id: "actions", up: true }), .Pref(.Show { group: .Tabs, id: "releases", on: false })])
-    assert s.prefs.shown_tabs() == [RepoTab.Overview, RepoTab.Actions, RepoTab.Code, RepoTab.Pulls] && s.save_prefs
+    assert s.prefs.shown_tabs() == [RepoTab.Overview, RepoTab.Code, RepoTab.Actions, RepoTab.Commits, RepoTab.Pulls] && s.save_prefs
     assert s.repo_start("o/r") == repo_place("o/r", .Overview)
     // The last tab stays.
-    for id in ["overview", "actions", "code", "pulls"] { send(mut s, [.Pref(.Show { group: .Tabs, id: id.clone(), on: false })]) }
+    for id in ["overview", "actions", "code", "commits", "pulls"] { send(mut s, [.Pref(.Show { group: .Tabs, id: id.clone(), on: false })]) }
     assert s.prefs.shown_tabs() == [RepoTab.Pulls]
     // Settings from another version keep what they can.
     let p = std.json.decode<Prefs>("{\"sidebar\":[{\"id\":\"mine\"},{\"id\":\"gone\"},{\"id\":\"mine\"}],\"pinned\":[\"a/b\"]}")?.fixed()
     assert p.sidebar.len() == SIDE_IDS.len() && p.sidebar[0].id == "mine" && p.pinned == ["a/b"]
     // Settings from before Overview get it first, and a Tags tab of its own becomes part of Releases.
     let q = std.json.decode<Prefs>("{\"readme\":15,\"tabs\":[{\"id\":\"pulls\"},{\"id\":\"code\",\"on\":false},{\"id\":\"releases\",\"on\":false},{\"id\":\"tags\"}]}")?.fixed()
-    assert q.shown_tabs() == [RepoTab.Overview, RepoTab.Pulls, RepoTab.Releases, RepoTab.Actions]
+    assert q.shown_tabs() == [RepoTab.Overview, RepoTab.Pulls, RepoTab.Commits, RepoTab.Releases, RepoTab.Actions]
+    // Commits goes after Code, wherever that is.
+    assert [x.id.clone() for x in q.tabs] == ["overview", "pulls", "code", "commits", "releases", "actions"]
     q.change(.Move { group: .Tabs, id: "overview", up: false })
     assert q.fixed().shown_tabs()[0] == RepoTab.Pulls
 }
@@ -197,7 +199,13 @@ test "no two shortcuts clash on any page" {
     reply(mut s, .Blob, "hi")
     let run = s.clone()
     send(mut run, [.Go(.Run { repo: "o/r", id: 9, job: 0 })])
-    for x in [s, run] {
+    let past = s.clone()
+    send(mut past, [history_at("o/r", "", "zeta.rs")])
+    let commit = reading()
+    send(mut commit, [commit_at("o/r", OID_A)])
+    reply(mut commit, .CommitInfo, COMMIT_OUT)
+    reply(mut commit, .CommitFiles, CHANGED_OUT)
+    for x in [s, run, past, commit] {
         let seen: Vec<str> = ["⌘K"]
         for c in x.commands() {
             let .Some(k) = c.key else { continue }
