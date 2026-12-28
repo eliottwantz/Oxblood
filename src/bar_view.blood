@@ -4,7 +4,7 @@ namespace oxblood
 /// Where the bar's own buttons start, right of close, minimize and zoom.
 const LIGHTS_W: f32 = 84.0
 /// The bar's buttons without the sidebar under them.
-const BUTTONS_W: f32 = 276.0
+const BUTTONS_W: f32 = 294.0
 
 /// The room the page's name and buttons have.
 pub fn State.head_w(s: State) -> f32 { s.w - (if s.prefs.side_hidden { BUTTONS_W } else { SIDE_W }) - 26.0 }
@@ -14,6 +14,7 @@ pub fn title_bar(s: State, mut v: ui.View<Msg>) {
     v.row("bar", ui.Box { h: .Fixed(TOP_H), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
         v.row("own", ui.Box { w: .Fixed(if hidden { BUTTONS_W } else { SIDE_W - 1.0 }), h: .Fixed(TOP_H), align: .Center, pad: ui.Insets { left: LIGHTS_W, right: 8.0 } }) { mut v =>
             symbol_button(mut v, "side", "sidebar.left", if hidden { "Show the sidebar" } else { "Hide the sidebar" }, true, .Pref(.Side))
+            symbol_button(mut v, "home", "house", "All repositories", !(s.here() is .Home), .Go(.Home))
             symbol_button(mut v, "back", "chevron.left", "Back", s.back.len() > 0, .Back)
             symbol_button(mut v, "on", "chevron.right", "Forward", s.ahead.len() > 0, .Forward)
             v.space()

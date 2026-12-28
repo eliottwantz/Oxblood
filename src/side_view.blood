@@ -3,7 +3,7 @@ namespace oxblood
 
 pub fn symbol_button(mut v: ui.View<Msg>, key: str, symbol: str, label: str, on: bool, move msg: Msg) {
     let st = v.style(ui.Style { radius: 6.0, bg: .Some(ui.Color.clear()), hover_bg: if on { .Some(rgb(RAISED)) } else { .None }, opacity: if on { 1.0 } else { 0.35 } })
-    v.row(key, ui.Box { w: .Fixed(30.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: st }) { mut v =>
+    v.row(key, ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: st }) { mut v =>
         if on { v.on_click(move msg) }
         v.describe(if on { 0 } else { ui.DISABLED }, label)
         v.system_symbol("s", symbol, 22.0, 15.5, 2, .Color { color: rgb(MUTED) })

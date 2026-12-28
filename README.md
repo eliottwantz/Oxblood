@@ -51,7 +51,7 @@ Everywhere:
 | `⌘P` | Go to a file of the repository or pull request |
 | `⌘F` | Search |
 | `⌘[` / `⌘]` | Back or forward |
-| `⌘0` | All repositories |
+| `⌘0` | All repositories, like the house button in the title bar |
 | `⌘B` | Show or hide the sidebar |
 | `⌘,` | Settings. `Esc` goes back. |
 | `⌘O` | Open the page on GitHub |
