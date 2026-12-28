@@ -63,6 +63,8 @@ pub struct File {
 @derive(Copy, Eq, Show)
 pub enum Row {
     Code { line: u64, from: u64, to: u64, first: bool }
+    /// Two lines side by side, either of which can be `NO_LINE`.
+    Pair { left: u64, lf: u64, lt: u64, right: u64, rf: u64, rt: u64, first: bool }
     Thread(u64)
     Draft(u64)
 }
@@ -139,6 +141,8 @@ pub enum Msg {
     SaveComment
     /// Sends the comment by itself, without a review.
     SendNow
+    /// Puts the commented lines in the box, to change them.
+    Suggest
     /// Opens the box for a comment on the whole pull request.
     StartTalk
     AskReview { who: str, on: bool }
@@ -529,7 +533,10 @@ pub fn State.diff_h(s: State) -> f32 {
 pub fn State.row_h(s: State) -> f32 { ROW_H - 12.0 + s.prefs.code_size.to_f32() }
 pub fn State.mono_w(s: State) -> f32 { MONO_W * s.prefs.code_size.to_f32() / 12.0 }
 
-pub fn State.code_cols(s: State) -> u64 { std.num.max<u64>(((s.diff_w() - GUTTER_W - 20.0) / s.mono_w()).to_u64(), 20) }
+pub fn State.code_cols(s: State) -> u64 {
+    if s.is_split() { return std.num.max<u64>(((s.half_w() - HALF_GUTTER - 8.0) / s.mono_w()).to_u64(), 20) }
+    std.num.max<u64>(((s.diff_w() - GUTTER_W - 20.0) / s.mono_w()).to_u64(), 20)
+}
 pub fn State.box_cols(s: State) -> u64 { std.num.max<u64>((((if s.target is .Some(.Talk) { s.w - s.side_w() } else { s.diff_w() }) - 56.0) / MONO_W).to_u64(), 20) }
 pub fn State.note_w(s: State) -> f32 { std.num.min<f32>(s.diff_w() - 72.0, 720.0) }
 
@@ -650,18 +657,23 @@ pub fn unlink(s: str) -> str {
 
 pub fn thread_open(s: State, t: Thread) -> bool { !t.is_resolved || s.open_threads.contains(t.id) }
 
+/// The lines a conversation or a draft is about, for its suggested changes.
+pub fn State.thread_old(s: State, t: Thread) -> Vec<str> { let n = t.line ?? 0; if t.side == "LEFT" || t.is_outdated || n == 0 { [] } else { s.lines_at(t.path, t.start_line ?? n, n) } }
+pub fn State.draft_old(s: State, d: Draft) -> Vec<str> { if d.side == "LEFT" { [] } else { s.lines_at(d.path, if d.start > 0 { d.start } else { d.line }, d.line) } }
+
 /// Height of a thread card. `diff_view.blood` draws to the same numbers.
 pub fn thread_h(s: State, t: Thread) -> f32 {
     if !thread_open(s, t) { return 44.0 }
     let h: f32 = 12.0 + 38.0 + 8.0
+    let old = s.thread_old(t)
     for c in t.comments.nodes {
-        h += 20.0 + s.note_h(plain_body(c.body)) + 10.0
+        h += 20.0 + s.note_h(plain_body(c.body), old) + 10.0
     }
     h
 }
 
 pub fn draft_h(s: State, d: Draft) -> f32 {
-    12.0 + 20.0 + s.note_h(d.body) + 38.0 + 8.0
+    12.0 + 20.0 + s.note_h(d.body, s.draft_old(d)) + 38.0 + 8.0
 }
 
 // ---- Changing it ----
@@ -675,7 +687,7 @@ pub fn State.relist(mut s: State, top: bool) {
         if !s.files[s.file].parsed {
             let lang = lang_of(s.files[s.file].path)
             let lines = parse_patch(s.files[s.file].patch ?? "", lang)
-            s.files[s.file].lines = move lines
+            s.files[s.file].lines = if s.prefs.calm { calm(lines) } else { move lines }
             s.files[s.file].parsed = true
         }
         let cols = s.code_cols()
@@ -683,14 +695,13 @@ pub fn State.relist(mut s: State, top: bool) {
         let none: Vec<Thread> = []
         let threads = if s.detail is .Some(d) { d.threads.nodes.clone() } else { move none }
         let placed: Vec<bool> = Vec.filled(threads.len(), false)
-        let anchors: Vec<Option<(Side, u64)>> = [l.anchor() for l in s.files[s.file].lines]
         // Threads whose line is no longer in the diff come first.
         for t in 0..threads.len() {
             if threads[t].path != path { placed[t] = true; continue }
             let line = threads[t].line ?? 0
-            let want: Option<(Side, u64)> = .Some((Side.from_wire(threads[t].side), line))
+            let side = Side.from_wire(threads[t].side)
             let here = false
-            for a in anchors { if a == want { here = true } }
+            for l in s.files[s.file].lines { if l.holds(side, line) { here = true } }
             // Old lines since your review are counted on another commit.
             if line == 0 || !here || (s.since.on && Side.from_wire(threads[t].side) is .Left) {
                 rows.push(.Thread(t))
@@ -699,25 +710,43 @@ pub fn State.relist(mut s: State, top: bool) {
             }
         }
         let drafts: Vec<Draft> = if s.draft_set() is .Some(i) { s.book.sets[i].comments.clone() } else { [] }
-        for i in 0..s.files[s.file].lines.len() {
-            let text = s.files[s.file].lines[i].text.clone()
-            let first = true
-            for r in wrap_cols(text, 0, text.len(), cols) {
-                rows.push(.Code { line: i, from: r.0, to: r.1, first })
-                heights.push(if s.files[s.file].lines[i].kind is .Hunk { 28.0 } else { s.row_h() })
-                first = false
-                if s.files[s.file].lines[i].kind is .Hunk { break }
+        let split = s.is_split()
+        let plan: Vec<(u64, u64)> = if split { pair_lines(s.files[s.file].lines) } else { [(i, NO_LINE) for i in 0..s.files[s.file].lines.len()] }
+        for (left, right) in plan {
+            let i = if left == NO_LINE { right } else { left }
+            let l = s.files[s.file].lines[i].clone()
+            if split && !(l.kind is .Hunk) && !(l.kind is .Meta) {
+                let none: Vec<(u64, u64)> = []
+                let a = if left == NO_LINE { none.clone() } else { wrap_cols(l.text, 0, l.text.len(), cols) }
+                let b = if right == NO_LINE { move none } else { let t = s.files[s.file].lines[right].text.clone(); wrap_cols(t, 0, t.len(), cols) }
+                for k in 0..std.num.max(a.len(), b.len()) {
+                    let x: (u64, u64) = if k < a.len() { a[k] } else { (0, 0) }
+                    let y: (u64, u64) = if k < b.len() { b[k] } else { (0, 0) }
+                    rows.push(.Pair { left, lf: x.0, lt: x.1, right, rf: y.0, rt: y.1, first: k == 0 })
+                    heights.push(s.row_h())
+                }
+            } else {
+                let first = true
+                for r in wrap_cols(l.text, 0, l.text.len(), cols) {
+                    rows.push(.Code { line: i, from: r.0, to: r.1, first })
+                    heights.push(if l.kind is .Hunk { 28.0 } else { s.row_h() })
+                    first = false
+                    if l.kind is .Hunk { break }
+                }
             }
-            let .Some(at) = anchors[i] else { continue }
+            let other = if right == NO_LINE { l.clone() } else { s.files[s.file].lines[right].clone() }
             for t in 0..threads.len() {
-                if placed[t] || (Side.from_wire(threads[t].side), threads[t].line ?? 0) != at { continue }
+                let side = Side.from_wire(threads[t].side)
+                let n = threads[t].line ?? 0
+                if placed[t] || !(l.holds(side, n) || other.holds(side, n)) { continue }
                 rows.push(.Thread(t))
                 heights.push(thread_h(s, threads[t]))
                 placed[t] = true
             }
             for k in 0..drafts.len() {
                 if s.since.on && Side.from_wire(drafts[k].side) is .Left { continue }
-                if drafts[k].path == path && (Side.from_wire(drafts[k].side), drafts[k].line) == at {
+                let side = Side.from_wire(drafts[k].side)
+                if drafts[k].path == path && (l.holds(side, drafts[k].line) || other.holds(side, drafts[k].line)) {
                     rows.push(.Draft(k))
                     heights.push(draft_h(s, drafts[k]))
                 }
@@ -983,7 +1012,11 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.prefs.change(op)
             s.save_prefs = true
             // Lines wrap to the room they have.
-            if s.side_w() != was || op is .Tree || op is .CodeSize(_) || op is .Reset { s.menu = .None; s.relist(false); s.lay_docs(false) }
+            if op is .Calm(_) || op is .Reset {
+                for f in mut s.files { f.parsed = false }
+                s.drag = .None
+            }
+            if op is .Split(_) || op is .Calm(_) || s.side_w() != was || op is .Tree || op is .CodeSize(_) || op is .Reset { s.menu = .None; s.relist(false); s.lay_docs(false) }
             if op is .Commits || op is .Reset { s.need() }
         }
         .ClearCache => { s.kept = []; s.cache_size = .None }
@@ -1024,6 +1057,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.open_box(.Talk, Edit {}, mut cmds)
         }
         .SendNow => s.send_now()
+        .Suggest => if !s.sending { s.suggest() }
         .PickFile(ix) => s.pick_file(ix)
         .StepFile { down } => {
             if s.tab != 1 { s.tab = 1; return }
@@ -1052,17 +1086,17 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Hover(row) => s.hover = row
         .Press { row, extend } => {
-            if row >= s.rows.len() || !s.is_open() { return }
-            let .Code { line, .. } = s.rows[row] else { return }
+            if !s.is_open() { return }
+            let line = s.line_of(row) ?? return
             if s.files[s.file].lines[line].anchor() is .None { return }
             let from = if extend && s.drag is .Some(d) { d.0 } else { line }
             s.drag = .Some((from, line))
             s.pressing = true
         }
         .Drag { row } => {
-            if row >= s.rows.len() || !s.pressing { return }
+            if !s.pressing { return }
             let .Some(d) = s.drag else { return }
-            if s.rows[row] is .Code { line, .. } {
+            if s.line_of(row) is .Some(line) {
                 if s.files[s.file].lines[line].anchor() is .Some(_) { s.drag = .Some((d.0, line)) }
             }
         }

@@ -15,6 +15,9 @@ pub const GREEN: u32 = 0x4CC38A
 pub const RED: u32 = 0xF2707A
 pub const AMBER: u32 = 0xE2A93B
 pub const VIOLET: u32 = 0xA78BFA
+/// Behind added and removed lines.
+pub const ADDED: u32 = 0x12281F
+pub const GONE: u32 = 0x33161C
 
 pub fn type_style(size: f32, face: u8, color: u32) -> ui.Style {
     ui.Style { font: ui.Font.sized(size, face), color: .Some(rgb(color)) }

@@ -37,11 +37,14 @@ priv fn tour(step: u64) -> Option<(Vec<oxblood.Msg>, str)> {
         8 => .Some(([.PickQuery("copy")], "search"))
         9 => .Some(([.ClosePicker, .OpenMenu { x: 900.0, y: 260.0, on: .Row(2) }], "menu"))
         10 => .Some(([.CloseMenu, .StepFile { down: true }, .Page { down: true }], "next"))
-        11 => .Some(([.Tab(2)], "commits"))
-        12 => .Some(([.Tab(0), .StartTalk, .Type(.Insert("Thanks, looks good."))], "talk"))
-        13 => .Some(([.CancelComment, .PickIn(.People)], "people"))
+        11 => .Some(([.Tab(1), .Pref(.Split(true))], "split"))
+        12 => .Some(([.Press { row: 2 + oxblood.RIGHT_HALF, extend: false }, .Release, .Suggest, .Type(.Insert("  // better"))], "suggest"))
+        13 => .Some(([.SaveComment, .Pref(.Split(false))], "suggested"))
+        14 => .Some(([.Tab(2)], "commits"))
+        15 => .Some(([.Tab(0), .StartTalk, .Type(.Insert("Thanks, looks good."))], "talk"))
+        16 => .Some(([.CancelComment, .PickIn(.People)], "people"))
         // Draws what's new only when you've reviewed an earlier commit.
-        14 => .Some(([.ClosePicker, .Since(true)], "since"))
+        17 => .Some(([.ClosePicker, .Since(true)], "since"))
         _ => .None
     }
 }

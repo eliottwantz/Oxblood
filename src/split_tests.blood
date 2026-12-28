@@ -1,0 +1,49 @@
+namespace oxblood
+
+const SPACES: str = "@@ -1,4 +1,5 @@\n if x {\n-one\n-two\n+    one\n+\ttwo\n+new\n }\n@@ -20,2 +21,2 @@\n-a  b\n+a b\n z"
+
+test "hiding whitespace leaves only what else changed, and keeps line numbers" {
+    let s = opened("them")
+    s.files = [File { path: "a.txt", additions: 4, deletions: 3, patch: .Some(SPACES.clone()) }]
+    go(mut s, [.PickFile(0), .Pref(.Calm(true))])
+    // The second hunk is gone, and the moved lines count as unchanged.
+    assert [l.kind for l in s.files[0].lines] == [LineKind.Hunk, LineKind.Context, LineKind.Context, LineKind.Context, LineKind.Add, LineKind.Context]
+    assert s.files[0].lines[3].old == 3 && s.files[0].lines[3].new == 3 && s.files[0].lines[4].new == 4
+    // Copying still gives the file's own text, and a comment lands on the new side.
+    let items = s.menu_items(.Row(3))
+    assert copied(items, "Copy line") == "\ttwo"
+    go(mut s, [.Press { row: 3, extend: false }, .Release])
+    assert s.target == .Some(.New { path: "a.txt", side: .Right, line: 3, start: 0 })
+    go(mut s, [.CancelComment, .Pref(.Calm(false))])
+    assert s.files[0].lines.len() == 12
+}
+
+test "side by side puts an edit's two versions on one row" {
+    let s = opened("them")
+    s.w = 1600.0
+    go(mut s, [.PickFile(0), .Pref(.Split(true))])
+    assert s.is_split()
+    // Rows: 0 hunk, 1 one, 2 two | TWO, 3 nothing | more, 4 three.
+    assert s.rows.len() == 5 && s.line_of(2) == .Some(2) && s.line_of(2 + RIGHT_HALF) == .Some(3) && s.line_of(3) is .None && s.line_of(3 + RIGHT_HALF) == .Some(4)
+    go(mut s, [.Press { row: 2, extend: false }, .Release])
+    assert s.target == .Some(.New { path: "a.txt", side: .Left, line: 2, start: 0 })
+    go(mut s, [.Press { row: 2 + RIGHT_HALF, extend: false }, .Drag { row: 3 + RIGHT_HALF }, .Release, .Type(.Insert("hm")), .SaveComment])
+    assert s.draft_count() == 1 && s.book.sets[0].comments[0].start == 2 && s.rows[4] is .Draft(0)
+    // A narrow window goes back to one column.
+    go(mut s, [.Resize { w: 1000.0, h: 700.0 }])
+    assert !s.is_split() && s.rows[3] is .Code { .. }
+}
+
+test "a suggested change starts from the lines it's about" {
+    let s = opened("them")
+    s.files[0].patch = .Some("@@ -1,2 +1,3 @@\n one\n+\tTWO\n+```\n three")
+    go(mut s, [.PickFile(0), .Press { row: 2, extend: false }, .Drag { row: 3 }, .Release, .Suggest])
+    // Code that has a fence in it needs a longer one around it.
+    assert s.box.text == "````suggestion\n\tTWO\n```\n````\n" && s.box.text[0..s.box.caret].ends_with("```")
+    go(mut s, [.Suggest])
+    assert s.box.text.len() == 29
+    go(mut s, [.CancelComment, .Press { row: 3, extend: false }, .Release, .StartTalk])
+    assert s.can_suggest() is .None
+    let rows = suggestion_rows("Try\n```suggestion\nnew\n```\nok?", ["old"], 40, { t => note_flow(t, 300.0, "") })
+    assert [r[0].sign for r in rows] == [0u8, 'h', '-', '+', 0u8]
+}

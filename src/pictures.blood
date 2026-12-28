@@ -145,10 +145,13 @@ pub fn picture(mut v: ui.View<Msg>, ix: u64, p: Pic, r: Run, size: (f32, f32), b
 }
 
 /// A comment on a line, as the lines and pictures `note_flow` finds and how high each is.
-pub fn State.note_lines(s: State, body: str) -> Vec<(Vec<Run>, f32)> {
+/// A suggested change in it is set against the lines it would replace, `old`.
+pub fn State.note_lines(s: State, body: str, old: Vec<str>) -> Vec<(Vec<Run>, f32)> {
     let room = s.note_w() - 24.0
     let out: Vec<(Vec<Run>, f32)> = []
-    for l in note_flow(body, room, s.pr_repo()) {
+    let repo = s.pr_repo()
+    let cols = std.num.max<u64>(((room - 24.0) / MONO_W).to_u64(), 10)
+    for l in suggestion_rows(body, old, cols, { x => note_flow(x, room, repo) }) {
         let h = NOTE_LINE_H
         if l.len() == 1 && s.pic_of(l[0], .None) is .Some(p) { h = note_fit(p, l[0].ask, room).1 + PIC_GAP }
         out.push((l.clone(), h))
@@ -156,18 +159,19 @@ pub fn State.note_lines(s: State, body: str) -> Vec<(Vec<Run>, f32)> {
     out
 }
 
-pub fn State.note_h(s: State, body: str) -> f32 {
+pub fn State.note_h(s: State, body: str, old: Vec<str>) -> f32 {
     let h: f32 = 0.0
-    for l in s.note_lines(body) { h += l.1 }
+    for l in s.note_lines(body, old) { h += l.1 }
     h
 }
 
 /// Draws what `note_h` measured.
-pub fn note(s: State, body: str, mut v: ui.View<Msg>) {
-    let lines = s.note_lines(body)
+pub fn note(s: State, body: str, old: Vec<str>, mut v: ui.View<Msg>) {
+    let lines = s.note_lines(body, old)
     v.col("body", ui.Box {}) { mut v =>
         for i in 0..lines.len() {
             let (l, h) = lines[i]
+            if l.len() == 1 && l[0].sign != 0 { signed_row(mut v, i, l[0]); continue }
             if l.len() == 1 && s.pic_of(l[0], .None) is .Some(p) {
                 v.col_ix(i, ui.Box { h: .Fixed(h), justify: .Center }) { mut v => picture(mut v, 0, p, l[0], note_fit(p, l[0].ask, s.note_w() - 24.0), .None) }
             } else { run_line(mut v, i, [pic_text(r) for r in l], NOTE_LINE_H, Look {}) }

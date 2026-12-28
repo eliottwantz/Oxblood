@@ -1,0 +1,255 @@
+/// Ways to read a diff: two columns side by side, and one without what only changed in whitespace.
+namespace oxblood
+
+/// A split row without a line on one side.
+pub const NO_LINE: u64 = 0xFFFF_FFFF
+/// Added to a row's number, it means the row's right half.
+pub const RIGHT_HALF: u64 = 0x1_0000_0000
+/// The number and sign before the text of a half.
+pub const HALF_GUTTER: f32 = 60.0
+/// Narrower than this, two columns have no room for code.
+const SPLIT_MIN: f32 = 620.0
+
+pub fn State.is_split(s: State) -> bool { s.prefs.split && s.diff_w() >= SPLIT_MIN }
+pub fn State.half_w(s: State) -> f32 { s.diff_w() / 2.0 }
+
+/// The line that `row` shows, in the half it names.
+pub fn State.line_of(s: State, row: u64) -> Option<u64> {
+    let r = row % RIGHT_HALF
+    if r >= s.rows.len() { return .None }
+    match s.rows[r] {
+        .Code { line, .. } => .Some(line)
+        .Pair { left, right, .. } => { let l = if row >= RIGHT_HALF { right } else { left }; if l == NO_LINE { .None } else { .Some(l) } }
+        _ => .None
+    }
+}
+
+/// The diff's row at a point of the list, and in two columns which half of it.
+pub fn State.spot_at(s: State, x: f32, y: f32) -> Option<u64> {
+    let r = s.row_at(y) ?? return .None
+    .Some(if s.rows[r] is .Pair { .. } && x >= s.half_w() { r + RIGHT_HALF } else { r })
+}
+
+/// Which lines go beside each other, in order: unchanged ones with themselves, and the removed ones of
+/// an edit with the added ones. A line across both sides is on its own, at the left.
+pub fn pair_lines(lines: Vec<Line>) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let i: u64 = 0
+    while i < lines.len() {
+        match lines[i].kind {
+            .Context => { out.push((i, i)); i += 1 }
+            .Hunk | .Meta => { out.push((i, NO_LINE)); i += 1 }
+            _ => {
+                let gone: Vec<u64> = []
+                let come: Vec<u64> = []
+                // "No newline" notes can sit between the two, and go after them.
+                let notes: Vec<u64> = []
+                while i < lines.len() {
+                    if lines[i].kind is .Delete { if come.len() > 0 { break }; gone.push(i) } else if lines[i].kind is .Add { come.push(i) } else if lines[i].kind is .Meta { notes.push(i) } else { break }
+                    i += 1
+                }
+                for k in 0..std.num.max(gone.len(), come.len()) { out.push((if k < gone.len() { gone[k] } else { NO_LINE }, if k < come.len() { come[k] } else { NO_LINE })) }
+                for n in notes { out.push((n, NO_LINE)) }
+            }
+        }
+    }
+    out
+}
+
+priv fn no_space(t: str) -> str { t.replace(" ", "").replace("\u{a0}", "") }
+
+/// Which of `a` and `b` go together, as the longest run of equal lines in the same order.
+priv fn matches(a: Vec<str>, b: Vec<str>) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let (n, m) = (a.len(), b.len())
+    let head: u64 = 0
+    while head < n && head < m && a[head] == b[head] { out.push((head, head)); head += 1 }
+    let tail: u64 = 0
+    while tail < n - head && tail < m - head && a[n - 1 - tail] == b[m - 1 - tail] { tail += 1 }
+    let (p, q) = (n - head - tail, m - head - tail)
+    // Past this it would take too long, so only the ends are compared.
+    if p > 0 && q > 0 && p * q <= 250_000 {
+        let w = q + 1
+        let best: Vec<u32> = Vec.filled((p + 1) * w, 0u32)
+        for x in 0..p {
+            let i = p - 1 - x
+            for y in 0..q {
+                let j = q - 1 - y
+                best[i * w + j] = if a[head + i] == b[head + j] { best[(i + 1) * w + j + 1] + 1 } else { std.num.max(best[(i + 1) * w + j], best[i * w + j + 1]) }
+            }
+        }
+        let (i, j): (u64, u64) = (0, 0)
+        while i < p && j < q {
+            if a[head + i] == b[head + j] { out.push((head + i, head + j)); i += 1; j += 1 } else if best[(i + 1) * w + j] >= best[i * w + j + 1] { i += 1 } else { j += 1 }
+        }
+    }
+    for k in 0..tail { out.push((n - tail + k, m - tail + k)) }
+    out
+}
+
+/// The diff without edits that only touch whitespace: such a line counts as unchanged, and a hunk
+/// with nothing else in it goes away.
+pub fn calm(lines: Vec<Line>) -> Vec<Line> {
+    let flat: Vec<Line> = []
+    let i: u64 = 0
+    while i < lines.len() {
+        if !(lines[i].kind is .Delete) { flat.push(lines[i].clone()); i += 1; continue }
+        let gone = i
+        while i < lines.len() && lines[i].kind is .Delete { i += 1 }
+        let come = i
+        while i < lines.len() && lines[i].kind is .Add { i += 1 }
+        let a: Vec<str> = [no_space(lines[k].text) for k in gone..come]
+        let b: Vec<str> = [no_space(lines[k].text) for k in come..i]
+        let pairs = matches(a, b)
+        pairs.push((a.len(), b.len()))
+        let (x, y): (u64, u64) = (0, 0)
+        for p in pairs {
+            while x < p.0 { flat.push(Line { mark_from: 0, mark_to: 0, ..lines[gone + x].clone() }); x += 1 }
+            while y < p.1 { flat.push(Line { mark_from: 0, mark_to: 0, ..lines[come + y].clone() }); y += 1 }
+            if p.0 >= a.len() || p.1 >= b.len() { continue }
+            flat.push(Line { kind: .Context, old: lines[gone + x].old, mark_from: 0, mark_to: 0, ..lines[come + y].clone() })
+            x += 1
+            y += 1
+        }
+    }
+    // Then the hunks left with nothing.
+    let out: Vec<Line> = []
+    let at: u64 = 0
+    while at < flat.len() {
+        let end = at + 1
+        while end < flat.len() && !(flat[end].kind is .Hunk) { end += 1 }
+        let changed = false
+        for k in at..end { if flat[k].kind is .Add || flat[k].kind is .Delete { changed = true } }
+        if changed { for k in at..end { out.push(flat[k].clone()) } }
+        at = end
+    }
+    mark_edits(mut out)
+    out
+}
+
+// ---- Suggested changes ----
+
+/// The lines a comment is about, as they are now. Empty when they aren't on the page.
+pub fn State.lines_at(s: State, path: str, start: u64, line: u64) -> Vec<str> {
+    for i in 0..s.files.len() {
+        let f = s.files[i]
+        if f.path != path { continue }
+        let raw: Vec<str> = [l.clone() for l in (f.patch ?? "").split("\n")]
+        let out: Vec<str> = []
+        for l in f.lines { if l.new >= start && l.new <= line && (l.kind is .Add || l.kind is .Context) { out.push(raw_line(raw, l)) } }
+        return if out.len() == line - start + 1 { out } else { [] }
+    }
+    []
+}
+
+/// The lines the open comment would replace, when it can suggest a change to them.
+pub fn State.can_suggest(s: State) -> Option<Vec<str>> {
+    let at: Option<(str, u64, u64)> = match s.target {
+        .Some(.New { path, side: .Right, line, start }) => .Some((path.clone(), if start > 0 { start } else { line }, line))
+        .Some(.Edit { ix }) => {
+            let i = s.draft_set() ?? return .None
+            if ix >= s.book.sets[i].comments.len() { return .None }
+            let d = s.book.sets[i].comments[ix]
+            if d.side == "RIGHT" { .Some((d.path.clone(), if d.start > 0 { d.start } else { d.line }, d.line)) } else { .None }
+        }
+        _ => .None
+    }
+    let p = at ?? return .None
+    let lines = s.lines_at(p.0, p.1, p.2)
+    if lines.is_empty() || s.box.text.contains("```suggestion") { .None } else { .Some(lines) }
+}
+
+/// Puts the commented lines in the box, for you to change into what they should be.
+pub fn State.suggest(mut s: State) {
+    let lines = s.can_suggest() ?? return
+    let code = join_lines(lines)
+    let fence: str = "```"
+    while code.contains(fence) { fence.push("`") }
+    let lead: str = if s.box.text.is_empty() || s.box.text.ends_with("\n") { "" } else { "\n" }
+    let cols = s.box_cols()
+    s.box.apply(.Insert("$lead${fence}suggestion\n$code\n$fence\n"), cols)
+    // The caret goes to the end of the code.
+    for _i in 0..fence.len() + 2 { s.box.apply(.Left { extend: false }, cols) }
+}
+
+/// A comment's text as rows: suggested changes as a small diff against `old`, and the rest by `flow`.
+pub fn suggestion_rows(body: str, old: Vec<str>, cols: u64, flow: |str| -> Vec<Vec<Run>>) -> Vec<Vec<Run>> {
+    if !body.contains("```suggestion") { return flow(body) }
+    let out: Vec<Vec<Run>> = []
+    let said: str = ""
+    let fence: str = ""
+    for l in body.replace("\r", "").split("\n") {
+        let t = l.trim()
+        if fence.is_empty() {
+            let n: u64 = 0
+            while n < t.len() && t.byte(n) == '`' { n += 1 }
+            if n >= 3 && t[n..] == "suggestion" {
+                if !said.trim().is_empty() { for x in flow(said.trim()) { out.push(x.clone()) } }
+                said = ""
+                fence = t[0..n].clone()
+                out.push([Run { code: false, text: "Suggested change", sign: 'h' }])
+                for o in old { for r in signed(o, '-', cols) { out.push(r.clone()) } }
+            } else { said.push(l); said.push("\n") }
+            continue
+        }
+        if t == fence { fence = ""; continue }
+        for r in signed(l, '+', cols) { out.push(r.clone()) }
+    }
+    if !said.trim().is_empty() { for x in flow(said.trim()) { out.push(x.clone()) } }
+    out
+}
+
+priv fn signed(l: str, sign: u8, cols: u64) -> Vec<Vec<Run>> {
+    let t = expand_tabs(l)
+    [[Run { code: true, text: t[r.0..r.1].clone(), sign }] for r in wrap_cols(t, 0, t.len(), cols)]
+}
+
+/// Draws one of the rows with a sign.
+pub fn signed_row(mut v: ui.View<Msg>, ix: u64, r: Run) {
+    if r.sign == 'h' { v.row_ix(ix, ui.Box { h: .Fixed(NOTE_LINE_H), align: .Center }) { mut v => say(mut v, "t", r.text, 11.5, ui.FACE_SEMIBOLD, FAINT) }; return }
+    let add = r.sign == '+'
+    v.row_ix(ix, ui.Box { h: .Fixed(NOTE_LINE_H), align: .Center, style: v.style(ui.Style { bg: .Some(rgb(if add { ADDED } else { GONE })), clip_children: true }) }) { mut v =>
+        v.text_box("s", if add { "+" } else { "−" }, .Fixed(20.0), .Hug, v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_MONO, .Center), color: .Some(rgb(if add { GREEN } else { RED })) }))
+        say(mut v, "t", r.text, 12.0, ui.FACE_MONO, TEXT)
+    }
+}
+
+// ---- Drawing two columns ----
+
+/// A button that stays lit while what it does is on. `label` is also its command's.
+pub fn lit_button(mut v: ui.View<Msg>, key: str, symbol: str, label: str, on: bool, move msg: Msg) {
+    let st = v.style(ui.Style { radius: 6.0, bg: .Some(if on { rgb(BLOOD).with_alpha(0.3) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.36) } else { rgb(RAISED) }) })
+    v.row(key, ui.Box { w: .Fixed(28.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, label)
+        v.system_symbol("s", symbol, 20.0, 13.5, 2, .Color { color: rgb(if on { TEXT } else { MUTED }) })
+    }
+    tip(mut v, label, label)
+}
+
+@derive(Copy) priv struct Half { line: u64, from: u64, to: u64, first: bool, right: bool }
+
+priv fn half(s: State, h: Half, hot: bool, g: Grid, mut v: ui.View<Msg>) {
+    let w = if h.right { s.diff_w() - s.half_w() - 1.0 } else { s.half_w() }
+    let key: str = if h.right { "r" } else { "l" }
+    if h.line == NO_LINE { v.rect(key, ui.Box { w: .Fixed(w), h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(rgb(PANEL)) }) }); return }
+    let l = s.files[s.file].lines[h.line]
+    let picked = if s.drag is .Some(d) { h.line >= std.num.min(d.0, d.1) && h.line <= std.num.max(d.0, d.1) } else { false }
+    let look = line_look(l.kind)
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(line_fill(look.bg, if picked { .Picked } else if hot && s.is_open() { .Hot } else { .Dark })), clip_children: true }) }) { mut v =>
+        let num = v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Right), color: .Some(rgb(if picked || hot { MUTED } else { 0x625A65 })) })
+        let n = if h.right { l.new } else { l.old }
+        v.text_box("n", if h.first && n > 0 { "$n" } else { "" }, .Fixed(42.0), .Fixed(g.h), num)
+        v.text_box("g", if h.first { look.sign } else { "" }, .Fixed(18.0), .Fixed(g.h), v.style(ui.Style { font: ui.Font.aligned(g.size, ui.FACE_MONO, .Center), color: .Some(rgb(look.ink)) }))
+        code_text(l, h.from, h.to, g, look.mark, mut v)
+    }
+}
+
+pub fn pair_row(s: State, r: u64, row: Row, g: Grid, mut v: ui.View<Msg>) {
+    let .Pair { left, lf, lt, right, rf, rt, first } = row else { return }
+    v.row_ix(r, ui.Box { h: .Fixed(g.h) }) { mut v =>
+        half(s, Half { line: left, from: lf, to: lt, first, right: false }, s.hover == .Some(r), g, mut v)
+        rule_v(mut v, "m")
+        half(s, Half { line: right, from: rf, to: rt, first, right: true }, s.hover == .Some(r + RIGHT_HALF), g, mut v)
+    }
+}

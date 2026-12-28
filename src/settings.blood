@@ -27,6 +27,10 @@ pub struct Prefs {
     pub commits: bool = true
     /// Points of the code's text.
     pub code_size: u64 = 12
+    /// Diffs have the old and new version side by side.
+    pub split: bool = false
+    /// Diffs leave out what only changed in whitespace.
+    pub calm: bool = false
     /// A pull request opens on Files.
     pub files_first: bool = false
     /// Marking a file viewed goes to the next one.
@@ -177,6 +181,8 @@ pub enum PrefOp {
     Tree
     Commits
     CodeSize(u64)
+    Split(bool)
+    Calm(bool)
     FilesFirst(bool)
     NextFile
     BigDiffs
@@ -212,6 +218,8 @@ pub fn Prefs.change(mut p: Prefs, op: PrefOp) {
         .Tree => p.tree = !p.tree
         .Commits => p.commits = !p.commits
         .CodeSize(n) => p.code_size = n
+        .Split(on) => p.split = on
+        .Calm(on) => p.calm = on
         .FilesFirst(on) => p.files_first = on
         .NextFile => p.next_file = !p.next_file
         .BigDiffs => p.big_diffs = !p.big_diffs

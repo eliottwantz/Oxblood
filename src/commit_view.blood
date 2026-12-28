@@ -97,7 +97,7 @@ priv fn commit_head(s: State, repo: str, c: CommitInfo, mut v: ui.View<Msg>) {
         let h = s.body_h()
         if h > 0.0 {
             v.row("gap", ui.Box { h: .Fixed(5.0) }) { _v => }
-            v.scroll("body", ui.Box { h: .Fixed(h) }) { mut v => note(s, c.body(), mut v) }
+            v.scroll("body", ui.Box { h: .Fixed(h) }) { mut v => note(s, c.body(), [], mut v) }
             v.row("gap2", ui.Box { h: .Fixed(5.0) }) { _v => }
         }
         v.row("m", ui.Box { h: .Fixed(28.0), gap: 7.0, align: .Center }) { mut v =>

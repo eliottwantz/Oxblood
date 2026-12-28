@@ -79,6 +79,7 @@ namespace oxblood
     pub is_outdated: bool = false
     pub path: str = ""
     pub line: Option<u64> = .None
+    pub start_line: Option<u64> = .None
     pub side: str = "RIGHT"
     pub comments: Comments = Comments {}
 }

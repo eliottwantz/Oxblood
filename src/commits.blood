@@ -112,7 +112,7 @@ const BODY_MAX: f32 = 126.0
 pub fn State.body_h(s: State) -> f32 {
     let .Some(c) = s.commit.info else { return 0.0 }
     let body = c.body()
-    if body.is_empty() { 0.0 } else { std.num.min<f32>(s.note_h(body), BODY_MAX) }
+    if body.is_empty() { 0.0 } else { std.num.min<f32>(s.note_h(body, []), BODY_MAX) }
 }
 pub fn State.commit_h(s: State) -> f32 { let b = s.body_h(); if b > 0.0 { HEAD_MIN + b + 10.0 } else { HEAD_MIN } }
 

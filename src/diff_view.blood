@@ -104,6 +104,20 @@ pub fn code_text(l: Line, from: u64, to: u64, g: Grid, mark: u32, mut v: ui.View
     }
 }
 
+/// The background of a line, behind the words that changed, its sign and that one's color.
+pub struct LineLook { pub bg: u32, pub mark: u32, pub sign: str, pub ink: u32 }
+pub fn line_look(k: LineKind) -> LineLook {
+    match k {
+        .Add => LineLook { bg: ADDED, mark: 0x1F5A3E, sign: "+", ink: GREEN }
+        .Delete => LineLook { bg: GONE, mark: 0x74283A, sign: "−", ink: RED }
+        _ => LineLook { bg: BG, mark: BG, sign: "", ink: FAINT }
+    }
+}
+
+/// A line that's picked, under the pointer, or neither.
+@derive(Copy) pub enum Glow { Dark, Hot, Picked }
+pub fn line_fill(bg: u32, glow: Glow) -> ui.Color { if glow is .Picked { ui.Color.over_srgb(rgb(bg), rgb(AMBER), 0.2) } else if glow is .Hot { ui.Color.over_srgb(rgb(bg), rgb(0xFFFFFF), 0.06) } else { rgb(bg) } }
+
 priv fn code_row(s: State, r: u64, line: u64, from: u64, to: u64, first: bool, g: Grid, mut v: ui.View<Msg>) {
     let l = s.files[s.file].lines[line]
     if l.kind is .Hunk {
@@ -114,19 +128,15 @@ priv fn code_row(s: State, r: u64, line: u64, from: u64, to: u64, first: bool, g
     }
     let picked = if s.drag is .Some(d) { line >= std.num.min(d.0, d.1) && line <= std.num.max(d.0, d.1) } else { false }
     let hot = s.hover == .Some(r) && s.is_open()
-    let (bg, mark, sign, ink): (u32, u32, str, u32) = match l.kind {
-        .Add => (0x12281F, 0x1F5A3E, "+", GREEN)
-        .Delete => (0x33161C, 0x74283A, "−", RED)
-        _ => (BG, BG, "", FAINT)
-    }
-    let fill = if picked { ui.Color.over_srgb(rgb(bg), rgb(AMBER), 0.2) } else if hot { ui.Color.over_srgb(rgb(bg), rgb(0xFFFFFF), 0.06) } else { rgb(bg) }
+    let look = line_look(l.kind)
+    let fill = line_fill(look.bg, if picked { .Picked } else if hot { .Hot } else { .Dark })
     v.row_ix(r, ui.Box { h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(fill), clip_children: true }) }) { mut v =>
         let num = v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Right), color: .Some(rgb(if picked || hot { MUTED } else { 0x625A65 })) })
         v.text_box("o", if first && l.old > 0 { "${l.old}" } else { "" }, .Fixed(42.0), .Fixed(g.h), num)
         v.text_box("n", if first && l.new > 0 { "${l.new}" } else { "" }, .Fixed(42.0), .Fixed(g.h), num)
-        let sg = v.style(ui.Style { font: ui.Font.aligned(g.size, ui.FACE_MONO, .Center), color: .Some(rgb(ink)) })
-        v.text_box("g", if first { sign } else { "" }, .Fixed(28.0), .Fixed(g.h), sg)
-        if l.kind is .Meta { say(mut v, "meta", l.text, 11.5, ui.FACE_REGULAR, FAINT) } else { code_text(l, from, to, g, mark, mut v) }
+        let sg = v.style(ui.Style { font: ui.Font.aligned(g.size, ui.FACE_MONO, .Center), color: .Some(rgb(look.ink)) })
+        v.text_box("g", if first { look.sign } else { "" }, .Fixed(28.0), .Fixed(g.h), sg)
+        if l.kind is .Meta { say(mut v, "meta", l.text, 11.5, ui.FACE_REGULAR, FAINT) } else { code_text(l, from, to, g, look.mark, mut v) }
     }
 }
 
@@ -140,6 +150,7 @@ priv fn thread_row(s: State, r: u64, t: Thread, mut v: ui.View<Msg>) {
     v.col_ix(r, ui.Box { h: .Fixed(h), pad: ui.Insets { left: 56.0, top: 4.0, right: 16.0, bottom: 4.0 } }) { mut v =>
         v.col("card", ui.Box { w: .Fixed(s.note_w()), h: .Fixed(h - 8.0), style: v.style(note_card(if t.is_resolved { LINE } else { 0x4A4150 })) }) { mut v =>
             if open {
+                let old = s.thread_old(t)
                 for i in 0..t.comments.nodes.len() {
                     let c = t.comments.nodes[i]
                     v.col_ix(i, ui.Box { pad: ui.Insets { bottom: 10.0 } }) { mut v =>
@@ -149,7 +160,7 @@ priv fn thread_row(s: State, r: u64, t: Thread, mut v: ui.View<Msg>) {
                             say(mut v, "t", ago(s.now, c.created_at), 11.0, ui.FACE_REGULAR, FAINT)
                             if i == 0 && t.is_outdated { pill(mut v, "old", "Outdated", AMBER) }
                         }
-                        note(s, plain_body(c.body), mut v)
+                        note(s, plain_body(c.body), old, mut v)
                     }
                 }
             }
@@ -177,7 +188,7 @@ priv fn draft_row(s: State, r: u64, ix: u64, d: Draft, mut v: ui.View<Msg>) {
                 say(mut v, "n", "Not sent yet", 12.0, ui.FACE_SEMIBOLD, RED)
                 if d.start > 0 { say(mut v, "rng", "lines ${d.start}–${d.line}", 11.0, ui.FACE_REGULAR, FAINT) }
             }
-            note(s, d.body, mut v)
+            note(s, d.body, s.draft_old(d), mut v)
             v.space()
             v.row("act", ui.Box { h: .Fixed(28.0), gap: 6.0, align: .Center }) { mut v =>
                 push(mut v, "ed", "Edit", .Soft, true, .EditDraft(ix))
@@ -195,6 +206,7 @@ priv fn diff_list(s: State, mut v: ui.View<Msg>) {
             for r in at.first..std.num.min(at.end, s.rows.len()) {
                 match s.rows[r] {
                     .Code { line, from, to, first } => code_row(s, r, line, from, to, first, g, mut v)
+                    .Pair { .. } => pair_row(s, r, s.rows[r], g, mut v)
                     .Thread(t) => if s.detail is .Some(d) { if t < d.threads.nodes.len() { thread_row(s, r, d.threads.nodes[t], mut v) } }
                     .Draft(k) => if s.draft_set() is .Some(i) { if k < s.book.sets[i].comments.len() { draft_row(s, r, k, s.book.sets[i].comments[k], mut v) } }
                 }
@@ -204,13 +216,13 @@ priv fn diff_list(s: State, mut v: ui.View<Msg>) {
     v.on_input { move ev =>
         match ev.kind {
             .Wheel { dy, .. } => .Send(.Wheel(dy))
-            .Down { .. } if asks_menu(ev) => if s.row_at(ev.y) is .Some(r) { .Send(menu_msg(ev, .Row(r))) } else { .Pass }
-            .Down { button: .Left, .. } => match s.row_at(ev.y) {
-                .Some(r) => if s.rows[r] is .Code { .. } { .Send(.Press { row: r, extend: ev.mods.shift }) } else { .Pass }
+            .Down { .. } if asks_menu(ev) => if s.spot_at(ev.x, ev.y) is .Some(r) { .Send(menu_msg(ev, .Row(r))) } else { .Pass }
+            .Down { button: .Left, .. } => match s.spot_at(ev.x, ev.y) {
+                .Some(r) => if s.line_of(r) is .Some(_) { .Send(.Press { row: r, extend: ev.mods.shift }) } else { .Pass }
                 .None => .Pass
             }
             .Move => {
-                let r = s.row_at(ev.y)
+                let r = s.spot_at(ev.x, ev.y)
                 if s.pressing { if r is .Some(row) { return .Send(.Drag { row }) } }
                 if r == s.hover { return .Pass }
                 .Send(.Hover(r))
@@ -243,6 +255,7 @@ pub fn dock(s: State, mut v: ui.View<Msg>) {
     v.col("dock", ui.Box { h: .Fixed(DOCK_H), gap: 8.0, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(16.0, 10.0) }) }) { mut v =>
         v.key(.Enter, ui.Mods { cmd: true }, .SaveComment)
         v.key(.Escape, ui.Mods {}, .CancelComment)
+        if s.can_suggest() is .Some(_) { v.key(ui.KeyIn.Char { ch: 'g' }, ui.Mods { cmd: true }, .Suggest) }
         v.row("top", ui.Box { h: .Fixed(18.0), align: .Center }) { mut v =>
             say(mut v, "t", dock_title(s), 12.5, ui.FACE_SEMIBOLD, TEXT)
         }
@@ -256,6 +269,10 @@ pub fn dock(s: State, mut v: ui.View<Msg>) {
             }
             push(mut v, "cancel", "Cancel", .Quiet, !s.sending, .CancelComment)
             v.space()
+            if s.can_suggest() is .Some(_) {
+                push(mut v, "sug", "Suggest a change", .Quiet, !s.sending, .Suggest)
+                tip(mut v, "Put the code in the box and change it into what it should be (⌘G)", "")
+            }
             say(mut v, "tip", if reply || talk { "⌘↩ to send" } else { "⌘↩ to add" }, 11.0, ui.FACE_REGULAR, FAINT)
         }
     }
@@ -275,10 +292,12 @@ pub fn files_tab(s: State, mut v: ui.View<Msg>) {
             let f = s.files[s.file]
             v.row("bar", ui.Box { h: .Fixed(BAR_H), gap: 10.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(16.0, 0.0) }) }) { mut v =>
                 let name: str = if f.old_path.is_empty() { f.path.clone() } else { "${f.old_path} → ${f.path}" }
-                clipped(mut v, "p", name, s.diff_w() - 260.0, 12.5, ui.FACE_MEDIUM, TEXT)
+                clipped(mut v, "p", name, s.diff_w() - 330.0, 12.5, ui.FACE_MEDIUM, TEXT)
                 say(mut v, "a", "+${f.additions}", 12.0, ui.FACE_MEDIUM, GREEN)
                 say(mut v, "d", "−${f.deletions}", 12.0, ui.FACE_MEDIUM, RED)
                 v.space()
+                lit_button(mut v, "ws", "paragraphsign", if s.prefs.calm { "Show whitespace changes" } else { "Hide whitespace changes" }, s.prefs.calm, .Pref(.Calm(!s.prefs.calm)))
+                lit_button(mut v, "split", "rectangle.split.2x1", if s.prefs.split { "Show diffs in one column" } else { "Show diffs side by side" }, s.prefs.split, .Pref(.Split(!s.prefs.split)))
                 if s.in_commit() {
                     if f.status != "removed" {
                         push(mut v, "view", "View file", .Soft, true, code_at(s.commit.repo, s.commit.oid, f.path))
@@ -304,6 +323,11 @@ pub fn files_tab(s: State, mut v: ui.View<Msg>) {
                         say(mut v, "t", "Nothing to show: binary, renamed or empty", 13.0, ui.FACE_REGULAR, MUTED)
                         push(mut v, "web", "Open on GitHub", .Soft, true, .OpenInBrowser)
                     }
+                }
+            } else if s.rows.is_empty() && s.prefs.calm && f.additions + f.deletions > 0 {
+                v.col("calm", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
+                    say(mut v, "t", "Only whitespace changed here", 13.0, ui.FACE_REGULAR, MUTED)
+                    push(mut v, "b", "Show whitespace changes", .Soft, true, .Pref(.Calm(false)))
                 }
             } else { diff_list(s, mut v) }
             if !(s.target is .None) && !(s.target is .Some(.Talk)) { dock(s, mut v) }

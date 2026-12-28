@@ -83,6 +83,10 @@ pub fn settings_page(s: State, mut v: ui.View<Msg>) {
             setting(mut v, "commits", "Last commit of each file", "In the list of files. GitHub takes a second or more to answer.") { mut v => toggle(mut v, "Last commit of each file", p.commits, .Pref(.Commits)) }
             rule(mut v, "r3")
             setting(mut v, "size", "Code text size", "Files, diffs and logs.") { mut v => choices(mut v, [("$n", p.code_size == n, .Pref(.CodeSize(n))) for n in CODE_SIZES]) }
+            rule(mut v, "r4")
+            setting(mut v, "split", "Diffs", "Side by side needs a wide window.") { mut v => choices(mut v, [("One column", !p.split, .Pref(.Split(false))), ("Side by side", p.split, .Pref(.Split(true)))]) }
+            rule(mut v, "r5")
+            setting(mut v, "calm", "Hide whitespace changes", "Lines that differ only in spaces count as unchanged.") { mut v => toggle(mut v, "Hide whitespace changes", p.calm, .Pref(.Calm(!p.calm))) }
         }
         group(mut v, "prs", "Pull requests") { mut v =>
             setting(mut v, "first", "Open on", "") { mut v => choices(mut v, [("Overview", !p.files_first, .Pref(.FilesFirst(false))), ("Files", p.files_first, .Pref(.FilesFirst(true)))]) }

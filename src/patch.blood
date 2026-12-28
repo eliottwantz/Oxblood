@@ -15,6 +15,17 @@ pub struct Line {
     /// The bytes that differ from the paired line of an edit; empty when `mark_from == mark_to`.
     pub mark_from: u64 = 0
     pub mark_to: u64 = 0
+    /// Which line of the patch it's from.
+    pub src: u64 = 0
+}
+
+/// A line as it is in the file, from the patch's own `raw` lines. The parsed one has its tabs expanded.
+pub fn raw_line(raw: Vec<str>, l: Line) -> str { if l.src < raw.len() && raw[l.src].len() > 0 { raw[l.src][1..].clone() } else { l.text.clone() } }
+
+/// The line is the one with this number on this side.
+pub fn Line.holds(l: Line, side: Side, n: u64) -> bool {
+    if n == 0 { return false }
+    if side is .Left { l.old == n && (l.kind is .Delete || l.kind is .Context) } else { l.new == n && (l.kind is .Add || l.kind is .Context) }
 }
 
 /// The side and number GitHub anchors a comment on this line to.
@@ -85,7 +96,7 @@ priv fn mark_pair(mut a: Line, mut b: Line) {
     b.mark_to = b.text.len() - tail
 }
 
-priv fn mark_edits(mut lines: Vec<Line>) {
+pub fn mark_edits(mut lines: Vec<Line>) {
     let i: u64 = 0
     while i < lines.len() {
         if !(lines[i].kind is .Delete) { i += 1; continue }
@@ -130,6 +141,7 @@ pub fn parse_patch(patch: str, lang: str) -> Vec<Line> {
     let lex_old = syntax.start(lang)
     let lex_new = syntax.start(lang)
     let at: u64 = 0
+    let src: u64 = 0
     while at < patch.len() {
         let end = patch.find_from("\n", at) ?? patch.len()
         let sign: u8 = if end > at { patch.byte(at) } else { ' ' }
@@ -140,30 +152,31 @@ pub fn parse_patch(patch: str, lang: str) -> Vec<Line> {
                 lex_old.reset()
                 lex_new.reset()
             }
-            out.push(Line { kind: .Hunk, text: expand_tabs(patch[at..end].clone()) })
+            out.push(Line { kind: .Hunk, src, text: expand_tabs(patch[at..end].clone()) })
         } else if sign == '\\' {
-            out.push(Line { kind: .Meta, text: "No newline at end of file" })
+            out.push(Line { kind: .Meta, src, text: "No newline at end of file" })
         } else {
             let text = expand_tabs(patch[std.num.min(at + 1, end)..end].clone())
             let spans: Vec<syntax.Span> = []
             if sign == '-' {
                 syntax.lex_line(mut lex_old, text, mut spans)
-                out.push(Line { kind: .Delete, old, text: move text, spans: move spans })
+                out.push(Line { kind: .Delete, src, old, text: move text, spans: move spans })
                 old += 1
             } else if sign == '+' {
                 syntax.lex_line(mut lex_new, text, mut spans)
-                out.push(Line { kind: .Add, new, text: move text, spans: move spans })
+                out.push(Line { kind: .Add, src, new, text: move text, spans: move spans })
                 new += 1
             } else {
                 syntax.lex_line(mut lex_old, text, mut spans)
                 spans.clear()
                 syntax.lex_line(mut lex_new, text, mut spans)
-                out.push(Line { kind: .Context, old, new, text: move text, spans: move spans })
+                out.push(Line { kind: .Context, src, old, new, text: move text, spans: move spans })
                 old += 1
                 new += 1
             }
         }
         at = end + 1
+        src += 1
     }
     mark_edits(mut out)
     out
@@ -219,8 +232,9 @@ pub fn split_diff(diff: str) -> Vec<(str, str)> {
     out
 }
 
-/// Columns a character takes: two for East Asian wide characters and emoji.
+/// Columns a character takes: two for East Asian wide characters, emoji and, in a text box, tabs.
 pub fn char_cols(c: u32) -> u64 {
+    if c == '\t' { return 2 }
     if c < 0x1100 { return 1 }
     if c <= 0x115F || (c >= 0x2E80 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF)
         || (c >= 0xFE30 && c <= 0xFE4F) || (c >= 0xFF00 && c <= 0xFF60) || (c >= 0x1F300 && c <= 0x1FAFF)

@@ -16,6 +16,8 @@ pub struct Run {
     /// The address of the picture this is, or "". Then `text` says what it shows.
     pub pic: str = ""
     pub ask: PicSize = PicSize {}
+    /// A line of a suggested change: `+`, `-`, or `h` for what's written above it.
+    pub sign: u8 = 0
 }
 
 priv fn Run.like(a: Run, b: Run) -> bool { a.code == b.code && a.bold == b.bold && a.link == b.link && a.pic.is_empty() && b.pic.is_empty() }

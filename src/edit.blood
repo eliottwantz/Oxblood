@@ -141,11 +141,11 @@ priv fn Edit.splice(mut e: Edit, lo: u64, hi: u64, with: str, typing: bool) {
     e.typing = typing
 }
 
-/// Line breaks as `\n`, tabs as two spaces, and no other control characters.
+/// Line breaks as `\n`, and no control characters besides tabs, which are drawn as two spaces.
 priv fn clean(s: str) -> str {
     let out: str = ""
     for c in s.chars() {
-        if c == '\t' { out.push("  ") } else if c == '\n' || (c >= 32 && c != 127) { out.push_char(c) }
+        if c == '\t' || c == '\n' || (c >= 32 && c != 127) { out.push_char(c) }
     }
     out
 }

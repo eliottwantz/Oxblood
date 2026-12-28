@@ -156,6 +156,7 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
             out.push(Cmd { label: "Next file", key: plain('j'), msg: .StepFile { down: true } })
             out.push(Cmd { label: "Previous file", key: plain('k'), msg: .StepFile { down: false } })
             if s.tab == 1 && s.file < s.files.len() {
+                for c in s.diff_cmds() { out.push(c.clone()) }
                 let f = s.files[s.file]
                 out.push(Cmd { key: plain('v'), ..viewed_cmd(f, .ToggleViewed) })
                 out.push(Cmd { key: cmd_shift('p'), ..copy("Copy file path", "the path", f.path.clone()) })
@@ -250,14 +251,13 @@ priv fn State.line_range(s: State, line: u64) -> (u64, u64) {
     (line, line)
 }
 
-/// A line as it is in the file. The parsed one has its tabs expanded.
+/// The code of some lines, as it is in the file.
 priv fn raw_lines(f: File, lo: u64, hi: u64) -> Vec<str> {
     let raw: Vec<str> = [l.clone() for l in (f.patch ?? "").split("\n")]
     let out: Vec<str> = []
     for i in lo..hi + 1 {
         if i >= f.lines.len() || f.lines[i].kind is .Hunk || f.lines[i].kind is .Meta { continue }
-        let same = i < raw.len() && raw[i].len() > 0
-        out.push(if same { raw[i][1..].clone() } else { f.lines[i].text.clone() })
+        out.push(raw_line(raw, f.lines[i]))
     }
     out
 }
@@ -270,11 +270,12 @@ pub fn join_lines(ls: Vec<str>) -> str {
 
 priv fn State.row_items(s: State, r: u64) -> Vec<Cmd> {
     let .Some(page) = s.diff_page() else { return [] }
-    if r >= s.rows.len() || s.file >= s.files.len() { return [] }
+    if r % RIGHT_HALF >= s.rows.len() || s.file >= s.files.len() { return [] }
     let f = s.files[s.file]
     let out: Vec<Cmd> = []
-    match s.rows[r] {
-        .Code { line, .. } => {
+    match s.rows[r % RIGHT_HALF] {
+        .Code { .. } | .Pair { .. } => {
+            let line = s.line_of(r) ?? return []
             let at = f.lines[line].anchor()
             if at is .Some((side, n)) && s.is_open() { out.push(Cmd { label: "Comment on this line", msg: .CommentAt { path: f.path.clone(), side, line: n } }) }
             let (lo, hi) = s.line_range(line)
@@ -314,6 +315,14 @@ priv fn said_items(url: str, body: str) -> Vec<Cmd> {
     if !body.trim().is_empty() { out.push(copy("Copy text", "the comment", body.replace("\r", ""))) }
     if !url.is_empty() { out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(url.clone()) }) }
     out
+}
+
+/// How the open diff is read.
+pub fn State.diff_cmds(s: State) -> Vec<Cmd> {
+    [
+        Cmd { label: if s.prefs.split { "Show diffs in one column" } else { "Show diffs side by side" }, key: plain('d'), msg: .Pref(.Split(!s.prefs.split)) }
+        Cmd { label: if s.prefs.calm { "Show whitespace changes" } else { "Hide whitespace changes" }, key: plain('w'), msg: .Pref(.Calm(!s.prefs.calm)) }
+    ]
 }
 
 pub fn State.file_items(s: State, i: u64) -> Vec<Cmd> {

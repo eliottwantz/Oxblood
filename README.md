@@ -5,7 +5,9 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
 
 - **Pull requests.** The sidebar lists the ones waiting for you. Read the description, checks and
   conversations, comment on lines of a diff with syntax colors, reply to and resolve threads, then send
-  everything as one review, or send a comment right away. See its commits one by one, only what's new since
+  everything as one review, or send a comment right away.
+  Suggest a change by editing the lines in place. Read diffs in one column or side by side, with or without
+  whitespace changes. See its commits one by one, only what's new since
   you last reviewed it, and who reviews it, and ask someone to. Merge, make it a draft, close it or reopen it. A pull request in a GitHub
   stack shows the whole stack, and merging it takes the open ones below it along. Large diffs load when
   you ask for them. Unsent comments are kept on disk until you send or delete them.
@@ -101,6 +103,9 @@ In a pull request:
 | `S` | Change the status: open, draft or closed |
 | `⌘↩` | Add the comment, submit the review, or merge |
 | `Esc` | Close the comment box or panel |
+| `D` | Show diffs side by side or in one column, also in a commit |
+| `W` | Hide or show whitespace changes, also in a commit |
+| `⌘G` | Suggest a change, while writing a comment on new lines |
 | `N` | Show only what's new since your review, or all changes |
 | `C` | Write a comment on the whole pull request |
 | `A` | Ask someone to review |
@@ -134,6 +139,7 @@ and `look.blood` draw it; `prose.blood` wraps text that has inline code;
 logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code tab,
 `overview.blood` the Overview. `commits.blood` holds the history and the commit page, and `commit_view.blood` draws them. `bar_view.blood` draws the title bar,
 `since.blood` holds a pull request's commits and what's new since your review, and `people.blood` its reviewers.
+`split.blood` holds side-by-side diffs, hidden whitespace and suggested changes.
 `tip.blood` the labels on buttons, `side_view.blood` the sidebar and `settings_view.blood` the settings, which
 `settings.blood` holds.
 `account.blood` helps with signing in and looks for newer versions.
@@ -171,7 +177,8 @@ People who use the app need `gh`, signed in.
 
 - No issues, notifications, code search or profiles. `⌘O` opens the page on GitHub.
 - GitHub sends a job's log only once the job ends.
-- github.com only, and one unified diff at a time (no side-by-side view).
+- github.com only.
+- A suggested change can be read and written, but not applied: GitHub's API has no way to.
 - Conversations, reviews and viewed marks load one page each: 60 to 100, depending on the kind.
 - GitHub sends no full diff past 20,000 lines or 300 files, so a large file in a pull request that size
   can't be loaded.

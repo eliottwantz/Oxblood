@@ -73,6 +73,7 @@ pub fn State.page_cmds(s: State) -> Vec<Cmd> {
             out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
             out.push(Cmd { label: "Next file", key: plain('j'), msg: .StepFile { down: true } })
             out.push(Cmd { label: "Previous file", key: plain('k'), msg: .StepFile { down: false } })
+            for c in s.diff_cmds() { out.push(c.clone()) }
             for c in s.file_items(s.file) { out.push(Cmd { gap: false, ..c.clone() }) }
             let missing = false
             for f in s.files { if f.is_left_out() { missing = true } }

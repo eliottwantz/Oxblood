@@ -62,7 +62,7 @@ pub fn text_box(mut v: ui.View<Msg>, key: str, label: str, hint: str, e: Edit, c
                         v.rect("on", ui.Box { w: .Fixed(std.num.max<f32>(x1 - x0, 4.0)), h: .Fill, style: sel })
                     }
                 }
-                if from < to { v.text_box("t", e.text[from..to], .Fill, .Fixed(EDIT_LINE), mono) }
+                if from < to { v.text_box("t", shown_tabs(e.text[from..to]), .Fill, .Fixed(EDIT_LINE), mono) }
                 if e.text.is_empty() && e.composing.is_empty() { v.text_box("hint", hint, .Fill, .Fixed(EDIT_LINE), faint) }
                 if r == crow {
                     v.row("caret", ui.Box { h: .Fill, pad: ui.Insets { left: ccol.to_f32() * cw } }) { mut v =>
@@ -89,4 +89,11 @@ pub fn text_box(mut v: ui.View<Msg>, key: str, label: str, hint: str, e: Edit, c
     }
     v.describe(0, e.text)
     v.describe_click_label(label)
+}
+
+/// A tab takes two columns here.
+priv fn shown_tabs(s: str) -> str from {} {
+    let out: str = ""
+    for c in s.chars() { if c == '\t' { out.push("  ") } else { out.push_char(c) } }
+    out
 }

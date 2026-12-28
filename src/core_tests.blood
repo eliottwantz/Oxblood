@@ -103,7 +103,8 @@ test "editing types, selects, moves and undoes" {
     assert e.text == "héy"
     e.apply(.SelectAll, 40)
     e.apply(.Insert("a\r\nb\tc"), 40)
-    assert e.text == "a\nb  c"
+    // A tab stays one, for a suggested change to keep.
+    assert e.text == "a\nb\tc"
 }
 
 test "the caret moves between wrapped rows" {
