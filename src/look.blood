@@ -1,8 +1,7 @@
 /// Colors and the small pieces every view shares.
 namespace oxblood
 
-pub fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
-
+// Colors are named by what they are in a dark window. `rgb` in `theme.blood` gives the light one's.
 pub const BG: u32 = 0x100E11
 pub const PANEL: u32 = 0x17141A
 pub const RAISED: u32 = 0x211D25
@@ -19,18 +18,18 @@ pub const VIOLET: u32 = 0xA78BFA
 pub const ADDED: u32 = 0x12281F
 pub const GONE: u32 = 0x33161C
 
-pub fn type_style(size: f32, face: u8, color: u32) -> ui.Style {
-    ui.Style { font: ui.Font.sized(size, face), color: .Some(rgb(color)) }
+pub fn type_style(v: ui.View<Msg>, size: f32, face: u8, color: u32) -> ui.Style {
+    ui.Style { font: ui.Font.sized(size, face), color: .Some(rgb(v, color)) }
 }
 
 /// Text that hugs its content.
 pub fn say(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u32) {
-    v.text(key, text, v.style(type_style(size, face, color)))
+    v.text(key, text, v.style(type_style(v, size, face, color)))
 }
 
 /// Text that fills the width and wraps.
 pub fn para(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u32) {
-    v.text_box(key, text, .Fill, .Hug, v.style(type_style(size, face, color)))
+    v.text_box(key, text, .Fill, .Hug, v.style(type_style(v, size, face, color)))
 }
 
 /// Text cut with an ellipsis to fit `width` points, for one-line rows.
@@ -57,9 +56,9 @@ pub fn push(mut v: ui.View<Msg>, key: str, label: str, tone: Tone, on: bool, mov
         font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets.xy(12.0, 6.0), radius: 7.0, opacity: if on { 1.0 } else { 0.4 }
     }
     let st = match tone {
-        .Strong => ui.Style { bg: .Some(rgb(BLOOD)), hover_bg: .Some(rgb(0xDB2E49)), pressed_bg: .Some(rgb(0xA81830)), color: .Some(rgb(0xFFFFFF)), ..base }
-        .Soft => ui.Style { bg: .Some(rgb(RAISED)), hover_bg: .Some(rgb(0x2D2832)), pressed_bg: .Some(rgb(0x38313E)), border_w: 1.0, border: .Some(rgb(0x3A3440)), color: .Some(rgb(TEXT)), ..base }
-        .Quiet => ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)), pressed_bg: .Some(rgb(0x2D2832)), color: .Some(rgb(MUTED)), ..base }
+        .Strong => ui.Style { bg: .Some(rgb(v, BLOOD)), hover_bg: .Some(rgb(v, 0xDB2E49)), pressed_bg: .Some(rgb(v, 0xA81830)), color: .Some(rgb(v, 0xFFFFFF)), ..base }
+        .Soft => ui.Style { bg: .Some(rgb(v, RAISED)), hover_bg: .Some(rgb(v, 0x2D2832)), pressed_bg: .Some(rgb(v, 0x38313E)), border_w: 1.0, border: .Some(rgb(v, 0x3A3440)), color: .Some(rgb(v, TEXT)), ..base }
+        .Quiet => ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)), pressed_bg: .Some(rgb(v, 0x2D2832)), color: .Some(rgb(v, MUTED)), ..base }
     }
     if on { v.button_styled(key, label, v.style(st), move msg) } else {
         v.text(key, label, v.style(ui.Style { hover_bg: .None, pressed_bg: .None, ..st }))
@@ -80,19 +79,19 @@ pub fn menu_on(mut v: ui.View<Msg>, on: Spot) {
 }
 
 pub fn pill(mut v: ui.View<Msg>, key: str, text: str, color: u32) {
-    let st = v.style(ui.Style { bg: .Some(rgb(color).with_alpha(0.15)), pad: ui.Insets.xy(8.0, 3.0), corners: .Capsule })
+    let st = v.style(ui.Style { bg: .Some(rgb(v, color).with_alpha(0.15)), pad: ui.Insets.xy(8.0, 3.0), corners: .Capsule })
     v.row(key, ui.Box { w: .Hug, style: st }) { mut v => say(mut v, "t", text, 11.0, ui.FACE_MEDIUM, color) }
 }
 
 pub fn rule(mut v: ui.View<Msg>, key: str) {
-    v.rect(key, ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) })
+    v.rect(key, ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(v, LINE)) }) })
 }
 pub fn rule_v(mut v: ui.View<Msg>, key: str) {
-    v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) })
+    v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, LINE)) }) })
 }
 
 pub fn dot(mut v: ui.View<Msg>, key: str, color: u32) {
-    v.rect(key, ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { bg: .Some(rgb(color)), corners: .Circle }) })
+    v.rect(key, ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: v.style(ui.Style { bg: .Some(rgb(v, color)), corners: .Circle }) })
 }
 
 /// Someone's avatar, or until it's here their first letter on a color of its own.
@@ -102,7 +101,7 @@ pub fn face(s: State, mut v: ui.View<Msg>, key: str, login: str, size: f32) {
     let sum: u64 = 0
     for i in 0..login.len() { sum += login.byte(i).to_u64() }
     let letter = if login.is_empty() { "?" } else { login[0..1].clone() }
-    ui.kit.avatar_initials(mut v, key, letter, size, rgb(tints[sum % 6]), rgb(0xFFFFFF), .Circle)
+    ui.kit.avatar_initials(mut v, key, letter, size, rgb(v, tints[sum % 6]), rgb(v, 0xFFFFFF), .Circle)
 }
 
 /// A page that scrolls, with `w` points of it in the middle.
@@ -123,7 +122,7 @@ pub fn check_color(state: str) -> u32 {
 /// A file's icon at `ix` of `ICONS`, or a plain symbol until the icons are ready.
 pub fn file_icon(s: State, mut v: ui.View<Msg>, key: str, ix: u64, size: f32) {
     if ix < s.icons.len() && !s.icons[ix].is_none() { v.image(key, ui.Size { w: size, h: size }, s.icons[ix]); return }
-    v.system_symbol(key, match ix { 1 => "folder.fill", 2 => "folder", _ => "doc" }, size, size * 0.75, 2, .Color { color: rgb(FAINT) })
+    v.system_symbol(key, match ix { 1 => "folder.fill", 2 => "folder", _ => "doc" }, size, size * 0.75, 2, .Color { color: rgb(v, FAINT) })
 }
 
 /// Where the links of a Markdown file start from.
@@ -149,10 +148,10 @@ pub fn link_msg(url: str, base: Option<LinkBase>) -> Option<Msg> {
 /// One line from `flow`.
 pub fn run_line(mut v: ui.View<Msg>, ix: u64, line: Vec<Run>, h: f32, look: Look) {
     let (size, color) = (look.size, look.color)
-    let prose = v.style(type_style(size, look.face, color))
-    let bold = v.style(type_style(size, ui.FACE_SEMIBOLD, color))
-    let code = v.style(type_style(size - 1.0, ui.FACE_MONO, color))
-    let chip = v.style(ui.Style { bg: .Some(rgb(0x352F3B)), radius: 4.0, pad: ui.Insets.xy(CODE_PAD, 0.0) })
+    let prose = v.style(type_style(v, size, look.face, color))
+    let bold = v.style(type_style(v, size, ui.FACE_SEMIBOLD, color))
+    let code = v.style(type_style(v, size - 1.0, ui.FACE_MONO, color))
+    let chip = v.style(ui.Style { bg: .Some(rgb(v, 0x352F3B)), radius: 4.0, pad: ui.Insets.xy(CODE_PAD, 0.0) })
     v.row_ix(ix, ui.Box { h: .Fixed(h), align: .Center }) { mut v =>
         for k in 0..line.len() {
             let r = line[k]
@@ -161,12 +160,12 @@ pub fn run_line(mut v: ui.View<Msg>, ix: u64, line: Vec<Run>, h: f32, look: Look
             if r.code {
                 v.row_ix(k, ui.Box { w: .Hug, style: chip }) { mut v =>
                     if to is .Some(m) { v.on_click(m.clone()) }
-                    v.text("t", r.text, if to is .None { code } else { v.style(type_style(size - 1.0, ui.FACE_MONO, LINK)) })
+                    v.text("t", r.text, if to is .None { code } else { v.style(type_style(v, size - 1.0, ui.FACE_MONO, LINK)) })
                 }
             } else if to is .Some(m) {
-                v.row_ix(k, ui.Box { w: .Hug, style: v.style(ui.Style { radius: 3.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(LINK).with_alpha(0.18)) }) }) { mut v =>
+                v.row_ix(k, ui.Box { w: .Hug, style: v.style(ui.Style { radius: 3.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, LINK).with_alpha(0.18)) }) }) { mut v =>
                     v.on_click(m.clone())
-                    v.text("t", r.text, v.style(type_style(size, if r.bold { ui.FACE_SEMIBOLD } else { look.face }, LINK)))
+                    v.text("t", r.text, v.style(type_style(v, size, if r.bold { ui.FACE_SEMIBOLD } else { look.face }, LINK)))
                 }
             } else { v.text("$k", r.text, if r.bold { bold } else { prose }) }
         }
@@ -281,7 +280,7 @@ priv fn markdown_as(s: State, mut v: ui.View<Msg>, key: str, text: str, width: f
                 table_row(s, mut v, "r$n", clean, codes, width, usual)
             } else if clean.starts_with(">") {
                 v.row("q$n", ui.Box { gap: 10.0 }) { mut v =>
-                    v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(LINE)) }) })
+                    v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, LINE)) }) })
                     if callout(clean[1..].trim()) is .Some(name) { say(mut v, "t", name, 13.0, ui.FACE_SEMIBOLD, TEXT) } else { rich(s, mut v, "t", clean[1..].trim(), codes, width - 13.0, Look { color: MUTED, ..usual.clone() }) }
                 }
             } else {
@@ -313,12 +312,12 @@ pub fn task_of(item: str) -> Option<(bool, str)> {
 /// A task's checkbox. It only shows the state: ticking it would edit the description.
 pub fn check_box(mut v: ui.View<Msg>, key: str, done: bool) {
     let st = v.style(ui.Style {
-        radius: 4.0, border_w: if done { 0.0 } else { 1.5 }, border: if done { .None } else { .Some(rgb(0x5A5061)) }
-        bg: .Some(if done { rgb(BLOOD) } else { rgb(BG) })
+        radius: 4.0, border_w: if done { 0.0 } else { 1.5 }, border: if done { .None } else { .Some(rgb(v, 0x5A5061)) }
+        bg: .Some(if done { rgb(v, BLOOD) } else { rgb(v, BG) })
     })
     v.stack(key, ui.Box { w: .Fixed(15.0), h: .Fixed(15.0), style: st }) { mut v =>
         v.describe_image(if done { "Done" } else { "Not done" })
-        if done { v.system_symbol("m", "checkmark", 15.0, 9.5, 3, .Color { color: rgb(0xFFFFFF) }) }
+        if done { v.system_symbol("m", "checkmark", 15.0, 9.5, 3, .Color { color: rgb(v, 0xFFFFFF) }) }
     }
 }
 
@@ -340,6 +339,6 @@ priv fn table_row(s: State, mut v: ui.View<Msg>, key: str, l: str, codes: Vec<st
 }
 
 priv fn code_block(mut v: ui.View<Msg>, key: str, code: str) {
-    let st = v.style(ui.Style { bg: .Some(rgb(BG)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 7.0, pad: ui.Insets.xy(12.0, 10.0), clip_children: true })
+    let st = v.style(ui.Style { bg: .Some(rgb(v, BG)), border_w: 1.0, border: .Some(rgb(v, LINE)), radius: 7.0, pad: ui.Insets.xy(12.0, 10.0), clip_children: true })
     v.col(key, ui.Box { style: st }) { mut v => para(mut v, "code", code, 12.0, ui.FACE_MONO, TEXT) }
 }

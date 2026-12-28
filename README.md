@@ -25,14 +25,17 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
   you read. **Clone** copies a `gh` or `git` clone command. The app never runs git or touches a checkout.
 - **Actions.** See a repository's runs, one workflow at a time if you like. A run opens on the job that
   failed, with its log at the error, and updates while it runs. With write access you can run it again or
-  cancel it. A check on a pull request opens its run.
+  cancel it. A check on a pull request opens its run. The bell on a run that's going on tells you when it ends.
 - **Releases and tags.** One list, newest first, with the tags that aren't releases among those that are.
   Read the notes, download the files in your browser, or browse the code as it was.
+
+A notification tells you when someone asks for your review. Clicking one opens its page. The app has to be
+open for them, and macOS asks for your permission at the first one.
 
 `⌘K` opens a picker with every command, listed pull request and file, and a right-click opens a menu on
 nearly everything. `⌘P` goes to a file by its name, or by some of its letters. Pin the repositories you use most with `⌘D`.
 
-`⌘,` opens the settings: where the app starts, how often the sidebar refreshes, the file tree, the code's text size, how pull requests open and merge, which sidebar sections and tabs show and in what order, and
+`⌘,` opens the settings: where the app starts, light or dark colors or the Mac's own, notifications, how often the sidebar refreshes, the file tree, the code's text size, how pull requests open and merge, which sidebar sections and tabs show and in what order, and
 whether it tells you about new versions, and the cache, which it can also show in the Finder or clear.
 
 ## Run it
@@ -87,6 +90,7 @@ In a repository or a run:
 | `⇧⌘P` | Copy the path |
 | `W` | Show one workflow |
 | `E` | Go to the first error in a log |
+| `N` | Tell me when the run ends, or don't |
 
 In a commit:
 
@@ -140,7 +144,7 @@ mise run dev                      # builds and opens the app; add owner/repo#12 
 mise run verify                   # check, test and lint
 mise run test -k tags             # only the tests with that in their name
 mise run shots 'owner/repo#12'    # draws the main screens to PNG files, sends nothing
-mise run shots owner/repo         # the same for a repository's pages
+mise run shots owner/repo         # the same for a repository's pages; add light for light colors
 ```
 
 `mise tasks` lists them all.
@@ -158,6 +162,8 @@ logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code 
 `find.blood` finds and selects text in diffs, files and logs.
 `compare.blood` compares two branches or tags, and `blame.blood` shows who last changed each line.
 `split.blood` holds side-by-side diffs, hidden whitespace and suggested changes.
+`news.blood` decides what's worth a notification, and `mac/oxblood_mac.m` shows it.
+`theme.blood` holds the colors: each is written as its dark one, and `rgb(v, …)` turns it light when needed.
 `tip.blood` the labels on buttons, `side_view.blood` the sidebar and `settings_view.blood` the settings, which
 `settings.blood` holds.
 `account.blood` helps with signing in and looks for newer versions.
@@ -193,7 +199,7 @@ People who use the app need `gh`, signed in.
 
 ## Limits
 
-- No issues, notifications, code search or profiles. `⌘O` opens the page on GitHub.
+- No issues, notifications inbox, code search or profiles. `⌘O` opens the page on GitHub.
 - GitHub sends a job's log only once the job ends.
 - github.com only.
 - A suggested change can be read and written, but not applied: GitHub's API has no way to.

@@ -50,7 +50,7 @@ priv fn home_title(s: State, mut v: ui.View<Msg>) {
     busy_mark(s, mut v)
     v.space()
     v.col("f", ui.Box { w: .Fixed(240.0) }) { mut v =>
-        let fs = v.style(ui.Style { bg: .Some(rgb(BG)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 7.0, color: .Some(rgb(TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
+        let fs = v.style(ui.Style { bg: .Some(rgb(v, BG)), border_w: 1.0, border: .Some(rgb(v, LINE)), radius: 7.0, color: .Some(rgb(v, TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
         v.field("q", "Filter by name", s.repos.filter, ui.FieldSpec { h: .Fixed(26.0), style: fs }) { move q => .OnPage(.Filter(move q)) }
         v.on_key(.Escape, ui.Mods {}, .OnPage(.Filter("")))
     }
@@ -102,6 +102,10 @@ priv fn run_title(s: State, repo: str, mut v: ui.View<Msg>) {
     v.space()
     push(mut v, "web", "Open on GitHub", .Quiet, true, .OpenInBrowser)
     tip(mut v, "Open this page in your browser", "Open on GitHub")
+    if !r.is_done() {
+        let on = s.watches(repo, r.id)
+        lit_button(mut v, "bell", if on { "bell.fill" } else { "bell" }, if on { "Don't tell me when it ends" } else { "Tell me when it ends" }, on, .WatchRun(!on))
+    }
     if !s.can_write() { return }
     if r.is_done() { push(mut v, "re", "Run again", .Soft, s.now >= s.run.watch, .OpenMenu { x: s.w - MENU_W - 10.0, y: TOP_H, on: .Again }) } else { push(mut v, "stop", "Cancel run", .Soft, true, .OnPage(.Act { what: "cancel" })) }
 }

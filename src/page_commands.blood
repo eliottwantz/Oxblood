@@ -93,7 +93,11 @@ pub fn State.page_cmds(s: State) -> Vec<Cmd> {
             for c in s.tab_cmds(repo) { out.push(c.clone()) }
             out.push(Cmd { key: cmd('d'), ..s.pin_cmd(repo) })
         }
-        .Run { repo, .. } => {
+        .Run { repo, id, .. } => {
+            if s.run.run is .Some(r) && !r.is_done() {
+                let on = s.watches(repo, id)
+                out.push(Cmd { label: if on { "Don't tell me when it ends" } else { "Tell me when it ends" }, key: plain('n'), msg: .WatchRun(!on) })
+            }
             for c in s.again_cmds() { out.push(c.clone()) }
             out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
             if s.run.log.lines.len() > 0 {

@@ -15,7 +15,7 @@ pub fn overview_tab(s: State, name: str, rev: str, mut v: ui.View<Msg>) {
         }
         rule_v(mut v, "vr")
         // Its own scroll, so it stays in sight however long the README is.
-        v.col("side", ui.Box { w: .Fixed(side), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)) }) }) { mut v =>
+        v.col("side", ui.Box { w: .Fixed(side), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)) }) }) { mut v =>
             v.scroll("about", ui.Box { h: .Fill }) { mut v =>
                 v.col("in", ui.Box { pad: ui.Insets { left: 20.0, top: 18.0, right: 20.0, bottom: 6.0 } }) { mut v => about(s, name, side - 40.0, mut v) }
             }
@@ -116,7 +116,7 @@ priv fn about(s: State, name: str, w: f32, mut v: ui.View<Msg>) {
     if i.latest is .Some(t) {
         part(mut v, "rel", "Latest release", "") { mut v =>
             let title = (t.name ?? "").trim()
-            v.row("r", ui.Box { gap: 9.0, align: .Center, style: v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(8.0, 6.0), bg: .Some(rgb(RAISED)), hover_bg: .Some(rgb(0x2D2832)) }) }) { mut v =>
+            v.row("r", ui.Box { gap: 9.0, align: .Center, style: v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(8.0, 6.0), bg: .Some(rgb(v, RAISED)), hover_bg: .Some(rgb(v, 0x2D2832)) }) }) { mut v =>
                 v.on_click(.Go(.Repo { name: name.clone(), tab: .Releases, rev: "", path: t.tag.clone() }))
                 icon(mut v, "i", "tag", 12.0, GREEN)
                 v.col("t", ui.Box { gap: 2.0 }) { mut v =>
@@ -190,7 +190,7 @@ priv fn langs(l: Languages, w: f32, mut v: ui.View<Msg>) {
         let room = w - 2.0 * (shown.len() - 1).to_f32()
         for k in 0..shown.len() {
             let part = room * (shown[k].1.to_f64() / l.total.to_f64()).to_f32()
-            v.rect("$k", ui.Box { w: .Fixed(std.num.max<f32>(part, 1.0)), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(shown[k].2)) }) })
+            v.rect("$k", ui.Box { w: .Fixed(std.num.max<f32>(part, 1.0)), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, shown[k].2)) }) })
         }
     }
     for k in 0..shown.len() {

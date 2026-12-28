@@ -3,7 +3,7 @@ namespace oxblood
 
 pub fn brief_row(s: State, i: u64, b: Brief, mut v: ui.View<Msg>) {
     let on = s.pr is .Some(p) && p.number == b.number && p.repo == b.repo.name
-    let st = ui.Style { pad: ui.Insets.xy(16.0, 8.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.28) } else { rgb(RAISED) }) }
+    let st = ui.Style { pad: ui.Insets.xy(16.0, 8.0), bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.28) } else { rgb(v, RAISED) }) }
     v.col_ix(i, ui.Box { gap: 4.0, style: v.style(st) }) { mut v =>
         v.on_click(.OpenPr(PrRef { repo: b.repo.name.clone(), number: b.number }))
         clipped(mut v, "t", b.title, SIDE_W - 34.0, 13.0, ui.FACE_MEDIUM, TEXT)
@@ -43,12 +43,12 @@ priv fn state_pill(s: State, d: Detail, mut v: ui.View<Msg>) {
     if d.state == "MERGED" { pill(mut v, "st", "Merged", VIOLET) } else if s.changing is .Some((pr, _)) && s.pr == .Some(pr.clone()) {
         pill(mut v, "st", "Updating…", MUTED)
     } else if s.statuses().is_empty() { pill(mut v, "st", label, color) } else {
-        let st = v.style(ui.Style { bg: .Some(rgb(color).with_alpha(if s.status_open { 0.28 } else { 0.15 })), hover_bg: .Some(rgb(color).with_alpha(0.28)), pad: ui.Insets { left: 8.0, top: 3.0, right: 6.0, bottom: 3.0 }, corners: .Capsule })
+        let st = v.style(ui.Style { bg: .Some(rgb(v, color).with_alpha(if s.status_open { 0.28 } else { 0.15 })), hover_bg: .Some(rgb(v, color).with_alpha(0.28)), pad: ui.Insets { left: 8.0, top: 3.0, right: 6.0, bottom: 3.0 }, corners: .Capsule })
         v.row("st", ui.Box { w: .Hug, gap: 3.0, align: .Center, style: st }) { mut v =>
             v.on_click(.ToggleStatus)
             v.describe(if s.status_open { ui.EXPANDED } else { 0 }, "Change status")
             say(mut v, "t", label, 11.0, ui.FACE_MEDIUM, color)
-            v.system_symbol("v", "chevron.down", 10.0, 8.0, 3, .Color { color: rgb(color) })
+            v.system_symbol("v", "chevron.down", 10.0, 8.0, 3, .Color { color: rgb(v, color) })
         }
         tip(mut v, "Change status", "Change status")
     }
@@ -68,7 +68,7 @@ const HEAD_PAD: f32 = 4.0
 
 priv fn header(s: State, d: Detail, mut v: ui.View<Msg>) {
     let mw = s.w - s.side_w()
-    v.col("head", ui.Box { h: .Fixed(HEAD_H), style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 20.0, top: HEAD_PAD, right: 16.0 } }) }) { mut v =>
+    v.col("head", ui.Box { h: .Fixed(HEAD_H), style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets { left: 20.0, top: HEAD_PAD, right: 16.0 } }) }) { mut v =>
         v.row("b", ui.Box { h: .Fixed(28.0), align: .Center, gap: 8.0 }) { mut v =>
             state_pill(s, d, mut v)
             let who = login_of(d.author)
@@ -107,10 +107,10 @@ priv fn tab(s: State, ix: u64, label: str, mut v: ui.View<Msg>) { tab_button(ix,
 
 pub fn tab_button(ix: u64, label: str, on: bool, move msg: Msg, mut v: ui.View<Msg>) {
     v.col_ix(ix, ui.Box { w: .Hug }) { mut v =>
-        let st = ui.Style { font: ui.Font.sized(13.0, ui.FACE_MEDIUM), pad: ui.Insets.xy(10.0, 6.0), bg: .Some(ui.Color.clear()), hover_color: .Some(rgb(TEXT)), color: .Some(rgb(if on { TEXT } else { MUTED })) }
+        let st = ui.Style { font: ui.Font.sized(13.0, ui.FACE_MEDIUM), pad: ui.Insets.xy(10.0, 6.0), bg: .Some(ui.Color.clear()), hover_color: .Some(rgb(v, TEXT)), color: .Some(rgb(v, if on { TEXT } else { MUTED })) }
         v.button_styled("b", label, v.style(st), move msg)
         v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-        v.rect("u", ui.Box { h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(if on { rgb(BLOOD) } else { ui.Color.clear() }) }) })
+        v.rect("u", ui.Box { h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(if on { rgb(v, BLOOD) } else { ui.Color.clear() }) }) })
     }
 }
 
@@ -145,7 +145,7 @@ priv fn timeline(d: Detail) -> Vec<Event> {
 }
 
 priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
-    let card = v.style(ui.Style { bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 10.0, pad: ui.Insets.xy(16.0, 14.0) })
+    let card = v.style(ui.Style { bg: .Some(rgb(v, PANEL)), border_w: 1.0, border: .Some(rgb(v, LINE)), radius: 10.0, pad: ui.Insets.xy(16.0, 14.0) })
     // The cards' width, less the page's padding and their own.
     let inner = std.num.min<f32>(s.w - s.side_w() - 40.0, 860.0) - 32.0
     middle(mut v, "over", inner + 32.0, 14.0) { mut v =>
@@ -179,7 +179,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                 for i in 0..d.threads.nodes.len() {
                     let t = d.threads.nodes[i]
                     if t.is_resolved || t.comments.nodes.is_empty() { continue }
-                    let row = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)), radius: 7.0, pad: ui.Insets.xy(8.0, 7.0) })
+                    let row = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)), radius: 7.0, pad: ui.Insets.xy(8.0, 7.0) })
                     v.col_ix(i, ui.Box { gap: 2.0, style: row }) { mut v =>
                         v.on_click(.GoToThread(i))
                         let place: str = if t.line is .Some(n) { "${t.path}:$n" } else { "${t.path} (outdated)" }
@@ -223,7 +223,7 @@ priv fn stack_card(s: State, d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
             let i = prs.len() - 1 - k
             let p = prs[i]
             let on = i == at
-            let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(8.0, 7.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.22) } else { rgb(RAISED) }) })
+            let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(8.0, 7.0), bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.22) } else { rgb(v, RAISED) }) })
             v.row_ix(i, ui.Box { gap: 9.0, align: .Center, style: st }) { mut v =>
                 v.on_click(.OpenPr(PrRef { repo: pr.repo.clone(), number: p.number }))
                 let color = match p.state { "MERGED" => VIOLET, "CLOSED" => RED, _ => if p.is_draft { FAINT } else { GREEN } }
@@ -267,11 +267,11 @@ priv fn checks(s: State, d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
             let (symbol, note, color): (str, str, u32) = match o.0 { 0 => ("xmark.circle.fill", "Failed", RED), 1 => ("clock", "Running", AMBER), 2 => ("checkmark.circle.fill", "", GREEN), _ => ("minus.circle", "Skipped", FAINT) }
             let url = c.url ?? ""
             let live = !url.is_empty()
-            let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(8.0, 5.0), bg: .Some(ui.Color.clear()), hover_bg: if live { .Some(rgb(RAISED)) } else { .None } })
+            let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(8.0, 5.0), bg: .Some(ui.Color.clear()), hover_bg: if live { .Some(rgb(v, RAISED)) } else { .None } })
             v.row_ix(o.1, ui.Box { gap: 9.0, align: .Center, style: st }) { mut v =>
                 // A check run by Actions has its page here; others open in the browser.
                 if live { v.on_click(link_msg(url, .None) ?? .OpenUrl(url.clone())) }
-                v.system_symbol("s", symbol, 14.0, 12.0, 2, .Color { color: rgb(color) })
+                v.system_symbol("s", symbol, 14.0, 12.0, 2, .Color { color: rgb(v, color) })
                 clipped(mut v, "t", if c.context.is_empty() { c.name } else { c.context }, std.num.min<f32>(s.w - s.side_w() - 200.0, 640.0), 12.5, ui.FACE_REGULAR, TEXT)
                 v.space()
                 if !note.is_empty() { say(mut v, "n", note, 11.5, ui.FACE_REGULAR, color) }
@@ -281,7 +281,7 @@ priv fn checks(s: State, d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
 }
 
 priv fn choice(key: str, label: str, detail: str, on: bool, move msg: Msg, mut v: ui.View<Msg>) {
-    let st = ui.Style { radius: 8.0, border_w: 1.0, pad: ui.Insets.xy(12.0, 8.0), border: .Some(rgb(if on { BLOOD } else { LINE })), bg: .Some(if on { rgb(BLOOD).with_alpha(0.16) } else { rgb(PANEL) }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.2) } else { rgb(RAISED) }) }
+    let st = ui.Style { radius: 8.0, border_w: 1.0, pad: ui.Insets.xy(12.0, 8.0), border: .Some(rgb(v, if on { BLOOD } else { LINE })), bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.16) } else { rgb(v, PANEL) }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.2) } else { rgb(v, RAISED) }) }
     v.col(key, ui.Box { gap: 2.0, style: v.style(st) }) { mut v =>
         v.on_click(move msg)
         v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
@@ -353,13 +353,13 @@ priv fn status_menu(s: State, d: Detail, mut v: ui.View<Msg>) {
         v.on_click(.ToggleStatus)
         v.decorative()
         v.col("place", ui.Box { h: .Fill, pad: ui.Insets { left: s.side_w() + 20.0, top: TOP_H + HEAD_PAD + 28.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-            let look = v.style(ui.Style { overlay: true, bg: .Some(rgb(0x1E1A22)), border_w: 1.0, border: .Some(rgb(0x3A3440)), radius: 10.0, pad: ui.Insets.all(5.0), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.45 })
+            let look = v.style(ui.Style { overlay: true, bg: .Some(rgb(v, 0x1E1A22)), border_w: 1.0, border: .Some(rgb(v, 0x3A3440)), radius: 10.0, pad: ui.Insets.all(5.0), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.45 })
             v.col("menu", ui.Box { w: .Fixed(264.0), gap: 2.0, style: look }) { mut v =>
                 v.describe_dialog()
                 for st in s.statuses() {
                     let (label, detail, color) = status_look(st)
                     let on = d.status() == st
-                    let row = v.style(ui.Style { overlay: true, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(0x2D2832)), pressed_bg: .Some(rgb(0x38313E)), radius: 6.0, pad: ui.Insets.xy(10.0, 7.0) })
+                    let row = v.style(ui.Style { overlay: true, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, 0x2D2832)), pressed_bg: .Some(rgb(v, 0x38313E)), radius: 6.0, pad: ui.Insets.xy(10.0, 7.0) })
                     v.row(label, ui.Box { gap: 10.0, align: .Center, style: row }) { mut v =>
                         v.on_click(.SetStatus(st))
                         v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
@@ -368,7 +368,7 @@ priv fn status_menu(s: State, d: Detail, mut v: ui.View<Msg>) {
                             say(mut v, "l", label, 13.0, ui.FACE_MEDIUM, TEXT)
                             say(mut v, "d", detail, 11.0, ui.FACE_REGULAR, MUTED)
                         }
-                        if on { v.system_symbol("on", "checkmark", 14.0, 11.0, 2, .Color { color: rgb(TEXT) }) }
+                        if on { v.system_symbol("on", "checkmark", 14.0, 11.0, 2, .Color { color: rgb(v, TEXT) }) }
                     }
                 }
             }
@@ -393,11 +393,11 @@ priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
         v.on_click(.ClosePicker)
         v.decorative()
         v.col("place", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { top: 90.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-            let look = v.style(ui.Style { overlay: true, bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(0x3A3440)), radius: 12.0, shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 })
+            let look = v.style(ui.Style { overlay: true, bg: .Some(rgb(v, PANEL)), border_w: 1.0, border: .Some(rgb(v, 0x3A3440)), radius: 12.0, shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 })
             v.col("panel", ui.Box { w: .Fixed(w), style: look }) { mut v =>
                 v.describe_dialog()
                 v.col("top", ui.Box { pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
-                    let fs = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(rgb(TEXT)), font: ui.Font.sized(15.0, ui.FACE_REGULAR) })
+                    let fs = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(rgb(v, TEXT)), font: ui.Font.sized(15.0, ui.FACE_REGULAR) })
                     v.field("q", pick_hint(p.from), p.query, ui.FieldSpec { h: .Fixed(38.0), style: fs }) { move q => .PickQuery(move q) }
                     v.on_key(.Enter, ui.Mods {}, .RunPick(.None))
                     v.on_key(.Escape, ui.Mods {}, .ClosePicker)
@@ -412,7 +412,7 @@ priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
                     if picks.is_empty() { v.row("no", ui.Box { h: .Fixed(PICK_ROW_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say(mut v, "t", if wait { "Loading the files…" } else if p.from is .People && s.people_got.busy { "Loading who can review…" } else if p.from is .People && p.query.is_empty() { "Nobody else here can be asked" } else { "Nothing matches" }, 13.0, ui.FACE_REGULAR, FAINT) } }
                     for i in first..std.num.min(first + PICK_ROWS, picks.len()) {
                         let on = i == p.at
-                        let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(10.0, 0.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.3) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.36) } else { rgb(RAISED) }) })
+                        let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(10.0, 0.0), bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.3) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.36) } else { rgb(v, RAISED) }) })
                         v.row_ix(i, ui.Box { h: .Fixed(PICK_ROW_H), gap: 12.0, align: .Center, style: st }) { mut v =>
                             v.on_click(.RunPick(.Some(i)))
                             v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
@@ -440,13 +440,13 @@ priv fn context_menu(m: Menu, mut v: ui.View<Msg>) {
         v.decorative()
         v.on_input { move ev => if asks_menu(ev) { .Send(.CloseMenu) } else { .Pass } }
         v.col("place", ui.Box { h: .Fill, pad: ui.Insets { left: m.x, top: m.y }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-            let look = v.style(ui.Style { overlay: true, bg: .Some(rgb(0x1E1A22)), border_w: 1.0, border: .Some(rgb(0x3A3440)), radius: 9.0, pad: ui.Insets.all(MENU_PAD), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.45 })
+            let look = v.style(ui.Style { overlay: true, bg: .Some(rgb(v, 0x1E1A22)), border_w: 1.0, border: .Some(rgb(v, 0x3A3440)), radius: 9.0, pad: ui.Insets.all(MENU_PAD), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.45 })
             v.col("menu", ui.Box { w: .Fixed(MENU_W), h: .Fixed(menu_h(m.items)), style: look }) { mut v =>
                 v.describe_dialog()
                 for i in 0..m.items.len() {
                     if m.items[i].gap { v.col("g$i", ui.Box { h: .Fixed(MENU_GAP_H), pad: ui.Insets.xy(7.0, 4.0) }) { mut v => rule(mut v, "r") } }
                     let on = m.at == .Some(i)
-                    let st = v.style(ui.Style { radius: 5.0, pad: ui.Insets.xy(9.0, 0.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.4) } else { ui.Color.clear() }), hover_bg: .Some(rgb(BLOOD).with_alpha(0.4)) })
+                    let st = v.style(ui.Style { radius: 5.0, pad: ui.Insets.xy(9.0, 0.0), bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.4) } else { ui.Color.clear() }), hover_bg: .Some(rgb(v, BLOOD).with_alpha(0.4)) })
                     v.row_ix(i, ui.Box { h: .Fixed(MENU_ROW_H), gap: 10.0, align: .Center, style: st }) { mut v =>
                         v.on_click(.RunMenu(.Some(i)))
                         clipped(mut v, "l", m.items[i].label, if m.items[i].key is .None { MENU_W - 2.0 * (MENU_PAD + 9.0) } else { MENU_W - 80.0 }, 13.0, ui.FACE_REGULAR, TEXT)
@@ -471,7 +471,7 @@ priv fn context_menu(m: Menu, mut v: ui.View<Msg>) {
 }
 
 pub fn panel_style(mut v: ui.View<Msg>) -> ui.StyleId {
-    v.style(ui.Style { overlay: true, bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(0x3A3440)), radius: 12.0, pad: ui.Insets.all(20.0), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 })
+    v.style(ui.Style { overlay: true, bg: .Some(rgb(v, PANEL)), border_w: 1.0, border: .Some(rgb(v, 0x3A3440)), radius: 12.0, pad: ui.Insets.all(20.0), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 })
 }
 
 priv fn review_panel(s: State, mut v: ui.View<Msg>) {
@@ -524,7 +524,7 @@ pub fn center(key: str, title: str, detail: str, mut v: ui.View<Msg>) {
 }
 
 priv fn main_pane(s: State, mut v: ui.View<Msg>) {
-    v.col("main", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(BG)) }) }) { mut v =>
+    v.col("main", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)) }) }) { mut v =>
         if s.trouble is .Some(t) && !(s.here() is .Settings) { sign_in(s, t, mut v); return }
         let .Some(pr) = s.pr else { page(s, mut v); if s.find is .Some(f) { find_bar(f, mut v) }; return }
         if !s.error.is_empty() { problem(s, s.error, mut v) }
@@ -543,7 +543,7 @@ priv fn main_pane(s: State, mut v: ui.View<Msg>) {
 
 /// A strip that says what went wrong, with a way to try again.
 pub fn problem(s: State, why: str, mut v: ui.View<Msg>) {
-    v.row("error", ui.Box { gap: 10.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(0x33161C)), pad: ui.Insets.xy(16.0, 8.0) }) }) { mut v =>
+    v.row("error", ui.Box { gap: 10.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(v, 0x33161C)), pad: ui.Insets.xy(16.0, 8.0) }) }) { mut v =>
         clipped(mut v, "t", why, s.w - s.side_w() - 140.0, 12.5, ui.FACE_REGULAR, RED)
         v.space()
         push(mut v, "again", "Try again", .Soft, true, .Reload)
@@ -552,7 +552,8 @@ pub fn problem(s: State, why: str, mut v: ui.View<Msg>) {
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let none = ui.Mods {}
-    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(BG)), color: .Some(rgb(TEXT)) }) }) { mut v =>
+    mark_light(mut v, s.is_light())
+    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)), color: .Some(rgb(v, TEXT)) }) }) { mut v =>
         if !s.is_covered() {
             for c in s.commands() { if c.key is .Some((k, mods)) { v.key(k, mods, c.msg.clone()) } }
             v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .OpenPicker)
@@ -561,7 +562,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             if !s.here().repo().is_empty() { v.key(ui.KeyIn.Char { ch: 't' }, none, .PickIn(.Files)) }
             v.key(.Space, ui.Mods { shift: true }, .Page { down: false })
         }
-        v.row("app", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { top: TOP_H } }) }) { mut v =>
+        v.row("app", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets { top: TOP_H } }) }) { mut v =>
             if !s.prefs.side_hidden {
                 sidebar(s, mut v)
                 rule_v(mut v, "vr")
@@ -577,7 +578,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         tip_view(s, mut v)
         if !s.notice.is_empty() {
             v.col("notice", ui.Box { h: .Fill, justify: .End, align: .Center, pad: ui.Insets.all(20.0), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-                let st = v.style(ui.Style { overlay: true, bg: .Some(rgb(0x2D2832)), border_w: 1.0, border: .Some(rgb(0x4A4150)), radius: 9.0, pad: ui.Insets.xy(14.0, 9.0) })
+                let st = v.style(ui.Style { overlay: true, bg: .Some(rgb(v, 0x2D2832)), border_w: 1.0, border: .Some(rgb(v, 0x4A4150)), radius: 9.0, pad: ui.Insets.xy(14.0, 9.0) })
                 v.row("n", ui.Box { w: .Hug, gap: 12.0, align: .Center, style: st }) { mut v =>
                     say(mut v, "t", s.notice, 12.5, ui.FACE_MEDIUM, TEXT)
                     push(mut v, "x", "Dismiss", .Quiet, true, .ClearNotice)

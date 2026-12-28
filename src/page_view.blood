@@ -3,21 +3,21 @@ namespace oxblood
 
 pub const LINK: u32 = 0x8FC7E8
 
-pub fn icon(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, color: u32) { v.system_symbol(key, symbol, size + 3.0, size, 2, .Color { color: rgb(color) }) }
+pub fn icon(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, color: u32) { v.system_symbol(key, symbol, size + 3.0, size, 2, .Color { color: rgb(v, color) }) }
 
 /// A row that lights up under the pointer.
-pub fn row_style(on: bool, pad_x: f32) -> ui.Style {
-    ui.Style { pad: ui.Insets.xy(pad_x, 0.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.28) } else { rgb(RAISED) }) }
+pub fn row_style(v: ui.View<Msg>, on: bool, pad_x: f32) -> ui.Style {
+    ui.Style { pad: ui.Insets.xy(pad_x, 0.0), bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.28) } else { rgb(v, RAISED) }) }
 }
 
 /// Text that works as a link inside the app.
 pub fn crumb(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u32, move to: Msg) {
-    v.button_styled(key, text, v.style(ui.Style { font: ui.Font.sized(size, face), pad: ui.Insets.xy(4.0, 2.0), radius: 5.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)), color: .Some(rgb(color)) }), move to)
+    v.button_styled(key, text, v.style(ui.Style { font: ui.Font.sized(size, face), pad: ui.Insets.xy(4.0, 2.0), radius: 5.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)), color: .Some(rgb(v, color)) }), move to)
 }
 
 /// A button that opens the picker on one kind of thing.
 pub fn chooser(mut v: ui.View<Msg>, key: str, symbol: str, label: str, room: f32, move msg: Msg) {
-    let st = v.style(ui.Style { radius: 7.0, border_w: 1.0, border: .Some(rgb(0x3A3440)), bg: .Some(rgb(RAISED)), hover_bg: .Some(rgb(0x2D2832)), pad: ui.Insets.xy(9.0, 0.0) })
+    let st = v.style(ui.Style { radius: 7.0, border_w: 1.0, border: .Some(rgb(v, 0x3A3440)), bg: .Some(rgb(v, RAISED)), hover_bg: .Some(rgb(v, 0x2D2832)), pad: ui.Insets.xy(9.0, 0.0) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(27.0), gap: 6.0, align: .Center, style: st }) { mut v =>
         v.on_click(move msg)
         icon(mut v, "s", symbol, 11.0, MUTED)
@@ -27,7 +27,7 @@ pub fn chooser(mut v: ui.View<Msg>, key: str, symbol: str, label: str, room: f32
 }
 
 pub fn bar(mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
-    v.row("bar", ui.Box { h: .Fixed(BAR_H), gap: 8.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 16.0, right: 12.0 } }) }) { mut v => body(mut v) }
+    v.row("bar", ui.Box { h: .Fixed(BAR_H), gap: 8.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets { left: 16.0, right: 12.0 } }) }) { mut v => body(mut v) }
     rule(mut v, "br")
 }
 
@@ -69,7 +69,7 @@ priv fn home(s: State, mut v: ui.View<Msg>) {
         v.scroll("list", ui.Box { h: .Fill }) { mut v =>
             for i in 0..list.len() {
                 let r = list[i]
-                v.row_ix(i, ui.Box { h: .Fixed(48.0), gap: 12.0, align: .Center, style: v.style(row_style(false, 20.0)) }) { mut v =>
+                v.row_ix(i, ui.Box { h: .Fixed(48.0), gap: 12.0, align: .Center, style: v.style(row_style(v, false, 20.0)) }) { mut v =>
                     v.on_click(.Go(s.repo_start(r.name)))
                     icon(mut v, "i", if r.is_private { "lock" } else { "book.closed" }, 13.0, FAINT)
                     v.col("t", ui.Box { gap: 2.0 }) { mut v =>
@@ -83,7 +83,7 @@ priv fn home(s: State, mut v: ui.View<Msg>) {
                         if !about.is_empty() { clipped(mut v, "d", about, s.w - s.side_w() - 340.0, 12.0, ui.FACE_REGULAR, MUTED) }
                     }
                     if r.language is .Some(l) { say(mut v, "l", l.name, 11.5, ui.FACE_REGULAR, MUTED) }
-                    v.text_box("w", ago(s.now, r.pushed_at ?? ""), .Fixed(70.0), .Hug, v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(FAINT)) }))
+                    v.text_box("w", ago(s.now, r.pushed_at ?? ""), .Fixed(70.0), .Hug, v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(v, FAINT)) }))
                 }
                 menu_on(mut v, .Repo_(r.name.clone()))
             }
@@ -94,7 +94,7 @@ priv fn home(s: State, mut v: ui.View<Msg>) {
 // ---- One repository ----
 
 priv fn repo_tabs(s: State, name: str, tab: RepoTab, mut v: ui.View<Msg>) {
-    v.row("tabs", ui.Box { h: .Fixed(TABS_H), gap: 4.0, align: .End, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 6.0, right: 10.0 } }) }) { mut v =>
+    v.row("tabs", ui.Box { h: .Fixed(TABS_H), gap: 4.0, align: .End, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets { left: 6.0, right: 10.0 } }) }) { mut v =>
         let tabs = s.prefs.shown_tabs()
         // A link can lead to a tab you've hidden.
         if !tabs.contains(tab) { tabs.push(tab) }
@@ -129,19 +129,19 @@ pub fn doc_view(s: State, d: Doc, h: f32, log: bool, mut v: ui.View<Msg>) {
     let at = d.list.shown()
     // The first row that's mostly in view.
     let top = d.row_at(d.row_h * 0.4) ?? 0
-    v.col("doc", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(rgb(BG)), clip_children: true }) }) { mut v =>
+    v.col("doc", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(rgb(v, BG)), clip_children: true }) }) { mut v =>
         v.list("rows", ui.Box { h: .Fill }, at) { mut v =>
             for r in at.first..std.num.min(at.end, d.rows.len()) {
                 let row = d.rows[r]
                 let l = d.lines[row.line]
                 let head = l.ink is .Group
-                let bg = if d.mark == .Some(row.line) { ui.Color.over_srgb(rgb(BG), rgb(AMBER), 0.14) } else if l.ink is .Error { rgb(0x33161C) } else if head { rgb(PANEL) } else { rgb(BG) }
-                v.row_ix(r, ui.Box { h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(bg), hover_bg: if head { .Some(rgb(RAISED)) } else { .None }, clip_children: true }) }) { mut v =>
+                let bg = if d.mark == .Some(row.line) { ui.Color.over_srgb(rgb(v, BG), rgb(v, AMBER), 0.14) } else if l.ink is .Error { rgb(v, 0x33161C) } else if head { rgb(v, PANEL) } else { rgb(v, BG) }
+                v.row_ix(r, ui.Box { h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(bg), hover_bg: if head { .Some(rgb(v, RAISED)) } else { .None }, clip_children: true }) }) { mut v =>
                     if d.pad > 0.0 { blame_cell(s, l.line.new, if r == top { .Top } else if row.from == 0 { .First } else { .Rest }, g.h, mut v) }
-                    let num = v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Right), color: .Some(rgb(0x625A65)) })
+                    let num = v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Right), color: .Some(rgb(v, 0x625A65)) })
                     v.text_box("n", if row.from == 0 { "${l.line.new}" } else { "" }, .Fixed(50.0), .Fixed(g.h), num)
                     let mark: str = if head && row.from == 0 { if d.open.contains(row.line) { "▾" } else { "▸" } } else { "" }
-                    v.text_box("g", mark, .Fixed(DOC_GUTTER - 50.0), .Fixed(g.h), v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Center), color: .Some(rgb(MUTED)) }))
+                    v.text_box("g", mark, .Fixed(DOC_GUTTER - 50.0), .Fixed(g.h), v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Center), color: .Some(rgb(v, MUTED)) }))
                     code_text(l.line, row.from, row.to, g, Paint { ink: if log { if head { MUTED } else { ink_color(l.ink) } } else { TEXT }, lits: s.lits(row.line, l.line.text, .None) }, mut v)
                 }
             }
@@ -164,7 +164,7 @@ pub fn doc_view(s: State, d: Doc, h: f32, log: bool, mut v: ui.View<Msg>) {
 }
 
 pub fn segment(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
-    let st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), radius: 7.0, pad: ui.Insets.xy(11.0, 5.0), bg: .Some(if on { rgb(BLOOD).with_alpha(0.3) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.3) } else { rgb(RAISED) }), color: .Some(rgb(if on { TEXT } else { MUTED })) })
+    let st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), radius: 7.0, pad: ui.Insets.xy(11.0, 5.0), bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.3) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.3) } else { rgb(v, RAISED) }), color: .Some(rgb(v, if on { TEXT } else { MUTED })) })
     v.button_styled(key, label, st, move msg)
     v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
 }
@@ -178,7 +178,7 @@ priv fn pulls_tab(s: State, mut v: ui.View<Msg>) {
     v.scroll("pulls:${p.pull_state}", ui.Box { h: .Fill }) { mut v =>
         for i in 0..p.pulls.len() {
             let b = p.pulls[i]
-            v.row_ix(i, ui.Box { h: .Fixed(50.0), gap: 12.0, align: .Center, style: v.style(row_style(false, 18.0)) }) { mut v =>
+            v.row_ix(i, ui.Box { h: .Fixed(50.0), gap: 12.0, align: .Center, style: v.style(row_style(v, false, 18.0)) }) { mut v =>
                 v.on_click(.OpenPr(PrRef { repo: b.repo.name.clone(), number: b.number }))
                 let state: str = if b.commits.nodes.len() > 0 && b.commits.nodes[0].commit.rollup is .Some(r) { r.state.clone() } else { "" }
                 dot(mut v, "ci", if state.is_empty() { LINE } else { check_color(state) })
@@ -191,7 +191,7 @@ priv fn pulls_tab(s: State, mut v: ui.View<Msg>) {
                 }
                 say(mut v, "a", "+${b.additions}", 11.5, ui.FACE_MEDIUM, GREEN)
                 say(mut v, "d", "−${b.deletions}", 11.5, ui.FACE_MEDIUM, RED)
-                v.text_box("w", ago(s.now, b.updated_at), .Fixed(64.0), .Hug, v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(FAINT)) }))
+                v.text_box("w", ago(s.now, b.updated_at), .Fixed(64.0), .Hug, v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(v, FAINT)) }))
             }
             menu_on(mut v, .Listed { pr: PrRef { repo: b.repo.name.clone(), number: b.number }, title: b.title.clone(), branch: b.head_ref.clone() })
         }
@@ -216,7 +216,7 @@ priv fn actions_tab(s: State, name: str, mut v: ui.View<Msg>) {
         for i in 0..p.runs.len() {
             let r = p.runs[i]
             let (symbol, label, color) = run_look(r.status ?? "", r.conclusion)
-            v.row_ix(i, ui.Box { h: .Fixed(50.0), gap: 12.0, align: .Center, style: v.style(row_style(false, 18.0)) }) { mut v =>
+            v.row_ix(i, ui.Box { h: .Fixed(50.0), gap: 12.0, align: .Center, style: v.style(row_style(v, false, 18.0)) }) { mut v =>
                 v.on_click(.Go(.Run { repo: name.clone(), id: r.id, job: 0 }))
                 v.describe_click_label("$label: ${r.display_title}")
                 icon(mut v, "i", symbol, 14.0, color)
@@ -225,7 +225,7 @@ priv fn actions_tab(s: State, name: str, mut v: ui.View<Msg>) {
                     clipped(mut v, "m", "${r.name ?? "Workflow"} #${r.run_number} · ${r.event.replace("_", " ")} by ${login_of(r.actor)}", s.w - s.side_w() - 320.0, 11.5, ui.FACE_REGULAR, MUTED)
                 }
                 if r.head_branch is .Some(b) { clipped(mut v, "b", b, 130.0, 11.5, ui.FACE_MONO, MUTED) }
-                let right = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(FAINT)) })
+                let right = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(v, FAINT)) })
                 v.col("w", ui.Box { w: .Fixed(74.0), gap: 3.0 }) { mut v =>
                     v.text_box("a", ago(s.now, r.created_at), .Fill, .Hug, right)
                     v.text_box("d", run_time(s, r), .Fill, .Hug, right)
@@ -241,7 +241,7 @@ priv fn actions_tab(s: State, name: str, mut v: ui.View<Msg>) {
 priv struct AssetLink { name: str, note: str = "", url: str }
 
 priv fn asset_row(mut v: ui.View<Msg>, key: str, a: AssetLink, room: f32) {
-    let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(8.0, 6.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)) })
+    let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(8.0, 6.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)) })
     v.row(key, ui.Box { gap: 9.0, align: .Center, style: st }) { mut v =>
         v.on_click(.OpenUrl(a.url.clone()))
         v.describe_click_label("Download ${a.name}")
@@ -263,7 +263,7 @@ priv fn releases_tab(s: State, name: str, path: str, mut v: ui.View<Msg>) {
     let latest: str = if p.info is .Some(i) && i.latest is .Some(t) { t.tag.clone() } else { "" }
     let open = p.open_tag(path)
     v.row("rel", ui.Box { h: .Fill }) { mut v =>
-        v.col("side", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)) }) }) { mut v =>
+        v.col("side", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)) }) }) { mut v =>
             if p.info is .Some(i) && i.releases.total > 0 && i.tags.total > i.releases.total {
                 v.row("which", ui.Box { h: .Fixed(BAR_H), gap: 4.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
                     segment(mut v, "all", "All", !p.rel_only, .OnPage(.OnlyReleases(false)))
@@ -286,7 +286,7 @@ priv fn releases_tab(s: State, name: str, path: str, mut v: ui.View<Msg>) {
 
 priv fn ship_row(s: State, i: u64, x: Shipped, on: bool, latest: str, move go: Msg, mut v: ui.View<Msg>) {
     let p = s.page
-    v.row_ix(i, ui.Box { h: .Fixed(if x.release is .Some(_) { 48.0 } else { 34.0 }), gap: 9.0, align: .Center, style: v.style(row_style(on, 14.0)) }) { mut v =>
+    v.row_ix(i, ui.Box { h: .Fixed(if x.release is .Some(_) { 48.0 } else { 34.0 }), gap: 9.0, align: .Center, style: v.style(row_style(v, on, 14.0)) }) { mut v =>
         v.on_click(move go)
         let .Some(k) = x.release else {
             icon(mut v, "i", "tag", 11.0, FAINT)
@@ -384,7 +384,7 @@ priv fn release_pane(s: State, name: str, r: Release, latest: bool, mut v: ui.Vi
 priv fn run_head(s: State, repo: str, r: WfRun, mut v: ui.View<Msg>) {
     let mw = s.w - s.side_w()
     let (_, label, color) = run_look(r.status ?? "", r.conclusion)
-    v.col("head", ui.Box { h: .Fixed(HEAD_H), gap: 4.0, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 20.0, top: 6.0, right: 16.0 } }) }) { mut v =>
+    v.col("head", ui.Box { h: .Fixed(HEAD_H), gap: 4.0, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets { left: 20.0, top: 6.0, right: 16.0 } }) }) { mut v =>
         v.row("b", ui.Box { h: .Fixed(26.0), align: .Center, gap: 8.0 }) { mut v =>
             pill(mut v, "st", label, color)
             crumb(mut v, "repo", repo, 12.0, ui.FACE_MEDIUM, LINK, .Go(repo_place(repo, .Actions)))
@@ -403,13 +403,13 @@ priv fn run_head(s: State, repo: str, r: WfRun, mut v: ui.View<Msg>) {
 }
 
 priv fn job_list(s: State, mut v: ui.View<Msg>) {
-    v.col("jobs", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)) }) }) { mut v =>
+    v.col("jobs", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)) }) }) { mut v =>
         v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
             for i in 0..s.run.jobs.len() {
                 let j = s.run.jobs[i]
                 let on = j.id == s.run.job
                 let (symbol, label, color) = run_look(j.status, j.conclusion)
-                v.row_ix(i, ui.Box { h: .Fixed(36.0), gap: 9.0, align: .Center, style: v.style(row_style(on, 12.0)) }) { mut v =>
+                v.row_ix(i, ui.Box { h: .Fixed(36.0), gap: 9.0, align: .Center, style: v.style(row_style(v, on, 12.0)) }) { mut v =>
                     v.on_click(.OnPage(.PickJob(j.id)))
                     v.describe_click_label("$label: ${j.name}")
                     icon(mut v, "i", symbol, 13.0, color)
@@ -422,7 +422,7 @@ priv fn job_list(s: State, mut v: ui.View<Msg>) {
                 v.col("s$i", ui.Box { pad: ui.Insets { bottom: 6.0 } }) { mut v =>
                     for x in j.steps ?? [] {
                         let (sym, slabel, scolor) = run_look(x.status, x.conclusion)
-                        v.row_ix(x.number, ui.Box { h: .Fixed(26.0), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 30.0, right: 12.0 }, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)) }) }) { mut v =>
+                        v.row_ix(x.number, ui.Box { h: .Fixed(26.0), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 30.0, right: 12.0 }, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)) }) }) { mut v =>
                             v.on_click(.OnPage(.GoStep { job: j.id, step: x.number }))
                             v.describe_click_label("$slabel: ${x.name}")
                             icon(mut v, "i", sym, 10.0, scolor)

@@ -42,12 +42,12 @@ pub fn text_box(mut v: ui.View<Msg>, key: str, label: str, hint: str, e: Edit, c
     let (crow, ccol) = e.locate(rows, e.caret)
     let first = first_row(crow, shown)
     let (lo, hi) = e.range()
-    let mono = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(rgb(TEXT)), skip_text_measure: true })
-    let faint = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(rgb(FAINT)) })
-    let caret = v.style(ui.Style { bg: .Some(rgb(0xFF5A72)) })
-    let sel = v.style(ui.Style { bg: .Some(rgb(BLOOD).with_alpha(0.45)) })
+    let mono = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(rgb(v, TEXT)), skip_text_measure: true })
+    let faint = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(rgb(v, FAINT)) })
+    let caret = v.style(ui.Style { bg: .Some(rgb(v, 0xFF5A72)) })
+    let sel = v.style(ui.Style { bg: .Some(rgb(v, BLOOD).with_alpha(0.45)) })
     let frame = v.style(ui.Style {
-        bg: .Some(rgb(BG)), border_w: 1.0, border: .Some(rgb(0x4A4150)), radius: 7.0, pad: ui.Insets.all(EDIT_PAD), clip_children: true
+        bg: .Some(rgb(v, BG)), border_w: 1.0, border: .Some(rgb(v, 0x4A4150)), radius: 7.0, pad: ui.Insets.all(EDIT_PAD), clip_children: true
     })
     v.col(key, ui.Box { h: .Fixed(shown.to_f32() * EDIT_LINE + EDIT_PAD * 2.0), style: frame }) { mut v =>
         for r in first..std.num.min(rows.len(), first + shown) {

@@ -1,0 +1,94 @@
+/// Notifications: someone asks for your review, or a run you're waiting for ends. `main.blood` hands
+/// `State.notes` to macOS.
+namespace oxblood
+
+/// The parts of macOS the app calls by itself, in `mac/oxblood_mac.m`.
+pub extern service Mac {
+    fn start() -> i32 = "ox_start"
+    fn drain() = "ox_drain"
+    fn light() -> u32 = "ox_mac_light"
+    fn in_front() -> u32 = "ox_in_front"
+    fn notes() -> u32 = "ox_notes"
+    fn note(title: [u8], body: [u8], link: [u8]) = "ox_note"
+    fn clicked(mut out: [u8]) -> u64 = "ox_clicked"
+}
+
+/// One notification. `link` is the page a click on it opens.
+pub struct Note { pub title: str, pub body: str, pub link: str }
+
+/// What macOS says about showing them.
+@derive(Copy, Eq, Show) pub enum NotesState { Cant, Unasked, Off, On }
+pub fn NotesState.of(n: u32) -> NotesState { match n { 1 => .Unasked, 2 => .Off, 3 => .On, _ => .Cant } }
+
+/// A run whose end you want to hear of.
+pub struct Watch { pub repo: str, pub id: u64, pub title: str }
+
+const WATCH_S: i64 = 15
+const WATCH_MAX: u64 = 10
+
+pub fn State.watches(s: State, repo: str, id: u64) -> bool {
+    for w in s.watched { if w.repo == repo && w.id == id { return true } }
+    false
+}
+
+/// Waits for the open run to end, or stops waiting.
+pub fn State.watch_run(mut s: State, on: bool) {
+    let .Run { repo, id, .. } = s.place else { return }
+    s.watched.retain { w => w.repo != repo || w.id != id }
+    if !on { return }
+    if s.watched.len() >= WATCH_MAX { let _ = s.watched.try_remove(0) }
+    let title: str = if s.run.run is .Some(r) { r.display_title.clone() } else { "Run $id" }
+    s.watched.push(Watch { repo: repo.clone(), id, title: move title })
+}
+
+/// Asks how the runs you wait for are doing, every few seconds.
+pub fn State.poll_watched(mut s: State) {
+    if s.watched.is_empty() || s.now - s.watch_at < WATCH_S { return }
+    s.watch_at = s.now
+    for w in s.watched { s.outbox.push(watch_job(w.repo, w.id)) }
+}
+
+pub fn watch_job(repo: str, id: u64) -> Job { Job { call: .Watch, key: "", ..run_info_job(repo, id) } }
+
+pub fn State.take_watched(mut s: State, a: Answer) {
+    if !a.ok { return }
+    let r = std.json.decode<WfRun>(a.out) ?? return
+    if !r.is_done() { return }
+    for i in 0..s.watched.len() {
+        let w = s.watched[i].clone()
+        if w.id != r.id { continue }
+        let _ = s.watched.try_remove(i)
+        let how = run_look("completed", r.conclusion).1
+        s.notes.push(Note { title: "$how: ${w.title}", body: "${r.name ?? "Workflow"} #${r.run_number} in ${w.repo}", link: Place.Run { repo: w.repo.clone(), id: w.id, job: 0 }.url() })
+        return
+    }
+}
+
+/// Tells about pull requests that weren't waiting for you the last time. What waits when the app opens
+/// is no news.
+pub fn State.note_requests(mut s: State, list: Vec<Brief>) {
+    let now: Vec<str> = [PrRef { repo: b.repo.name.clone(), number: b.number }.label() for b in list]
+    let old: Vec<str> = if s.asked_of is .Some(o) { o.clone() } else { [] }
+    if s.asked_of is .Some(_) && s.prefs.notes {
+        // GitHub can leave one out of a single answer, so it's only new when two lacked it.
+        let fresh: Vec<u64> = [i for i in 0..list.len() if !old.contains(now[i]) && !s.asked_before.contains(now[i])]
+        if fresh.len() > 3 {
+            s.notes.push(Note { title: "${fresh.len()} pull requests need your review", body: join_names([now[i].clone() for i in fresh]), link: "https://github.com" })
+        } else {
+            for i in fresh { s.notes.push(Note { title: "${login_of(list[i].author)} wants your review", body: "${list[i].title}\n${now[i]}", link: PrRef { repo: list[i].repo.name.clone(), number: list[i].number }.url() }) }
+        }
+    }
+    s.asked_before = move old
+    s.asked_of = .Some(move now)
+}
+
+priv fn join_names(all: Vec<str>) -> str {
+    let out: str = ""
+    for i in 0..all.len() { if i > 0 { out.push(", ") }; out.push(all[i]) }
+    out
+}
+
+/// A click on a notification: goes to its page.
+pub fn State.open_note(mut s: State, link: str) {
+    if parse_place(link) is .Some(p) { let _ = s.visit(p, true) } else if link == "https://github.com" { let _ = s.visit(.Home, true) }
+}

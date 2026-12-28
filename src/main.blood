@@ -2,6 +2,7 @@
 ///
 /// `oxblood` opens the inbox and `oxblood owner/repo#12` (or a link) that pull request too.
 /// `oxblood --shots DIR owner/repo#12`, or any other place, draws a few screens off screen into PNG files and quits.
+/// `light` after that draws them light.
 /// It never writes to GitHub or to your saved drafts.
 namespace oxblood.main
 
@@ -85,7 +86,7 @@ priv fn page_tour(step: u64, name: str, s: oxblood.State) -> Option<(Vec<oxblood
 priv fn step(
     mut s: oxblood.State, move msg: oxblood.Msg, mut cmds: ui.Cmds<oxblood.Msg>, host: u64
     jobs: std.sync.Channel<oxblood.Job>, answers: std.sync.Channel<oxblood.Answer>, path: str, prefs: str, cache: str
-) needs { std.sys.Clock, std.sys.Fs, ui.WindowHost } {
+) needs { std.sys.Clock, std.sys.Fs, ui.WindowHost, oxblood.Mac } {
     match move msg {
         .Tick => {
             s.now = now_s()
@@ -117,6 +118,14 @@ priv fn step(
             s.notice = if ui.engine.host_clipboard_write(host, text) { "Copied the selected text" } else { "Couldn't reach the clipboard" }
             cmds.after(std.time.seconds(3), .ClearNotice)
         }
+        .MacNews => {
+            oxblood.Mac.drain()
+            s.mac_light = oxblood.Mac.light() == 1
+            s.notes_state = oxblood.NotesState.of(oxblood.Mac.notes())
+            let link: Vec<u8> = Vec.filled(500, 0u8)
+            let n = oxblood.Mac.clicked(mut link)
+            if n > 0 { oxblood.update(mut s, .OpenNote(std.text.from_utf8_lossy(link[0..n])), mut cmds) }
+        }
         .ClearCache => {
             if !cache.is_empty() { oxblood.clear_cache(cache) }
             oxblood.update(mut s, .ClearCache, mut cmds)
@@ -147,6 +156,12 @@ priv fn step(
         if oxblood.load_answer(cache, j.key) is .Some(out) { s.recall(j, out.clone(), mut cmds) }
     }
     s.outbox.clear()
+    for n in s.notes {
+        // The page itself already says so.
+        if oxblood.Mac.in_front() == 1 && oxblood.parse_place(n.link) == .Some(s.here()) { continue }
+        oxblood.Mac.note(std.bytes.of_str(n.title), std.bytes.of_str(n.body), std.bytes.of_str(n.link))
+    }
+    s.notes.clear()
     if s.save {
         s.save = false
         if !path.is_empty() && !oxblood.save_drafts(path, s.book) { s.notice = "Couldn't save your drafts to disk" }
@@ -158,7 +173,7 @@ priv fn step(
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.sys.Host, ui.WindowHost, oxblood.Mac, std.tasks.Tasks = std.tasks.PoolTasks } {
         let args = std.os.args()
         let shots = if args.len() > 1 && args[0] == "--shots" { args[1].clone() } else { "" }
         if !shots.is_empty() { let _ = std.sys.Fs.make_dir_all(shots) ?? () }
@@ -169,7 +184,9 @@ pub fn main() -> u8 {
         let path = if shots.is_empty() { oxblood.drafts_path() } else { "" }
         let s = oxblood.State { now: now_s(), zone: oxblood.zone_now(), gh: gh.clone() }
         // Shots draw GitHub's pages, not the app's own news.
-        if !shots.is_empty() { s.prefs.updates = false }
+        if !shots.is_empty() { s.prefs.updates = false; s.prefs.look = if args.len() > 3 { args[3].clone() } else { "dark" } }
+        let news = if shots.is_empty() { oxblood.Mac.start() } else { -1 }
+        if news >= 0 { s.mac_light = oxblood.Mac.light() == 1; s.notes_state = oxblood.NotesState.of(oxblood.Mac.notes()) }
         if !path.is_empty() { s.book = oxblood.load_drafts(if std.sys.Fs.exists(path) ?? false { path } else { oxblood.old_drafts_path() }) }
         let prefs = if shots.is_empty() { oxblood.prefs_path() } else { "" }
         if !prefs.is_empty() { s.prefs = oxblood.load_prefs(prefs) }
@@ -205,9 +222,10 @@ pub fn main() -> u8 {
                 mut s,
                 { s, mut sh =>
                     let title = s.title()
-                    sh.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: size.0, h: size.1 }, min: .Some(ui.app.Size { w: oxblood.MIN_W, h: oxblood.MIN_H }), toolbar: .Unified {} } })
+                    sh.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: size.0, h: size.1 }, min: .Some(ui.app.Size { w: oxblood.MIN_W, h: oxblood.MIN_H }), toolbar: .Unified {} }, theme: if s.is_light() { .Light } else { .Dark } })
                     sh.on_change { info => .Resize { w: info.w, h: info.h } }
-                    if s.waiting > 0 || !shots.is_empty() { sh.every("poll", std.time.millis(50), .Tick) } else if s.is_live() || s.now < s.run.watch { sh.every("live", std.time.seconds(2), .Tick) } else if s.trouble is .Some(_) { sh.every("retry", std.time.seconds(oxblood.RETRY_S), .Tick) } else { sh.every("idle", std.time.seconds(30), .Tick) }
+                    if news >= 0 { sh.fd(news, .MacNews) }
+                    if s.waiting > 0 || !shots.is_empty() { sh.every("poll", std.time.millis(50), .Tick) } else if s.is_live() || s.now < s.run.watch || s.watched.len() > 0 { sh.every("live", std.time.seconds(2), .Tick) } else if s.trouble is .Some(_) { sh.every("retry", std.time.seconds(oxblood.RETRY_S), .Tick) } else { sh.every("idle", std.time.seconds(30), .Tick) }
                 },
                 { _w, s, mut v => oxblood.draw(s, mut v) },
                 { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs, saved) },

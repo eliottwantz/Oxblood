@@ -138,7 +138,7 @@ pub fn picture(mut v: ui.View<Msg>, ix: u64, p: Pic, r: Run, size: (f32, f32), b
     let to: Option<Msg> = if !r.link.is_empty() { link_msg(r.link, base) } else if is_web(r.pic) { .Some(.OpenUrl(r.pic.clone())) } else if base is .Some(b) && path_from(b.dir, r.pic) is .Some(path) {
         .Some(.OpenUrl("https://github.com/${b.repo}/blob/${enc_path(if b.rev.is_empty() { "HEAD" } else { b.rev })}/${enc_path(path)}"))
     } else { .None }
-    v.stack_ix(ix, ui.Box { w: .Fixed(size.0), h: .Fixed(size.1), style: v.style(ui.Style { radius: 6.0, bg: if p.image.is_none() { .Some(rgb(RAISED)) } else { .None }, clip_children: true }) }) { mut v =>
+    v.stack_ix(ix, ui.Box { w: .Fixed(size.0), h: .Fixed(size.1), style: v.style(ui.Style { radius: 6.0, bg: if p.image.is_none() { .Some(rgb(v, RAISED)) } else { .None }, clip_children: true }) }) { mut v =>
         if to is .Some(m) { v.on_click(m.clone()); v.describe_click_label(if r.text.trim().is_empty() { "Image" } else { r.text }) }
         if !p.image.is_none() { v.image("i", ui.Size { w: size.0, h: size.1 }, p.image) } else if size.0 > 110.0 && size.1 > 24.0 { say(mut v, "w", "Loading image…", 12.0, ui.FACE_REGULAR, FAINT) }
     }

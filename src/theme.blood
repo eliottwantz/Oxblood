@@ -1,0 +1,68 @@
+/// Light and dark windows. Every color is written as it is in a dark one, and `rgb` turns it into the
+/// light one's while the window is light.
+namespace oxblood
+
+/// What the window follows: the Mac's own setting, or yours.
+@derive(Copy, Eq, Show) pub enum Colors { System, Light, Dark }
+pub fn Colors.id(l: Colors) -> str { match l { .System => "", .Light => "light", .Dark => "dark" } }
+pub fn Colors.of(id: str) -> Colors { match id { "light" => .Light, "dark" => .Dark, _ => .System } }
+
+pub fn State.is_light(s: State) -> bool { match Colors.of(s.prefs.look) { .System => s.mac_light, .Light => true, .Dark => false } }
+
+/// No style is turned like this, so a view whose first style is draws for a light window. A view carries
+/// nothing else of ours, and most of what draws doesn't get the state.
+const LIGHT_MARK: f32 = 359.0
+
+/// Says which window this view is for, before anything draws in it.
+pub fn mark_light(mut v: ui.View<Msg>, light: bool) { if light { let _ = v.style(ui.Style { rotation: LIGHT_MARK }) } }
+pub fn in_light(v: ui.View<Msg>) -> bool { v.decl.styles.len() > 1 && v.decl.styles[1].rotation == LIGHT_MARK }
+
+pub fn rgb(v: ui.View<Msg>, c: u32) -> ui.Color { ui.Color.from_rgb(if in_light(v) { light_of(c) } else { c }, 1.0) }
+
+/// Over a line under the pointer: a touch of white, or of black in a light window.
+pub const SHINE: u32 = 0xFFFFFE
+
+/// A dark window's color in a light one. What's on blood red or on a picture stays as it is.
+pub fn light_of(c: u32) -> u32 {
+    match c {
+        BG | 0x1E1A22 => 0xFFFFFF
+        PANEL => 0xF6F3F5
+        RAISED => 0xEAE5E9
+        LINE => 0xE1DADF
+        TEXT => 0x211B21
+        0xC9C2C9 => 0x3F373F
+        MUTED => 0x625862
+        FAINT => 0x7C717C
+        GREEN => 0x187A4B
+        RED => 0xBF2338
+        AMBER => 0x8F6000
+        VIOLET => 0x6A45D3
+        LINK => 0x1A69A3
+        ADDED => 0xE2F5EA
+        GONE => 0xFCE5E8
+        // Words that changed.
+        0x1F5A3E => 0xA6E2BE
+        0x74283A => 0xF6B4BE
+        // Lines of buttons, cards and boxes, and what's a step up from RAISED.
+        0x3A3440 => 0xCDC4CB
+        0x4A4150 => 0xBBB0B9
+        0x5A5061 => 0xA79BA5
+        0x2D2832 | 0x352F3B => 0xE0D8DE
+        0x38313E => 0xD4CBD2
+        0x1B1822 => 0xF0EDF7
+        0x625A65 => 0x988D97
+        0xFF5A72 => BLOOD
+        SHINE => 0x000000
+        SELECTED => 0xB5D3FB
+        FOUND => 0xFBE8AB
+        FOUND_AT => 0xF5C03A
+        // Code.
+        0xE58FA6 => 0xB01F49
+        0xA8D08D => 0x3B771B
+        0x857B88 => 0x7C717F
+        0xE0B070 => 0x925600
+        0xC3A6FF => 0x6A3DC2
+        0xD9CFE0 => 0x4C4157
+        _ => c
+    }
+}

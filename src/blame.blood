@@ -58,11 +58,11 @@ pub fn Blame.at(b: Blame, line: u64) -> Option<BlameRange> {
 /// The column's part of one row. The first row of a range names its commit.
 pub fn blame_cell(s: State, line: u64, part: RowPart, h: f32, mut v: ui.View<Msg>) {
     let r = s.blame.at(line)
-    v.row("bl", ui.Box { w: .Fixed(BLAME_W), h: .Fixed(h), gap: 6.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), clip_children: true }) }) { mut v =>
+    v.row("bl", ui.Box { w: .Fixed(BLAME_W), h: .Fixed(h), gap: 6.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), clip_children: true }) }) { mut v =>
         let .Some(x) = r else { return }
         // The newer, the redder.
         let heat = (11 - std.num.min<u64>(std.num.max<u64>(x.age, 1), 10)).to_f32() / 10.0
-        v.rect("age", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.over_srgb(rgb(PANEL), rgb(BLOOD), heat)) }) })
+        v.rect("age", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.over_srgb(rgb(v, PANEL), rgb(v, BLOOD), heat)) }) })
         if !(part is .Top) && !(part is .First && x.from == line) { return }
         let c = x.commit
         face(s, mut v, "f", c.who(), std.num.min<f32>(h - 5.0, 15.0))

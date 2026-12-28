@@ -25,9 +25,9 @@ pub fn split_path(p: str) -> (str, str) {
 }
 
 priv fn file_list(s: State, mut v: ui.View<Msg>) {
-    let quiet = v.style(ui.Style { hover_bg: .Some(rgb(RAISED)), bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(12.0, 6.0) })
-    let on = v.style(ui.Style { bg: .Some(rgb(BLOOD).with_alpha(0.22)), pad: ui.Insets.xy(12.0, 6.0) })
-    v.col("files", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)) }) }) { mut v =>
+    let quiet = v.style(ui.Style { hover_bg: .Some(rgb(v, RAISED)), bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(12.0, 6.0) })
+    let on = v.style(ui.Style { bg: .Some(rgb(v, BLOOD).with_alpha(0.22)), pad: ui.Insets.xy(12.0, 6.0) })
+    v.col("files", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)) }) }) { mut v =>
         v.row("sum", ui.Box { h: .Fixed(BAR_H), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
             say(mut v, "n", plural(s.files.len(), "file"), 12.0, ui.FACE_MEDIUM, MUTED)
             v.space()
@@ -98,19 +98,19 @@ pub fn code_text(l: Line, from: u64, to: u64, g: Grid, p: Paint, mut v: ui.View<
         let wide = false
         let i = at
         while i < end { let d = std.text.decode_char(l.text, i); if char_cols(d.c) > 1 { wide = true }; cols += char_cols(d.c); i += d.len }
-        let st = ui.Style { font: ui.Font.sized(g.size, ui.FACE_MONO), color: .Some(rgb(color)), skip_text_measure: true, text_trim: .Cap }
+        let st = ui.Style { font: ui.Font.sized(g.size, ui.FACE_MONO), color: .Some(rgb(v, color)), skip_text_measure: true, text_trim: .Cap }
         let style = v.style(st)
         let w = cols.to_f32() * g.cw
         // Emoji are a little wider than their two columns, and would be cut.
         if back is .Some(_) || wide {
             // Text draws no background of its own.
-            v.row("s$ix", ui.Box { w: .Fixed(w), h: .Fixed(g.h), style: v.style(ui.Style { bg: if back is .Some(b) { .Some(rgb(b)) } else { .None } }) }) { mut v => v.text_box("t", l.text[at..end], .Fixed(if wide { w + g.cw * 2.0 } else { w }), .Fixed(g.h), style) }
+            v.row("s$ix", ui.Box { w: .Fixed(w), h: .Fixed(g.h), style: v.style(ui.Style { bg: if back is .Some(b) { .Some(rgb(v, b)) } else { .None } }) }) { mut v => v.text_box("t", l.text[at..end], .Fixed(if wide { w + g.cw * 2.0 } else { w }), .Fixed(g.h), style) }
         } else { v.text_box("s$ix", l.text[at..end], .Fixed(w), .Fixed(g.h), style) }
         ix += 1
         at = end
     }
     // An empty line inside a selection.
-    if l.text.is_empty() && p.lits.len() > 0 { v.rect("e", ui.Box { w: .Fixed(g.cw / 2.0), h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(rgb(p.lits[0].color)) }) }) }
+    if l.text.is_empty() && p.lits.len() > 0 { v.rect("e", ui.Box { w: .Fixed(g.cw / 2.0), h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(rgb(v, p.lits[0].color)) }) }) }
 }
 
 /// The background of a line, behind the words that changed, its sign and that one's color.
@@ -125,12 +125,12 @@ pub fn line_look(k: LineKind) -> LineLook {
 
 /// A line that's picked, under the pointer, or neither.
 @derive(Copy) pub enum Glow { Dark, Hot, Picked }
-pub fn line_fill(bg: u32, glow: Glow) -> ui.Color { if glow is .Picked { ui.Color.over_srgb(rgb(bg), rgb(AMBER), 0.2) } else if glow is .Hot { ui.Color.over_srgb(rgb(bg), rgb(0xFFFFFF), 0.06) } else { rgb(bg) } }
+pub fn line_fill(v: ui.View<Msg>, bg: u32, glow: Glow) -> ui.Color { if glow is .Picked { ui.Color.over_srgb(rgb(v, bg), rgb(v, AMBER), 0.2) } else if glow is .Hot { ui.Color.over_srgb(rgb(v, bg), rgb(v, SHINE), 0.06) } else { rgb(v, bg) } }
 
 priv fn code_row(s: State, r: u64, line: u64, from: u64, to: u64, first: bool, g: Grid, mut v: ui.View<Msg>) {
     let l = s.files[s.file].lines[line]
     if l.kind is .Hunk {
-        v.row_ix(r, ui.Box { h: .Fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(rgb(0x1B1822)), clip_children: true }) }) { mut v =>
+        v.row_ix(r, ui.Box { h: .Fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(rgb(v, 0x1B1822)), clip_children: true }) }) { mut v =>
             clipped(mut v, "h", l.text, s.diff_w() - 30.0, 11.5, ui.FACE_MONO, FAINT)
         }
         return
@@ -138,26 +138,26 @@ priv fn code_row(s: State, r: u64, line: u64, from: u64, to: u64, first: bool, g
     let picked = if s.drag is .Some(d) { line >= std.num.min(d.0, d.1) && line <= std.num.max(d.0, d.1) } else { false }
     let hot = s.hover == .Some(r) && s.is_open()
     let look = line_look(l.kind)
-    let fill = line_fill(look.bg, if picked { .Picked } else if hot { .Hot } else { .Dark })
+    let fill = line_fill(v, look.bg, if picked { .Picked } else if hot { .Hot } else { .Dark })
     v.row_ix(r, ui.Box { h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(fill), clip_children: true }) }) { mut v =>
-        let num = v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Right), color: .Some(rgb(if picked || hot { MUTED } else { 0x625A65 })) })
+        let num = v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Right), color: .Some(rgb(v, if picked || hot { MUTED } else { 0x625A65 })) })
         v.text_box("o", if first && l.old > 0 { "${l.old}" } else { "" }, .Fixed(42.0), .Fixed(g.h), num)
         v.text_box("n", if first && l.new > 0 { "${l.new}" } else { "" }, .Fixed(42.0), .Fixed(g.h), num)
-        let sg = v.style(ui.Style { font: ui.Font.aligned(g.size, ui.FACE_MONO, .Center), color: .Some(rgb(look.ink)) })
+        let sg = v.style(ui.Style { font: ui.Font.aligned(g.size, ui.FACE_MONO, .Center), color: .Some(rgb(v, look.ink)) })
         v.text_box("g", if first { look.sign } else { "" }, .Fixed(28.0), .Fixed(g.h), sg)
         if l.kind is .Meta { say(mut v, "meta", l.text, 11.5, ui.FACE_REGULAR, FAINT) } else { code_text(l, from, to, g, Paint { mark: look.mark, lits: s.lits(line, l.text, .None) }, mut v) }
     }
 }
 
-priv fn note_card(edge: u32) -> ui.Style {
-    ui.Style { bg: .Some(rgb(RAISED)), border_w: 1.0, border: .Some(rgb(edge)), radius: 9.0, pad: ui.Insets.xy(12.0, 8.0), clip_children: true }
+priv fn note_card(v: ui.View<Msg>, edge: u32) -> ui.Style {
+    ui.Style { bg: .Some(rgb(v, RAISED)), border_w: 1.0, border: .Some(rgb(v, edge)), radius: 9.0, pad: ui.Insets.xy(12.0, 8.0), clip_children: true }
 }
 
 priv fn thread_row(s: State, r: u64, t: Thread, mut v: ui.View<Msg>) {
     let open = thread_open(s, t)
     let h = thread_h(s, t)
     v.col_ix(r, ui.Box { h: .Fixed(h), pad: ui.Insets { left: 56.0, top: 4.0, right: 16.0, bottom: 4.0 } }) { mut v =>
-        v.col("card", ui.Box { w: .Fixed(s.note_w()), h: .Fixed(h - 8.0), style: v.style(note_card(if t.is_resolved { LINE } else { 0x4A4150 })) }) { mut v =>
+        v.col("card", ui.Box { w: .Fixed(s.note_w()), h: .Fixed(h - 8.0), style: v.style(note_card(v, if t.is_resolved { LINE } else { 0x4A4150 })) }) { mut v =>
             if open {
                 let old = s.thread_old(t)
                 for i in 0..t.comments.nodes.len() {
@@ -192,7 +192,7 @@ priv fn thread_row(s: State, r: u64, t: Thread, mut v: ui.View<Msg>) {
 priv fn draft_row(s: State, r: u64, ix: u64, d: Draft, mut v: ui.View<Msg>) {
     let h = draft_h(s, d)
     v.col_ix(r, ui.Box { h: .Fixed(h), pad: ui.Insets { left: 56.0, top: 4.0, right: 16.0, bottom: 4.0 } }) { mut v =>
-        v.col("card", ui.Box { w: .Fixed(s.note_w()), h: .Fixed(h - 8.0), style: v.style(note_card(BLOOD)) }) { mut v =>
+        v.col("card", ui.Box { w: .Fixed(s.note_w()), h: .Fixed(h - 8.0), style: v.style(note_card(v, BLOOD)) }) { mut v =>
             v.row("who", ui.Box { h: .Fixed(20.0), gap: 8.0, align: .Center }) { mut v =>
                 say(mut v, "n", "Not sent yet", 12.0, ui.FACE_SEMIBOLD, RED)
                 if d.start > 0 { say(mut v, "rng", "lines ${d.start}–${d.line}", 11.0, ui.FACE_REGULAR, FAINT) }
@@ -210,7 +210,7 @@ priv fn draft_row(s: State, r: u64, ix: u64, d: Draft, mut v: ui.View<Msg>) {
 priv fn diff_list(s: State, mut v: ui.View<Msg>) {
     let g = grid(s, mut v)
     let at = s.list.shown()
-    v.col("diff", ui.Box { h: .Fixed(s.diff_h()), style: v.style(ui.Style { bg: .Some(rgb(BG)), clip_children: true }) }) { mut v =>
+    v.col("diff", ui.Box { h: .Fixed(s.diff_h()), style: v.style(ui.Style { bg: .Some(rgb(v, BG)), clip_children: true }) }) { mut v =>
         v.list("rows", ui.Box { h: .Fill }, at) { mut v =>
             for r in at.first..std.num.min(at.end, s.rows.len()) {
                 match s.rows[r] {
@@ -262,7 +262,7 @@ pub fn dock(s: State, mut v: ui.View<Msg>) {
     // These go out at once.
     let reply = s.target is .Some(.Reply { .. })
     let talk = s.target is .Some(.Talk)
-    v.col("dock", ui.Box { h: .Fixed(DOCK_H), gap: 8.0, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(16.0, 10.0) }) }) { mut v =>
+    v.col("dock", ui.Box { h: .Fixed(DOCK_H), gap: 8.0, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets.xy(16.0, 10.0) }) }) { mut v =>
         v.key(.Enter, ui.Mods { cmd: true }, .SaveComment)
         v.key(.Escape, ui.Mods {}, .CancelComment)
         if s.can_suggest() is .Some(_) { v.key(ui.KeyIn.Char { ch: 'g' }, ui.Mods { cmd: true }, .Suggest) }
@@ -300,7 +300,7 @@ pub fn files_tab(s: State, mut v: ui.View<Msg>) {
                 return
             }
             let f = s.files[s.file]
-            v.row("bar", ui.Box { h: .Fixed(BAR_H), gap: 10.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(16.0, 0.0) }) }) { mut v =>
+            v.row("bar", ui.Box { h: .Fixed(BAR_H), gap: 10.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets.xy(16.0, 0.0) }) }) { mut v =>
                 let name: str = if f.old_path.is_empty() { f.path.clone() } else { "${f.old_path} → ${f.path}" }
                 clipped(mut v, "p", name, s.diff_w() - 330.0, 12.5, ui.FACE_MEDIUM, TEXT)
                 say(mut v, "a", "+${f.additions}", 12.0, ui.FACE_MEDIUM, GREEN)

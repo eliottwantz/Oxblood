@@ -6,9 +6,9 @@ pub const FIND_H: f32 = 41.0
 const HITS_MAX: u64 = 5000
 
 /// Behind selected text, what was found, and the found one you're at.
-const SELECTED: u32 = 0x35507A
-const FOUND: u32 = 0x5C4718
-const FOUND_AT: u32 = 0xA06A10
+pub const SELECTED: u32 = 0x35507A
+pub const FOUND: u32 = 0x5C4718
+pub const FOUND_AT: u32 = 0xA06A10
 
 /// A place in the text as it's drawn: a line, and a byte of it.
 @derive(Copy, Eq, Show) pub struct TextPos { pub line: u64, pub at: u64 }
@@ -238,8 +238,8 @@ pub fn find_id() -> ui.Id { ui.key("root").child("app").child("main").child("fin
 
 pub fn find_bar(f: Find, mut v: ui.View<Msg>) {
     rule(mut v, "fr")
-    v.row("find", ui.Box { h: .Fixed(FIND_H - 1.0), gap: 8.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 16.0, right: 12.0 } }) }) { mut v =>
-        let fs = v.style(ui.Style { bg: .Some(rgb(BG)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 7.0, color: .Some(rgb(TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
+    v.row("find", ui.Box { h: .Fixed(FIND_H - 1.0), gap: 8.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets { left: 16.0, right: 12.0 } }) }) { mut v =>
+        let fs = v.style(ui.Style { bg: .Some(rgb(v, BG)), border_w: 1.0, border: .Some(rgb(v, LINE)), radius: 7.0, color: .Some(rgb(v, TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
         v.field("q", "Find in this file", f.q, ui.FieldSpec { w: .Fixed(300.0), h: .Fixed(26.0), style: fs }) { move q => .FindQuery(move q) }
         v.on_key(.Escape, ui.Mods {}, .CloseFind)
         v.on_key(.Enter, ui.Mods {}, .FindStep { down: true })

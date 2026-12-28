@@ -1,0 +1,55 @@
+namespace oxblood
+
+priv fn asks(n: u64) -> Brief { Brief { number: n, title: "Fix $n", author: .Some(Actor { login: "ann" }), repo: RepoRef { name: "o/r" } } }
+
+test "only a review request that wasn't there before is news" {
+    let s = State {}
+    s.note_requests([asks(1), asks(2)])
+    assert s.notes.is_empty()
+    s.note_requests([asks(3), asks(1)])
+    assert s.notes.len() == 1 && s.notes[0].title == "ann wants your review" && s.notes[0].link == "https://github.com/o/r/pull/3"
+    // One GitHub left out once isn't new when it's back.
+    s.note_requests([asks(3), asks(1), asks(2)])
+    assert s.notes.len() == 1
+    s.note_requests([asks(n) for n in 1..8])
+    assert s.notes.len() == 2 && s.notes[1].title == "4 pull requests need your review"
+    s.prefs.notes = false
+    s.note_requests([asks(9)])
+    assert s.notes.len() == 2
+}
+
+const RUNNING: str = "{\"id\":9,\"name\":\"CI\",\"display_title\":\"Fix it\",\"run_number\":4,\"status\":\"in_progress\"}"
+
+test "a run you wait for is asked about until it ends, and a click opens it" {
+    let s = State { now: 1000, place: .Run { repo: "o/r", id: 9, job: 0 } }
+    s.run.run = .Some(std.json.decode<WfRun>(RUNNING)?)
+    send(mut s, [find_cmd(s.commands(), "Tell me when it ends")])
+    assert s.watches("o/r", 9)
+    send(mut s, [.Go(.Home), .Poll, .Poll])
+    assert asked(s, .Watch) == 1
+    let cmds = ui.Cmds.new<Msg>()
+    answer(mut s, Answer { call: .Watch, seq: 0, ok: true, out: RUNNING.clone(), err: "" }, mut cmds)
+    assert s.watched.len() == 1 && s.notes.is_empty()
+    answer(mut s, Answer { call: .Watch, seq: 0, ok: true, out: RUNNING.replace("in_progress", "completed\",\"conclusion\":\"failure"), err: "" }, mut cmds)
+    assert s.watched.is_empty() && s.notes[0].title == "Failed: Fix it" && s.notes[0].body == "CI #4 in o/r"
+    send(mut s, [.OpenNote(s.notes[0].link.clone())])
+    assert s.place == Place.Run { repo: "o/r", id: 9, job: 0 }
+}
+
+priv fn luma(c: u32) -> u32 { (c / 65536) * 3 + (c / 256) % 256 * 6 + c % 256 }
+
+test "light colors turn dark ones around, and follow the setting or the Mac" {
+    for c in [BG, PANEL, RAISED, LINE, ADDED, GONE, SELECTED, FOUND] { assert luma(light_of(c)) > luma(light_of(TEXT)) * 4 }
+    for c in [TEXT, MUTED, FAINT, GREEN, RED, AMBER, VIOLET, LINK] { assert luma(light_of(c)) < 1500 && luma(light_of(BG)) > 2500 }
+    assert light_of(0xFFFFFF) == 0xFFFFFF
+    let s = State {}
+    assert !s.is_light()
+    s.mac_light = true
+    assert s.is_light()
+    send(mut s, [.Pref(.Colors(.Dark))])
+    assert !s.is_light() && s.save_prefs
+    send(mut s, [.Pref(.Colors(.Light))])
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v); assert in_light(v) && rgb(v, BG) == ui.Color.from_rgb(0xFFFFFF, 1.0) })
+}

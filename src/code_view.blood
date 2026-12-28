@@ -44,7 +44,7 @@ priv fn wide_tree(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>)
 }
 
 priv fn tree_pane(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
-    v.col("tree", ui.Box { w: .Fixed(TREE_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)) }) }) { mut v =>
+    v.col("tree", ui.Box { w: .Fixed(TREE_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)) }) }) { mut v =>
         v.row("top", ui.Box { h: .Fixed(BAR_H), gap: 2.0, align: .Center, pad: ui.Insets { left: 10.0, right: 6.0 } }) { mut v =>
             rev_chooser(s, rev, TREE_W - 130.0, mut v)
             v.space()
@@ -60,7 +60,7 @@ priv fn tree_rows(s: State, name: str, rev: str, path: str, w: f32, h: f32, wide
     let t = s.page.files
     let at = t.list.shown()
     let here = t.row_of(path)
-    v.col("rows", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(rgb(if wide { BG } else { PANEL })), clip_children: true }) }) { mut v =>
+    v.col("rows", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(rgb(v, if wide { BG } else { PANEL })), clip_children: true }) }) { mut v =>
         v.list("l", ui.Box { h: .Fill }, at) { mut v =>
             for i in at.first..std.num.min(at.end, t.rows.len()) { tree_row(s, i, t.rows[i], here == .Some(i), w, wide, code_at(name, rev, t.rows[i].path), mut v) }
         }
@@ -77,8 +77,8 @@ priv fn tree_rows(s: State, name: str, rev: str, path: str, w: f32, h: f32, wide
 priv fn tree_row(s: State, i: u64, r: TreeRow, on: bool, w: f32, wide: bool, move go: Msg, mut v: ui.View<Msg>) {
     let inset = if wide { 14.0 + r.deep.to_f32() * 18.0 } else { 8.0 + r.deep.to_f32() * 13.0 }
     let st = v.style(ui.Style {
-        pad: ui.Insets { left: inset, right: if wide { 18.0 } else { 8.0 } }, bg: .Some(if on { rgb(BLOOD).with_alpha(0.22) } else { ui.Color.clear() })
-        hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.28) } else { rgb(RAISED) }), clip_children: true
+        pad: ui.Insets { left: inset, right: if wide { 18.0 } else { 8.0 } }, bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.22) } else { ui.Color.clear() })
+        hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.28) } else { rgb(v, RAISED) }), clip_children: true
     })
     // The names keep a part of the room, and what was last done to each starts at the same place in every row.
     let said = wide && s.prefs.commits && w > 640.0
@@ -87,13 +87,13 @@ priv fn tree_row(s: State, i: u64, r: TreeRow, on: bool, w: f32, wide: bool, mov
         v.on_click(if r.is_dir { .OnPage(.Fold(r.path.clone())) } else { move go })
         v.describe(if r.open { ui.EXPANDED } else { 0 }, "")
         v.row("c", ui.Box { w: .Fixed(18.0), h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            if r.is_dir { v.system_symbol("s", if r.open { "chevron.down" } else { "chevron.right" }, 11.0, 8.0, 3, .Color { color: rgb(FAINT) }) }
+            if r.is_dir { v.system_symbol("s", if r.open { "chevron.down" } else { "chevron.right" }, 11.0, 8.0, 3, .Color { color: rgb(v, FAINT) }) }
         }
         let room = std.num.max<f32>(names - inset - 52.0, 40.0)
         file_icon(s, mut v, "i", r.icon, 16.0)
         v.row("n", ui.Box { w: if wide { .Fixed(room + 7.0) } else { .Hug }, pad: ui.Insets { left: if wide { 9.0 } else { 7.0 } } }) { mut v => clipped(mut v, "t", r.name, room - 2.0, if wide { 13.0 } else { 12.5 }, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, if on || r.is_dir || wide { TEXT } else { 0xC9C2C9 }) }
         if !wide { return }
-        let right = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(FAINT)) })
+        let right = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(v, FAINT)) })
         let last: Option<Commit> = if s.prefs.commits { s.page.news.lookup(r.from) } else { .None }
         if said && last is .Some(c) { clipped(mut v, "m", c.headline, w - names - 190.0, 12.0, ui.FACE_REGULAR, MUTED) }
         v.space()
@@ -178,12 +178,12 @@ priv fn content(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
 /// Links in the shown Markdown start from the folder it's in.
 pub fn link_base(s: State, name: str, rev: str) -> LinkBase { LinkBase { repo: name.clone(), rev: rev.clone(), dir: parent_of(s.page.blob_path) } }
 
-pub fn card(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 10.0, clip_children: true }) }
+pub fn card(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { bg: .Some(rgb(v, PANEL)), border_w: 1.0, border: .Some(rgb(v, LINE)), radius: 10.0, clip_children: true }) }
 
 /// The newest commit, and how its checks went.
 pub fn last_commit(s: State, name: str, w: f32, mut v: ui.View<Msg>) {
     let .Some(c) = s.page.commit else { return }
-    let look = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)), pad: ui.Insets.xy(16.0, 0.0) })
+    let look = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)), pad: ui.Insets.xy(16.0, 0.0) })
     v.row("last", ui.Box { h: .Fixed(LAST_H), gap: 8.0, align: .Center, style: look }) { mut v =>
         v.on_click(commit_at(name, c.oid))
         v.describe_click_label("Open the last commit: ${c.headline}")
@@ -194,7 +194,7 @@ pub fn last_commit(s: State, name: str, w: f32, mut v: ui.View<Msg>) {
         v.space()
         if c.rollup is .Some(r) {
             let (symbol, label) = checks_look(r.state)
-            v.row("ci", ui.Box { w: .Hug, style: v.style(ui.Style { radius: 5.0, pad: ui.Insets.all(3.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)) }) }) { mut v =>
+            v.row("ci", ui.Box { w: .Hug, style: v.style(ui.Style { radius: 5.0, pad: ui.Insets.all(3.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)) }) }) { mut v =>
                 v.on_click(.Go(repo_place(name, .Actions)))
                 v.describe_click_label(label)
                 icon(mut v, "i", symbol, 12.0, check_color(r.state))

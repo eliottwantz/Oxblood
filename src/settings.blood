@@ -25,6 +25,8 @@ pub struct Prefs {
     pub tree: bool = true
     /// Each file's last commit, in the list of files.
     pub commits: bool = true
+    /// The window's colors: light, dark, or empty for the Mac's own.
+    pub look: str = ""
     /// Points of the code's text.
     pub code_size: u64 = 12
     /// Diffs have the old and new version side by side.
@@ -42,6 +44,8 @@ pub struct Prefs {
     /// The window's size in points when it was last sized, to open that way again.
     pub win_w: u64 = 1360
     pub win_h: u64 = 860
+    /// Tells when someone asks for your review.
+    pub notes: bool = true
     /// Looks for newer versions of the app, but keeps quiet about `skipped`.
     pub updates: bool = true
     pub skipped: str = ""
@@ -180,6 +184,7 @@ pub enum PrefOp {
     Refresh(u64)
     Tree
     Commits
+    Colors(Colors)
     CodeSize(u64)
     Split(bool)
     Calm(bool)
@@ -188,6 +193,7 @@ pub enum PrefOp {
     BigDiffs
     Usual(str)
     Updates
+    Notes
     Skip(str)
     /// Everything as it first was, but for the pinned repositories.
     Reset
@@ -217,6 +223,7 @@ pub fn Prefs.change(mut p: Prefs, op: PrefOp) {
         .Refresh(n) => p.refresh = n
         .Tree => p.tree = !p.tree
         .Commits => p.commits = !p.commits
+        .Colors(l) => p.look = l.id()
         .CodeSize(n) => p.code_size = n
         .Split(on) => p.split = on
         .Calm(on) => p.calm = on
@@ -224,6 +231,7 @@ pub fn Prefs.change(mut p: Prefs, op: PrefOp) {
         .NextFile => p.next_file = !p.next_file
         .BigDiffs => p.big_diffs = !p.big_diffs
         .Usual(m) => p.method = m.clone()
+        .Notes => p.notes = !p.notes
         .Updates => p.updates = !p.updates
         .Skip(name) => p.skipped = name.clone()
         .Reset => { let (kept, last, w, h) = (p.pinned.clone(), p.last.clone(), p.win_w, p.win_h); p = Prefs { pinned: move kept, last: move last, win_w: w, win_h: h }.fixed() }

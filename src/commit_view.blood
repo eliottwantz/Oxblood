@@ -47,14 +47,14 @@ pub fn grouped(n: u64) -> str {
 
 /// A commit's hash, which copies the whole of it.
 priv fn oid_button(mut v: ui.View<Msg>, oid: str) {
-    let st = ui.Style { font: ui.Font.sized(11.5, ui.FACE_MONO), pad: ui.Insets.xy(7.0, 4.0), radius: 5.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(0x3A3440)), color: .Some(rgb(MUTED)) }
+    let st = ui.Style { font: ui.Font.sized(11.5, ui.FACE_MONO), pad: ui.Insets.xy(7.0, 4.0), radius: 5.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, 0x3A3440)), color: .Some(rgb(v, MUTED)) }
     v.button_styled("oid", short_oid(oid), v.style(st), .CopyText { text: oid.clone(), what: "the commit hash" })
     tip(mut v, "Copy the commit hash", "")
 }
 
 priv fn commit_row(s: State, i: u64, name: str, path: str, c: Commit, mut v: ui.View<Msg>) {
     let room = s.w - s.side_w() - 240.0
-    v.row_ix(i, ui.Box { h: .Fixed(COMMIT_ROW_H), gap: 12.0, align: .Center, style: v.style(row_style(false, 18.0)) }) { mut v =>
+    v.row_ix(i, ui.Box { h: .Fixed(COMMIT_ROW_H), gap: 12.0, align: .Center, style: v.style(row_style(v, false, 18.0)) }) { mut v =>
         v.on_click(commit_at(name, c.oid))
         v.describe_click_label(c.headline)
         face(s, mut v, "f", c.who(), 24.0)
@@ -88,7 +88,7 @@ pub fn commit_page(s: State, repo: str, mut v: ui.View<Msg>) {
 
 priv fn commit_head(s: State, repo: str, c: CommitInfo, mut v: ui.View<Msg>) {
     let w = s.w - s.side_w()
-    v.col("head", ui.Box { h: .Fixed(s.commit_h()), style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 18.0, top: 10.0, right: 12.0 } }) }) { mut v =>
+    v.col("head", ui.Box { h: .Fixed(s.commit_h()), style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets { left: 18.0, top: 10.0, right: 12.0 } }) }) { mut v =>
         v.row("t", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
             clipped(mut v, "t", c.title(), w - 190.0, 15.0, ui.FACE_SEMIBOLD, TEXT)
             v.describe_heading()
@@ -118,7 +118,7 @@ priv fn commit_head(s: State, repo: str, c: CommitInfo, mut v: ui.View<Msg>) {
             }
             if c.rollup is .Some(r) {
                 let (symbol, label) = checks_look(r.state)
-                v.row("ci", ui.Box { w: .Hug, style: v.style(ui.Style { radius: 5.0, pad: ui.Insets.all(4.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)) }) }) { mut v =>
+                v.row("ci", ui.Box { w: .Hug, style: v.style(ui.Style { radius: 5.0, pad: ui.Insets.all(4.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)) }) }) { mut v =>
                     v.on_click(.OpenUrl("https://github.com/$repo/commit/${c.oid}/checks"))
                     v.describe_click_label("$label. Open them on GitHub")
                     icon(mut v, "i", symbol, 13.0, check_color(r.state))

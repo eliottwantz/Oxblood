@@ -135,7 +135,7 @@ test "a run opens on the job that failed, and is watched only while it runs" {
     send(mut s, [.OnPage(.PickJob(3))])
     assert asked(s, .Log) == 1
     // Stopping it needs a run that hasn't ended, and nothing is sent when it has.
-    assert s.page_cmds()[0].label == "Cancel run"
+    assert s.page_cmds()[1].label == "Cancel run"
     reply(mut s, .Run, RUN_OUT.replace("STATUS", "completed"))
     assert !s.is_live() && s.page_cmds()[0].label == "Run failed jobs again"
     send(mut s, [.OnPage(.Act { what: "rerun-failed-jobs" })])

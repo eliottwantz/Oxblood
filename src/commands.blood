@@ -195,6 +195,7 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
     out.push(Cmd { label: "Search pull requests", key: if pane is .None { cmd('f') } else { cmd_shift('f') }, msg: .FindPr })
     out.push(Cmd { label: if s.prefs.side_hidden { "Show the sidebar" } else { "Hide the sidebar" }, key: cmd('b'), msg: .Pref(.Side) })
     out.push(Cmd { label: "Refresh the sidebar", msg: .Refresh })
+    out.push(Cmd { label: if s.is_light() { "Use dark colors" } else { "Use light colors" }, msg: .Pref(.Colors(if s.is_light() { .Dark } else { .Light })) })
     if s.pr is .None && s.place is .Settings { out.push(Cmd { label: "Close settings", key: .Some((.Escape, ui.Mods {})), msg: if s.back.is_empty() { .Go(.Home) } else { .Back } }) } else { out.push(Cmd { label: "Settings", key: cmd(','), msg: .Go(.Settings) }) }
     out
 }

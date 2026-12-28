@@ -1,0 +1,21 @@
+// What Oxblood asks of macOS that Blood's window library has no way to: notifications, and whether
+// the Mac is set to light. Everything here is called from the main thread.
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+
+/// Starts listening. The file this returns can be read whenever something below has news, or it's -1.
+int32_t ox_start(void);
+/// Empties that file, so that it waits for the next news.
+void ox_drain(void);
+
+uint32_t ox_mac_light(void);
+/// Oxblood is the app in front.
+uint32_t ox_in_front(void);
+
+/// What macOS says about notifications: 0 it can't show any, 1 it hasn't asked yet, 2 off, 3 on.
+uint32_t ox_notes(void);
+/// Shows a notification, asking you first the first time. One with the same `link` is replaced.
+void ox_note(const uint8_t *title, size_t title_n, const uint8_t *body, size_t body_n, const uint8_t *link, size_t link_n);
+/// The link of the notification you clicked, or 0 bytes. Taking it forgets it.
+size_t ox_clicked(uint8_t *out, size_t cap);

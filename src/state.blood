@@ -218,6 +218,14 @@ pub enum Msg {
     StepStack { up: bool }
     Reload
     ClearNotice
+    /// macOS has something to say: a clicked notification, or other settings.
+    MacNews
+    /// Tells when the open run ends.
+    WatchRun(bool)
+    /// Opens the page a notification is about.
+    OpenNote(str)
+    /// Where macOS lets you turn notifications on.
+    NoteSettings
     /// An avatar is ready to draw. One that couldn't be read has no image.
     Drawn { url: str, image: ui.ImageId }
     /// The same for a picture, with its size.
@@ -346,6 +354,17 @@ pub struct State {
     pub all_checks: bool = false
 
     pub prefs: Prefs = usual_prefs()
+    /// The Mac itself is set to light.
+    pub mac_light: bool = false
+    /// Notifications for `main` to show, and whether macOS lets it.
+    pub notes: Vec<Note> = []
+    pub notes_state: NotesState = .Cant
+    /// Who waited for your review the last time and the time before, as `owner/repo#12`.
+    pub asked_of: Option<Vec<str>> = .None
+    pub asked_before: Vec<str> = []
+    /// Runs to tell about when they end, and when that was last looked at.
+    pub watched: Vec<Watch> = []
+    pub watch_at: i64 = 0
     pub save_prefs: bool = false
     /// The file icons, in the order of `ICONS`. Empty until they're ready.
     pub icons: Vec<ui.ImageId> = []
@@ -1026,7 +1045,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Go(p) => { let _ = s.visit(p, true) }
         .Back => s.retrace(true)
         .Forward => s.retrace(false)
-        .Poll => { s.poll(); s.look_for_update() }
+        .Poll => { s.poll(); s.poll_watched(); s.look_for_update() }
         .OnPage(op) => { s.page_op(op); s.sync_pics() }
         .Pref(op) => {
             let was = s.side_w()
@@ -1405,6 +1424,10 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.outbox.push(move job)
         }
         .ClearNotice => s.notice = ""
+        .MacNews => {}
+        .WatchRun(on) => s.watch_run(on)
+        .OpenNote(link) => s.open_note(link)
+        .NoteSettings => s.outbox.push(folder_job("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=dev.oxblood.app"))
         .Pictured { key, image, w, h } => {
             let here = false
             for p in mut s.pics { if p.key == key { p.file = ""; p.image = image; p.w = w; p.h = h; p.lost = image.is_none(); here = true } }
@@ -1447,6 +1470,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
             if got.data is .Some(d) {
                 s.inbox_error = ""
                 s.viewer = d.viewer.login.clone()
+                if !a.kept { s.note_requests(briefs(d.requested)) }
                 if !a.kept { s.signed_in(mut cmds) }
                 s.sections = [
                     Section { title: "Needs your review", empty: "You're all caught up", items: briefs(d.requested) }
@@ -1628,6 +1652,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
         }
         .Picture => s.take_pic(a)
         .Update => s.take_update(a)
+        .Watch => s.take_watched(a)
         .Open => if !a.ok { s.notice = why.clone() }
         _ => {
             s.take_page(a, why, same)
