@@ -1,9 +1,8 @@
-/// The Code tab: the file tree, then the open file, or a folder with its README.
+/// The Code tab: the file tree, which makes room for a file when you open one.
 namespace oxblood
 
-const PAGE_MAX: f32 = 900.0
-
 pub fn code_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
+    if !s.beside() { wide_tree(s, name, rev, path, mut v); return }
     v.row("body", ui.Box { h: .Fill }) { mut v =>
         if s.prefs.tree {
             tree_pane(s, name, rev, path, mut v)
@@ -23,8 +22,28 @@ priv fn rev_chooser(s: State, rev: str, room: f32, mut v: ui.View<Msg>) {
 
 // ---- The tree ----
 
+/// The tree on its own, with the last commit of everything in it. Folders open in place.
+priv fn wide_tree(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
+    let p = s.page
+    let w = s.w - s.side_w()
+    v.col("wide", ui.Box { h: .Fill }) { mut v =>
+        bar(mut v) { mut v =>
+            rev_chooser(s, rev, 220.0, mut v)
+            if !path.is_empty() { crumbs(name, rev, path, if w < 760.0 { 2 } else { 4 }, mut v) }
+            v.space()
+            if p.files.open.len() > 0 { symbol_button(mut v, "fold", "arrow.down.right.and.arrow.up.left", "Close every folder of the tree", true, .OnPage(.CloseFolders)) }
+            symbol_button(mut v, "find", "magnifyingglass", "Go to file", true, .PickIn(.Files))
+        }
+        if !p.got.error.is_empty() { blank(p.got, "", mut v); return }
+        if p.commit is .None || p.tree_of.is_empty() { blank(if p.tree_got.key.is_empty() { p.got } else { p.tree_got }, "", mut v); return }
+        last_commit(s, name, w, mut v)
+        rule(mut v, "lr")
+        if p.files.rows.is_empty() { blank(p.level_got, "Nothing here", mut v); return }
+        tree_rows(s, name, rev, path, w, s.tree_h(), true, mut v)
+    }
+}
+
 priv fn tree_pane(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
-    let t = s.page.files
     v.col("tree", ui.Box { w: .Fixed(TREE_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)) }) }) { mut v =>
         v.row("top", ui.Box { h: .Fixed(BAR_H), gap: 2.0, align: .Center, pad: ui.Insets { left: 10.0, right: 6.0 } }) { mut v =>
             rev_chooser(s, rev, TREE_W - 130.0, mut v)
@@ -33,79 +52,88 @@ priv fn tree_pane(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>)
             symbol_button(mut v, "hide", "list.bullet.indent", "Hide the file tree", true, .Pref(.Tree))
         }
         rule(mut v, "r")
-        let at = t.list.shown()
-        let here = t.row_of(path)
-        v.col("rows", ui.Box { h: .Fixed(s.file_h()), style: v.style(ui.Style { bg: .Some(rgb(PANEL)), clip_children: true }) }) { mut v =>
-            v.list("l", ui.Box { h: .Fill }, at) { mut v =>
-                for i in at.first..std.num.min(at.end, t.rows.len()) { tree_row(s, i, t.rows[i], here == .Some(i), code_at(name, rev, t.rows[i].path), mut v) }
-            }
-        }
-        // A row with a handler of its own would keep the wheel from getting here.
-        v.on_input { move ev =>
-            if ev.kind is .Wheel { dy, .. } { return .Send(.OnPage(.ScrollTree(dy))) }
-            if !asks_menu(ev) { return .Pass }
-            let i = ((ui.engine.points(t.list.offset()) + ev.y) / TREE_ROW_H).to_u64()
-            if i < t.rows.len() { .Send(menu_msg(ev, .Entry_(t.rows[i].path.clone()))) } else { .Pass }
-        }
+        tree_rows(s, name, rev, path, TREE_W, s.tree_h(), false, mut v)
     }
 }
 
-priv fn tree_row(s: State, i: u64, r: TreeRow, on: bool, move go: Msg, mut v: ui.View<Msg>) {
-    let inset = 8.0 + r.deep.to_f32() * 13.0
+priv fn tree_rows(s: State, name: str, rev: str, path: str, w: f32, h: f32, wide: bool, mut v: ui.View<Msg>) {
+    let t = s.page.files
+    let at = t.list.shown()
+    let here = t.row_of(path)
+    v.col("rows", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(rgb(if wide { BG } else { PANEL })), clip_children: true }) }) { mut v =>
+        v.list("l", ui.Box { h: .Fill }, at) { mut v =>
+            for i in at.first..std.num.min(at.end, t.rows.len()) { tree_row(s, i, t.rows[i], here == .Some(i), w, wide, code_at(name, rev, t.rows[i].path), mut v) }
+        }
+    }
+    // A row with a handler of its own would keep the wheel from getting here.
+    v.on_input { move ev =>
+        if ev.kind is .Wheel { dy, .. } { return .Send(.OnPage(.ScrollTree(dy))) }
+        if !asks_menu(ev) { return .Pass }
+        let i = ((ui.engine.points(t.list.offset()) + ev.y) / t.row_h).to_u64()
+        if i < t.rows.len() { .Send(menu_msg(ev, .Entry_(t.rows[i].path.clone()))) } else { .Pass }
+    }
+}
+
+priv fn tree_row(s: State, i: u64, r: TreeRow, on: bool, w: f32, wide: bool, move go: Msg, mut v: ui.View<Msg>) {
+    let inset = if wide { 14.0 + r.deep.to_f32() * 18.0 } else { 8.0 + r.deep.to_f32() * 13.0 }
     let st = v.style(ui.Style {
-        pad: ui.Insets { left: inset, right: 8.0 }, bg: .Some(if on { rgb(BLOOD).with_alpha(0.22) } else { ui.Color.clear() })
+        pad: ui.Insets { left: inset, right: if wide { 18.0 } else { 8.0 } }, bg: .Some(if on { rgb(BLOOD).with_alpha(0.22) } else { ui.Color.clear() })
         hover_bg: .Some(if on { rgb(BLOOD).with_alpha(0.28) } else { rgb(RAISED) }), clip_children: true
     })
-    v.row_ix(i, ui.Box { h: .Fixed(TREE_ROW_H), align: .Center, style: st }) { mut v =>
-        // The folder you're in opens and closes; any other row goes there.
-        v.on_click(if on && r.is_dir { .OnPage(.Fold(r.path.clone())) } else { move go })
+    // The names keep a part of the room, and what was last done to each starts at the same place in every row.
+    let said = wide && s.prefs.commits && w > 640.0
+    let names: f32 = if !wide { w } else if said { std.num.min<f32>(w * 0.4, 460.0) } else { w - 190.0 }
+    v.row_ix(i, ui.Box { h: .Fixed(s.page.files.row_h), align: .Center, style: st }) { mut v =>
+        v.on_click(if r.is_dir { .OnPage(.Fold(r.path.clone())) } else { move go })
         v.describe(if r.open { ui.EXPANDED } else { 0 }, "")
         v.row("c", ui.Box { w: .Fixed(18.0), h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            if !r.is_dir { return }
-            v.on_click(.OnPage(.Fold(r.path.clone())))
-            v.describe_click_label(if r.open { "Close ${r.name}" } else { "Open ${r.name}" })
-            v.system_symbol("s", if r.open { "chevron.down" } else { "chevron.right" }, 11.0, 8.0, 3, .Color { color: rgb(FAINT) })
+            if r.is_dir { v.system_symbol("s", if r.open { "chevron.down" } else { "chevron.right" }, 11.0, 8.0, 3, .Color { color: rgb(FAINT) }) }
         }
+        let room = std.num.max<f32>(names - inset - 52.0, 40.0)
         file_icon(s, mut v, "i", r.icon, 16.0)
-        v.row("n", ui.Box { pad: ui.Insets { left: 7.0 } }) { mut v => clipped(mut v, "t", r.name, TREE_W - inset - 52.0, 12.5, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, if on || r.is_dir { TEXT } else { 0xC9C2C9 }) }
+        v.row("n", ui.Box { w: if wide { .Fixed(room + 7.0) } else { .Hug }, pad: ui.Insets { left: if wide { 9.0 } else { 7.0 } } }) { mut v => clipped(mut v, "t", r.name, room - 2.0, if wide { 13.0 } else { 12.5 }, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, if on || r.is_dir || wide { TEXT } else { 0xC9C2C9 }) }
+        if !wide { return }
+        let right = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(FAINT)) })
+        let last: Option<Commit> = if s.prefs.commits { s.page.news.lookup(r.from) } else { .None }
+        if said && last is .Some(c) { clipped(mut v, "m", c.headline, w - names - 190.0, 12.0, ui.FACE_REGULAR, MUTED) }
+        v.space()
+        if r.size is .Some(n) { v.text_box("z", size_text(n), .Fixed(70.0), .Hug, right) }
+        if last is .Some(c) { v.text_box("a", ago(s.now, c.at), .Fixed(72.0), .Hug, right) } else if s.prefs.commits { v.row("a", ui.Box { w: .Fixed(72.0) }) { mut _v => } }
     }
 }
 
 // ---- Beside it ----
 
+/// Where `path` is, folder by folder. Only the last `most` of them are named.
+priv fn crumbs(name: str, rev: str, path: str, most: u64, mut v: ui.View<Msg>) {
+    v.row("path", ui.Box { w: .Hug, gap: 1.0, align: .Center }) { mut v =>
+        crumb(mut v, "root", name_of(name), 12.5, ui.FACE_MEDIUM, LINK, code_at(name, rev, ""))
+        let parts: Vec<str> = [x.clone() for x in path.split("/")]
+        let from = if parts.len() > most { parts.len() - most } else { 0 }
+        if from > 0 { say(mut v, "cut", "/ …", 12.5, ui.FACE_REGULAR, FAINT) }
+        let to: str = ""
+        for i in 0..parts.len() {
+            if i > 0 { to.push("/") }
+            to.push(parts[i])
+            if i < from { continue }
+            say(mut v, "s$i", "/", 12.5, ui.FACE_REGULAR, FAINT)
+            let last = i + 1 == parts.len()
+            let short: str = if parts[i].len() > 34 { "${parts[i][0..parts[i].floor_char_boundary(32)]}…" } else { parts[i].clone() }
+            crumb(mut v, "c$i", short, 12.5, if last { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, if last { TEXT } else { LINK }, code_at(name, rev, to))
+        }
+    }
+}
+
 priv fn path_bar(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
     let p = s.page
-    let on_file = s.on_file()
     bar(mut v) { mut v =>
         if !s.prefs.tree {
             symbol_button(mut v, "show", "list.bullet.indent", "Show the file tree", true, .Pref(.Tree))
             rev_chooser(s, rev, 160.0, mut v)
         }
-        // Only the last few folders of a deep path are named.
-        v.row("path", ui.Box { w: .Hug, gap: 1.0, align: .Center }) { mut v =>
-            crumb(mut v, "root", name_of(name), 12.5, ui.FACE_MEDIUM, if path.is_empty() { TEXT } else { LINK }, code_at(name, rev, ""))
-            if path.is_empty() { return }
-            let parts: Vec<str> = [x.clone() for x in path.split("/")]
-            let most: u64 = if s.code_w() < 760.0 { 2 } else { 4 }
-            let from = if parts.len() > most { parts.len() - most } else { 0 }
-            if from > 0 { say(mut v, "cut", "/ …", 12.5, ui.FACE_REGULAR, FAINT) }
-            let to: str = ""
-            for i in 0..parts.len() {
-                if i > 0 { to.push("/") }
-                to.push(parts[i])
-                if i < from { continue }
-                say(mut v, "s$i", "/", 12.5, ui.FACE_REGULAR, FAINT)
-                let last = i + 1 == parts.len()
-                let short: str = if parts[i].len() > 34 { "${parts[i][0..parts[i].floor_char_boundary(32)]}…" } else { parts[i].clone() }
-                crumb(mut v, "c$i", short, 12.5, if last { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, if last { TEXT } else { LINK }, code_at(name, rev, to))
-            }
-        }
+        crumbs(name, rev, path, if s.code_w() < 760.0 { 2 } else { 4 }, mut v)
         v.space()
-        if !on_file {
-            if p.dir.len() > 0 && s.code_w() > 480.0 { say(mut v, "n", plural(p.dir.len(), "item"), 11.5, ui.FACE_REGULAR, FAINT) }
-            return
-        }
-        if s.code_w() > 640.0 {
+        if s.on_file() && s.code_w() > 640.0 {
             let facts: Vec<str> = []
             if p.doc.lines.len() > 0 { facts.push(plural(p.doc.lines.len(), "line")) }
             if p.entry(path) is .Some(e) { if e.size is .Some(n) { facts.push(size_text(n)) } }
@@ -115,6 +143,7 @@ priv fn path_bar(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) 
         }
         if is_markdown(path) { push(mut v, "raw", if p.raw { "Preview" } else { "Source" }, .Quiet, true, .OnPage(.Raw(!p.raw))) }
         if !p.text.is_empty() { push(mut v, "copy", "Copy", .Soft, true, .CopyText { text: p.text.clone(), what: name_of(path) }) }
+        symbol_button(mut v, "close", "xmark", "Close file", true, code_at(name, rev, parent_of(path)))
     }
 }
 
@@ -137,8 +166,7 @@ priv fn content(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
         middle(mut v, "read:$path", w, 0.0) { mut v => markdown_in(s, mut v, "md", p.prose, w, link_base(s, name, rev)) }
         return
     }
-    if p.dir.is_empty() { blank(p.level_got, "Nothing here", mut v); return }
-    folder(s, name, rev, path, mut v)
+    blank(p.level_got, "", mut v)
 }
 
 /// Links in the shown Markdown start from the folder it's in.
@@ -146,35 +174,10 @@ pub fn link_base(s: State, name: str, rev: str) -> LinkBase { LinkBase { repo: n
 
 pub fn card(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 10.0, clip_children: true }) }
 
-priv fn folder(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
-    let w = std.num.min<f32>(s.code_w() - 40.0, PAGE_MAX)
-    middle(mut v, "dir:$path", w, 16.0) { mut v =>
-        entries(s, name, rev, path, w, mut v)
-        // The whole repository's README is on Overview.
-        if !path.is_empty() { readme(s, link_base(s, name, rev), w, mut v) }
-    }
-}
-
-priv fn readme(s: State, base: LinkBase, w: f32, mut v: ui.View<Msg>) {
-    let p = s.page
-    if p.blob_path.is_empty() || !p.blob_got.error.is_empty() || (p.blob_got.done && p.prose.is_empty()) { return }
-    v.col("readme", ui.Box { style: card(mut v) }) { mut v =>
-        v.row("h", ui.Box { h: .Fixed(38.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 14.0, right: 8.0 } }) { mut v =>
-            file_icon(s, mut v, "i", icon_of(name_of(p.blob_path)), 16.0)
-            crumb(mut v, "n", name_of(p.blob_path), 12.5, ui.FACE_SEMIBOLD, TEXT, code_at(base.repo, base.rev, p.blob_path))
-        }
-        rule(mut v, "r")
-        v.col("b", ui.Box { pad: ui.Insets { left: 20.0, top: 14.0, right: 20.0, bottom: 16.0 }, gap: 10.0 }) { mut v =>
-            if p.prose.is_empty() { say(mut v, "w", "Loading…", 12.5, ui.FACE_REGULAR, FAINT); return }
-            markdown_in(s, mut v, "md", p.prose, w - 40.0, base)
-        }
-    }
-}
-
 /// The newest commit, and how its checks went.
 pub fn last_commit(s: State, name: str, w: f32, mut v: ui.View<Msg>) {
     let .Some(c) = s.page.commit else { return }
-    v.row("last", ui.Box { h: .Fixed(38.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+    v.row("last", ui.Box { h: .Fixed(LAST_H), gap: 8.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
         face(s, mut v, "f", c.who(), 18.0)
         clipped(mut v, "w", c.who(), 150.0, 12.0, ui.FACE_SEMIBOLD, TEXT)
         let named = std.num.min<f32>(v.measure_text(c.who(), ui.Font.sized(12.0, ui.FACE_SEMIBOLD)), 150.0)
@@ -193,36 +196,4 @@ pub fn last_commit(s: State, name: str, w: f32, mut v: ui.View<Msg>) {
         say(mut v, "a", ago(s.now, c.at), 11.5, ui.FACE_REGULAR, FAINT)
     }
     menu_on(mut v, .Commit_(c.oid.clone()))
-}
-
-priv fn entries(s: State, name: str, rev: str, path: str, w: f32, mut v: ui.View<Msg>) {
-    let p = s.page
-    let right = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(FAINT)) })
-    // The names keep about half, and what was last done to each gets the rest.
-    let said: f32 = if s.prefs.commits && w > 420.0 { (w - 110.0) * 0.52 } else { 0.0 }
-    v.col("files", ui.Box { style: card(mut v) }) { mut v =>
-        if p.commit is .Some(_) { last_commit(s, name, w, mut v); rule(mut v, "lr") }
-        if !path.is_empty() {
-            v.row("up", ui.Box { h: .Fixed(32.0), gap: 10.0, align: .Center, style: v.style(row_style(false, 14.0)) }) { mut v =>
-                v.on_click(code_at(name, rev, parent_of(path)))
-                v.describe_click_label("Parent folder")
-                icon(mut v, "i", "arrow.turn.left.up", 13.0, FAINT)
-                say(mut v, "t", "..", 13.0, ui.FACE_REGULAR, MUTED)
-            }
-        }
-        for i in 0..p.dir.len() {
-            let e = p.dir[i]
-            v.row_ix(i, ui.Box { h: .Fixed(32.0), gap: 10.0, align: .Center, style: v.style(row_style(false, 14.0)) }) { mut v =>
-                v.on_click(code_at(name, rev, e.path))
-                if e.is_module() { icon(mut v, "i", "shippingbox", 13.0, FAINT) } else { file_icon(s, mut v, "i", if e.is_dir() { 1 } else { icon_of(name_of(e.path)) }, 16.0) }
-                clipped(mut v, "t", name_of(e.path), w - said - 124.0, 13.0, ui.FACE_REGULAR, TEXT)
-                v.space()
-                if p.news.lookup(e.path) is .Some(c) {
-                    if said > 0.0 { v.row("m", ui.Box { w: .Fixed(said) }) { mut v => clipped(mut v, "t", c.headline, said, 12.0, ui.FACE_REGULAR, MUTED) } }
-                    v.text_box("a", ago(s.now, c.at), .Fixed(58.0), .Hug, right)
-                } else if !s.prefs.commits { if e.size is .Some(n) { say(mut v, "z", size_text(n), 11.5, ui.FACE_REGULAR, FAINT) } }
-            }
-            menu_on(mut v, .Entry_(e.path.clone()))
-        }
-    }
 }

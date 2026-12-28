@@ -184,26 +184,31 @@ test "⌘B hides the sidebar and gives the page its room, even while you write a
     assert std.json.decode<Prefs>("{\"side_hidden\":true}")?.fixed().side_hidden
 }
 
-test "the tree's rows, chevrons and wheel work, and so does its key" {
+test "the tree has the page until a file opens beside it, and its key hides it then" {
     let s = browsing()
     let w = ui.Scene.open<Msg>(4096, s.w, s.h)
     w.prefer(.Instant)
     show(mut w, s)
-    let y = TOP_H + TABS_H + 1.0 + BAR_H + 1.0 + TREE_ROW_H / 2.0
-    // The chevron opens the folder without going there.
-    click(mut w, mut s, SIDE_W + 17.0, y)
-    assert s.page.files.rows[0].open && s.place == repo_place("o/r", .Code)
-    click(mut w, mut s, SIDE_W + 80.0, y + TREE_ROW_H)
-    assert s.place is .Repo { path: "src/a b.go", .. }
-    // The first click on a folder goes there, and the next closes it.
+    let top = TOP_H + TABS_H + 1.0 + BAR_H + 1.0
+    let y = top + LAST_H + 1.0 + WIDE_ROW_H / 2.0
+    // A folder opens in place, wherever its row is clicked.
+    click(mut w, mut s, s.w - 200.0, y)
+    assert s.page.files.rows[0].open && s.place == repo_place("o/r", .Code) && !s.beside()
     click(mut w, mut s, SIDE_W + 80.0, y)
-    assert s.place is .Repo { path: "src", .. } && s.page.files.rows[0].open
-    click(mut w, mut s, SIDE_W + 80.0, y)
-    assert !s.page.files.rows[0].open && s.place is .Repo { path: "src", .. }
+    assert !s.page.files.rows[0].open
+    click(mut w, mut s, SIDE_W + 21.0, y)
+    click(mut w, mut s, SIDE_W + 80.0, y + WIDE_ROW_H)
+    assert s.place is .Repo { path: "src/a b.go", .. } && s.beside()
+    // It's narrow now, and works the same.
+    click(mut w, mut s, SIDE_W + 80.0, top + TREE_ROW_H / 2.0)
+    assert !s.page.files.rows[0].open && s.place is .Repo { path: "src/a b.go", .. }
     let wide = s.file_cols()
     w.input_with(mut s, .Key { key: .Char { ch: 'e' }, mods: ui.Mods { cmd: true, shift: true } }, draw, on)
     show(mut w, s)
     assert !s.prefs.tree && s.file_cols() > wide
+    // Closing the file leads to its folder, in the whole tree again.
+    key(mut w, mut s, .Escape, ui.Mods {})
+    assert s.place is .Repo { path: "src", .. } && !s.beside() && s.page.files.rows[0].open && s.page.files.row_h == WIDE_ROW_H
     for _i in 0..2 { w.input_with(mut s, .Key { key: .Char { ch: 'p' }, mods: ui.Mods { cmd: true } }, draw, on); show(mut w, s) }
     press(mut w, mut s, 't')
     assert s.picker is .Some(p) && p.from is .Files

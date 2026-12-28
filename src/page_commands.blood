@@ -46,7 +46,8 @@ pub fn State.page_cmds(s: State) -> Vec<Cmd> {
             for c in s.tab_cmds(name) { out.push(c.clone()) }
             out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
             if tab is .Code {
-                out.push(Cmd { label: if s.prefs.tree { "Hide the file tree" } else { "Show the file tree" }, key: cmd_shift('e'), msg: .Pref(.Tree) })
+                if s.beside() { out.push(Cmd { label: "Close file", key: .Some((.Escape, ui.Mods {})), msg: code_at(name, s.page.rev, parent_of(path)) }) }
+                if s.beside() { out.push(Cmd { label: if s.prefs.tree { "Hide the file tree" } else { "Show the file tree" }, key: cmd_shift('e'), msg: .Pref(.Tree) }) }
                 if s.page.files.open.len() > 0 { out.push(Cmd { label: "Close every folder of the tree", msg: .OnPage(.CloseFolders) }) }
                 out.push(Cmd { label: "Switch branch or tag", key: plain('b'), msg: .PickIn(.Revs) })
                 if !path.is_empty() { out.push(Cmd { key: cmd_shift('p'), ..copy(if s.on_file() { "Copy file path" } else { "Copy folder path" }, "the path", path.clone()) }) }
@@ -184,7 +185,7 @@ pub fn State.page_items(s: State, on: Spot) -> Vec<Cmd> {
         }
         .Clone(name) => out = clone_cmds(name)
         .Entry_(path) => {
-            if s.here() != (Place.Repo { name: s.page.name.clone(), tab: .Code, rev: s.page.rev.clone(), path: path.clone() }) { out.push(Cmd { label: "Open", msg: code_at(s.page.name, s.page.rev, path) }) }
+            if s.page.entry(path) is .Some(e) && e.is_dir() { out.push(Cmd { label: if s.page.files.open.contains(path) { "Close folder" } else { "Open folder" }, msg: .OnPage(.Fold(path.clone())) }) } else if s.here() != (Place.Repo { name: s.page.name.clone(), tab: .Code, rev: s.page.rev.clone(), path: path.clone() }) { out.push(Cmd { label: "Open", msg: code_at(s.page.name, s.page.rev, path) }) }
             out.push(Cmd { gap: true, ..copy("Copy path", "the path", path.clone()) })
             out.push(copy("Copy name", "the name", name_of(path)))
             out.push(copy("Copy link", "the link", s.blob_url(path, 0)))

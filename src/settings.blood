@@ -21,7 +21,7 @@ pub struct Prefs {
     pub last: str = ""
     /// Minutes between looks at the sidebar's lists, or 0 to leave it to you.
     pub refresh: u64 = 2
-    /// The file tree beside the code.
+    /// The file tree beside an open file.
     pub tree: bool = true
     /// Each file's last commit, in the list of files.
     pub commits: bool = true

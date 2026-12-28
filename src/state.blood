@@ -922,7 +922,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             }
         }
         // Another size since means the edge is still being dragged.
-        .KeepSize { w, h } => if w == s.w && h == s.h { s.keep_size() }
+        .KeepSize { w, h } => if w == s.w && h == s.h { s.keep_size(); s.need_news() }
         .Refresh => { s.load_inbox(); if s.repos.got.key.is_empty() { s.load_repos() } }
         .Query(q) => { s.query = q.clone(); if q.trim().is_empty() { s.found = .None } }
         .Search => {

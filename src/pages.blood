@@ -50,10 +50,13 @@ pub struct RepoPage {
     /// What the open folder holds, folders first.
     pub dir: Vec<Entry> = []
     pub files: FileTree = FileTree {}
-    /// The last commit of some of what `dir` holds, by path.
+    /// The last commit of what the tree has shown, by path, as of the commit `news_at`.
     pub news_got: Fetch = Fetch {}
     pub news: Map<str, Commit> = Map.new()
+    pub news_at: str = ""
+    /// What the last read is of, and everything asked for so far.
     pub news_of: Vec<str> = []
+    pub news_asked: Map<str, bool> = Map.new()
 
     pub folk_got: Fetch = Fetch {}
     pub folk: Vec<Contributor> = []
@@ -160,7 +163,15 @@ pub fn State.tree_w(s: State) -> f32 { if s.prefs.tree { TREE_W + 1.0 } else { 0
 /// The room Code has beside the tree.
 pub fn State.code_w(s: State) -> f32 { s.w - s.side_w() - s.tree_w() }
 pub fn State.file_cols(s: State) -> u64 { std.num.max<u64>(((s.code_w() - 90.0) / s.mono_w()).to_u64(), 20) }
-/// The height of the open file, the tree and an open log.
+/// A file is open, so the tree is beside it. Otherwise the tree has all of Code.
+pub fn State.beside(s: State) -> bool {
+    let .Repo { tab: .Code, path, .. } = s.place else { return false }
+    if path.is_empty() { return false }
+    if s.page.entry(path) is .Some(e) { !e.is_dir() } else { true }
+}
+/// The height of the tree's rows, which have the newest commit above them while it's wide.
+pub fn State.tree_h(s: State) -> f32 { if s.beside() || s.page.commit is .None { s.file_h() } else { s.file_h() - LAST_H - 1.0 } }
+/// The height of the open file and an open log.
 pub fn State.file_h(s: State) -> f32 {
     let head = if s.place is .Run { .. } { HEAD_H } else { TABS_H }
     std.num.max<f32>(s.h - TOP_H - head - BAR_H - 2.0, 60.0)
@@ -454,8 +465,8 @@ priv fn State.need_code(mut s: State, name: str, path: str, overview: bool) {
     let why: str = ""
     if path.is_empty() || (s.page.entry(path) is .Some(e) && e.is_dir()) {
         s.page.dir = s.page.inside(path)
-        // The README of the whole repository is on Overview. Left as it is, it shows there at once.
-        want = if path.is_empty() && !overview { s.page.blob_path.clone() } else { readme_in(s.page.dir) }
+        // READMEs are Overview's. What was read last stays as it is, so it shows at once when you go back.
+        want = if overview { readme_in(s.page.dir) } else { s.page.blob_path.clone() }
         if s.page.entry(want) is .Some(e) { if !unreadable(e).is_empty() { want = "" } }
     } else {
         s.page.dir = []
@@ -474,11 +485,7 @@ priv fn State.need_code(mut s: State, name: str, path: str, overview: bool) {
         let b = blob_job(name, oid, want)
         if fresh(s.page.blob_got, b) { s.page.blob_got = begun(b); s.ask(move b) }
     }
-    if s.prefs.commits && !overview && s.page.dir.len() > 0 {
-        let of: Vec<str> = [s.page.dir[i].path.clone() for i in 0..std.num.min(s.page.dir.len(), NEWS_MAX)]
-        let n = news_job(name, oid, of)
-        if fresh(s.page.news_got, n) { s.page.news = Map.new(); s.page.news_of = move of; s.page.news_got = begun(n); s.ask(move n) }
-    }
+    s.need_news()
     // Folders you opened in the tree come last, one at a time.
     if !s.page.cut || s.page.level_got.busy { return }
     for d in s.page.files.open.clone() {
@@ -488,6 +495,30 @@ priv fn State.need_code(mut s: State, name: str, path: str, overview: bool) {
         if fresh(s.page.level_got, l) { s.page.level_dir = d.clone(); s.page.level_got = begun(l); s.ask(move l) }
         return
     }
+}
+
+/// Asks for the last commits of the rows on screen that lack them, and of some after, one read at a time.
+pub fn State.need_news(mut s: State) {
+    if !s.prefs.commits || s.beside() || s.page.news_got.busy || !s.page.news_got.error.is_empty() { return }
+    let .Repo { tab: .Code, .. } = s.place else { return }
+    let oid = if s.page.commit is .Some(c) { c.oid.clone() } else { return }
+    if s.page.tree_of != oid { return }
+    if s.page.news_at != oid { s.page.news_at = oid.clone(); s.page.news = Map.new(); s.page.news_asked = Map.new() }
+    let at = s.page.files.list.shown()
+    let rows = s.page.files.rows.len()
+    let of: Vec<str> = []
+    for i in at.first..rows {
+        // Only a row on screen starts a read, which then takes the ones after it along.
+        if of.len() >= NEWS_MAX || (of.is_empty() && i >= at.end) { break }
+        let from = s.page.files.rows[i].from.clone()
+        if s.page.news_asked.lookup(from) is .None { of.push(move from) }
+    }
+    if of.is_empty() { return }
+    for x in of { s.page.news_asked.insert(x.clone(), true) }
+    let n = news_job(s.page.name, oid, of)
+    s.page.news_of = move of
+    s.page.news_got = begun(n)
+    s.ask(move n)
 }
 
 /// Lays the open file and log out for the window's size.
@@ -758,7 +789,7 @@ pub fn State.reload_page(mut s: State) {
         .Repo { tab, .. } => {
             s.page.got = Fetch {}
             match tab {
-                .Overview | .Code => { if !s.page.tree_got.error.is_empty() { s.page.tree_got = Fetch {} }; if !s.page.blob_got.error.is_empty() { s.page.blob_got = Fetch {} }; if !s.page.news_got.error.is_empty() { s.page.news_got = Fetch {} }; if !s.page.folk_got.error.is_empty() { s.page.folk_got = Fetch {} }; s.page.level_got = Fetch {} }
+                .Overview | .Code => { if !s.page.tree_got.error.is_empty() { s.page.tree_got = Fetch {} }; if !s.page.blob_got.error.is_empty() { s.page.blob_got = Fetch {} }; if !s.page.news_got.error.is_empty() { s.page.news_got = Fetch {}; s.page.news_at = "" }; if !s.page.folk_got.error.is_empty() { s.page.folk_got = Fetch {} }; s.page.level_got = Fetch {} }
                 .Pulls => s.page.pulls_got = Fetch {}
                 .Actions => { s.page.runs_got = Fetch {}; s.page.flows_got = Fetch {}; s.page.runs_page = 1 }
                 .Releases => { s.page.rel_got = Fetch {}; s.page.rel_page = 1; s.page.tags_got = Fetch {} }
@@ -841,8 +872,8 @@ pub fn State.page_op(mut s: State, op: PageOp) {
         .OnlyReleases(on) => s.page.rel_only = on
         .Raw(on) => s.page.raw = on
         .Fold(path) => { s.fold(path); s.need() }
-        .CloseFolders => { s.page.files.open = []; s.lay_tree() }
-        .ScrollTree(dy) => { let _ = s.page.files.list.scroll_by(dy) }
+        .CloseFolders => { s.page.files.open = []; s.lay_tree(); s.need_news() }
+        .ScrollTree(dy) => { let _ = s.page.files.list.scroll_by(dy); s.need_news() }
         .PickJob(id) => { s.pick_job(id); s.need() }
         .GoStep { job, step } => {
             if s.run.job != job { s.pick_job(job); s.need(); return }

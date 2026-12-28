@@ -10,8 +10,9 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
   you ask for them. Unsent comments are kept on disk until you send or delete them.
   The ones you've opened are kept on disk, so they open at once and catch up with GitHub a moment later.
 - **Repositories.** Overview has the whole README, the newest commit with how its checks went, and beside
-  them what there is to know: topics, stars, license, latest release, contributors and languages. Code has
-  the files with the last commit of each, and a file tree that goes anywhere on any branch or tag.
+  them what there is to know: topics, stars, license, latest release, contributors and languages. Code is
+  one file tree, on any branch or tag, with the last commit of each file. Folders open in place, and the
+  tree moves to the side when you open a file.
   Markdown is rendered, and its links to other files open in the app. So do GitHub links to pages the app
   has, and numbers like `owner/repo#12` or `#12`; an issue's number opens on GitHub. Pictures that GitHub
   hosts are shown, also from private repositories. Others stay links, so that no other server learns what
@@ -67,7 +68,8 @@ In a repository or a run:
 | `⌘1` to `⌘5` | The repository's tabs, in your order |
 | `⌘D` | Pin or unpin the repository |
 | `T` | Go to a file, like `⌘P` |
-| `⇧⌘E` | Show or hide the file tree |
+| `⇧⌘E` | Show or hide the file tree beside a file |
+| `Esc` | Close the file |
 | `B` | Switch branch or tag |
 | `⇧⌘P` | Copy the path |
 | `W` | Show one workflow |

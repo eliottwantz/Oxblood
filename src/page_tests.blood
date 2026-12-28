@@ -399,3 +399,26 @@ test "the window opens at the size you left it" {
     assert fills(1512.0, 950.0, screen, 32.0) && !fills(1512.0, 949.0, screen, 32.0) && !fills(1200.0, 982.0, screen, 32.0)
     assert fit((2000.0, 800.0), screen) == (1512.0, 800.0) && fit((2000.0, 800.0), ui.Rect.new(0.0, 0.0, 0.0, 0.0)) == (2000.0, 800.0)
 }
+
+test "last commits are read for the rows on screen, and once each" {
+    let s = State { now: 1000, repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut s, [.Go(repo_place("o/r", .Code))])
+    reply(mut s, .Info, INFO_OUT)
+    let many: str = "{\"path\":\"d\",\"mode\":\"040000\"},{\"path\":\"d/in.go\",\"mode\":\"100644\"}"
+    for i in 100..400 { many.push(",{\"path\":\"f$i.go\",\"mode\":\"100644\"}") }
+    reply(mut s, .Tree, "{\"tree\":[$many]}")
+    assert asked(s, .News) == 1 && s.page.news_of.len() == 60 && s.page.news_of[0] == "d"
+    // Nothing more is asked while one is on its way, then what was scrolled to and what was opened.
+    send(mut s, [.OnPage(.ScrollTree(6400.0))])
+    assert asked(s, .News) == 1
+    reply(mut s, .News, "{\"data\":{\"repo\":{\"at\":{\"f0\":{\"nodes\":[{\"oid\":\"9\",\"headline\":\"Move\",\"at\":\"\"}]}}}}}")
+    assert asked(s, .News) == 2 && s.page.news_of[0] != "f159.go" && s.page.news.lookup("d") is .Some(_)
+    reply(mut s, .News, "{\"data\":{\"repo\":{\"at\":{}}}}")
+    let n = asked(s, .News)
+    send(mut s, [.OnPage(.ScrollTree(-9000.0)), .OnPage(.Fold("d"))])
+    assert asked(s, .News) == n + 1 && s.page.news_of[0] == "d/in.go" && !s.page.news_of.contains("d")
+    // A file covers the list, so nothing is read for it.
+    reply(mut s, .News, "{\"data\":{\"repo\":{\"at\":{}}}}")
+    send(mut s, [code_at("o/r", "", "f390.go"), .OnPage(.ScrollTree(3000.0))])
+    assert asked(s, .News) == n + 1
+}
