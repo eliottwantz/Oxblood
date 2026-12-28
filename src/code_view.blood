@@ -339,6 +339,7 @@ priv fn folk(s: State, w: f32, mut v: ui.View<Msg>) {
                         v.describe_click_label("${c.login}, ${plural(c.contributions, "commit")}")
                         face(s, mut v, "f", c.login, 30.0)
                     }
+                    tip(mut v, "${c.login}, ${plural(c.contributions, "commit")}", "")
                 }
             }
             at += each

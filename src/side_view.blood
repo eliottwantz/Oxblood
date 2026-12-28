@@ -8,6 +8,7 @@ pub fn symbol_button(mut v: ui.View<Msg>, key: str, symbol: str, label: str, on:
         v.describe(if on { 0 } else { ui.DISABLED }, label)
         v.system_symbol("s", symbol, 22.0, 15.5, 2, .Color { color: rgb(MUTED) })
     }
+    tip(mut v, label, label)
 }
 
 /// A repository's name on one line: the owner fades, and only the name stays when both don't fit.

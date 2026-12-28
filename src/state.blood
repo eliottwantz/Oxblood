@@ -104,6 +104,10 @@ pub struct Merging {
 
 pub enum Msg {
     Tick
+    /// The pointer moved over a button with a label, and left it.
+    Point { text: str, cmd: str, rect: ui.Rect, at: u64 }
+    Unpoint { rect: ui.Rect, at: u64 }
+    ShowTip(u64)
     Resize { w: f32, h: f32 }
     Refresh
     Query(str)
@@ -267,6 +271,12 @@ pub struct State {
 
     pub picker: Option<Picker> = .None
     pub menu: Option<Menu> = .None
+    pub tip: Option<Tip> = .None
+    pub tip_seq: u64 = 0
+    /// When the pointer last left a button whose label was up.
+    pub tip_left: Option<u64> = .None
+    /// What's being read now is only the app keeping up, so the page shows no busy mark.
+    pub quiet: bool = false
 
     /// Where the window is when no pull request is open, and the way back and forward.
     pub place: Place = .Home
@@ -882,8 +892,12 @@ priv fn State.range_target(s: State, a: u64, b: u64) -> Option<Target> {
 }
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    s.hush_tip(msg)
     match move msg {
         .Tick => {}
+        .Point { text, cmd, rect, at } => if s.point(text, cmd, rect, at) { cmds.after(std.time.millis(TIP_WAIT_MS), .ShowTip(s.tip_seq)) }
+        .Unpoint { rect, at } => s.unpoint(rect, at)
+        .ShowTip(seq) => if s.tip is .Some(t) { if t.seq == seq { s.tip = .Some(Tip { shown: true, ..t.clone() }) } }
         .Resize { w, h } => {
             if w != s.w || h != s.h {
                 s.menu = .None
@@ -937,6 +951,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if s.pr == .Some(move to) { s.tab = tab }
         }
         .Reload => {
+            s.quiet = false
             if s.pr is .None { s.reload_page(); return }
             if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
             s.load_pr()

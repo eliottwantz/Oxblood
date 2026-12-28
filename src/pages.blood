@@ -667,6 +667,7 @@ pub fn State.visit(mut s: State, to: Place, record: bool) -> bool {
         s.ahead = []
     }
     s.place = to.clone()
+    s.quiet = false
     s.close_pr()
     let repo = to.repo()
     if !(to is .Pr(_)) && !repo.is_empty() && s.page.name != repo { s.page = RepoPage { name: repo.clone() } }
@@ -719,6 +720,7 @@ pub fn State.poll(mut s: State) {
     let every: i64 = if s.pr is .Some(_) { 20 } else if s.place is .Run { .. } { 5 } else { 12 }
     if s.now - s.polled < every { return }
     s.polled = s.now
+    if !s.page_busy() { s.quiet = true }
     if s.pr is .Some(_) { if !s.detail_busy { s.reload_detail() }; return }
     match s.place.clone() {
         .Run { repo, id, .. } => {

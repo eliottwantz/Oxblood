@@ -53,6 +53,7 @@ Everywhere:
 | `⌘[` / `⌘]` | Back or forward |
 | `⌘0` | All repositories, like the house button in the title bar |
 | `⌘B` | Show or hide the sidebar |
+| Rest the pointer on a button | See what it does, and its shortcut |
 | `⌘,` | Settings. `Esc` goes back. |
 | `⌘O` | Open the page on GitHub |
 | `⌘R` | Reload |
@@ -114,7 +115,8 @@ and `look.blood` draw it; `prose.blood` wraps text that has inline code;
 `place.blood` names every page and reads links. `pages.blood` holds the repository and run pages,
 `page_view.blood` draws them and `page_commands.blood` lists their commands. `doc.blood` lays out files and
 logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code tab. `bar_view.blood` draws the title bar,
-`side_view.blood` the sidebar and `settings_view.blood` the settings, which `settings.blood` holds.
+`tip.blood` the labels on buttons, `side_view.blood` the sidebar and `settings_view.blood` the settings, which
+`settings.blood` holds.
 `cache.blood` keeps answers and avatars in `~/Library/Caches/Oxblood`, for a month and up to 300 MB. It's safe to
 delete.
 

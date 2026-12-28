@@ -7,7 +7,7 @@ const LIGHTS_W: f32 = 84.0
 const BUTTONS_W: f32 = 294.0
 
 /// The room the page's name and buttons have.
-pub fn State.head_w(s: State) -> f32 { s.w - (if s.prefs.side_hidden { BUTTONS_W } else { SIDE_W }) - 26.0 }
+pub fn State.head_w(s: State) -> f32 { s.w - (if s.prefs.side_hidden { BUTTONS_W } else { SIDE_W }) - 52.0 }
 
 pub fn title_bar(s: State, mut v: ui.View<Msg>) {
     let hidden = s.prefs.side_hidden
@@ -19,7 +19,10 @@ pub fn title_bar(s: State, mut v: ui.View<Msg>) {
             symbol_button(mut v, "on", "chevron.right", "Forward", s.ahead.len() > 0, .Forward)
             v.space()
             symbol_button(mut v, "cmds", "command", "Commands", true, .OpenPicker)
-            symbol_button(mut v, "re", "arrow.clockwise", if s.inbox_busy { "Refreshing the sidebar" } else { "Refresh the sidebar" }, !s.inbox_busy, .Refresh)
+            if s.inbox_busy {
+                turning(mut v, "re", 28.0, "Refreshing the sidebar")
+                tip(mut v, "Refreshing the sidebar…", "")
+            } else { symbol_button(mut v, "re", "arrow.clockwise", "Refresh the sidebar", true, .Refresh) }
             symbol_button(mut v, "set", "gearshape", "Settings", !(s.here() is .Settings), .Go(.Settings))
         }
         if !hidden { rule_v(mut v, "vr") }
@@ -44,6 +47,7 @@ priv fn home_title(s: State, mut v: ui.View<Msg>) {
     name_text(mut v, "Repositories", 200.0)
     let n = s.repos.list.len()
     say(mut v, "n", if s.repos.filter.trim().is_empty() { if n < s.repos.total { "$n of ${s.repos.total}" } else { "$n" } } else { "${s.repo_matches().len()} of $n" }, 12.0, ui.FACE_REGULAR, FAINT)
+    busy_mark(s, mut v)
     v.space()
     v.col("f", ui.Box { w: .Fixed(240.0) }) { mut v =>
         let fs = v.style(ui.Style { bg: .Some(rgb(BG)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 7.0, color: .Some(rgb(TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
@@ -53,16 +57,20 @@ priv fn home_title(s: State, mut v: ui.View<Msg>) {
 }
 
 priv fn pr_title(s: State, pr: PrRef, mut v: ui.View<Msg>) {
-    let .Some(d) = s.detail else { name_text(mut v, pr.label(), s.head_w()); return }
+    let .Some(d) = s.detail else { name_text(mut v, pr.label(), s.head_w()); busy_mark(s, mut v); return }
     name_text(mut v, d.title, s.head_w() - (if s.can_merge() { 330.0 } else { 250.0 }))
+    busy_mark(s, mut v)
     v.space()
     push(mut v, "web", "Open on GitHub", .Quiet, true, .OpenInBrowser)
+    tip(mut v, "Open this page in your browser", "Open on GitHub")
     if s.can_merge() {
         let going = s.merging is .Some(m) && s.pr == .Some(m.pr.clone())
         push(mut v, "merge", if going { "Merging…" } else { "Merge" }, .Soft, true, .StartMerge)
+        tip(mut v, "Merge this pull request", "Merge")
     }
     let n = s.draft_count()
     push(mut v, "rev", if n > 0 { "Review ($n)" } else { "Review" }, .Strong, s.is_open(), .StartReview)
+    tip(mut v, "Write your summary and send your review", "Finish your review")
 }
 
 priv fn repo_title(s: State, name: str, mut v: ui.View<Msg>) {
@@ -76,18 +84,24 @@ priv fn repo_title(s: State, name: str, mut v: ui.View<Msg>) {
         }
     }
     menu_on(mut v, .Repo_(name.clone()))
+    busy_mark(s, mut v)
     v.space()
     push(mut v, "web", "Open on GitHub", .Quiet, true, .OpenInBrowser)
+    tip(mut v, "Open this page in your browser", "Open on GitHub")
     let on = s.pinned(name)
     push(mut v, "pin", if on { "Unpin" } else { "Pin" }, .Soft, true, .Pref(.Pin { repo: name.clone(), on: !on }))
+    tip(mut v, if on { "Take it out of the sidebar" } else { "Keep it in the sidebar" }, if on { "Unpin repository" } else { "Pin repository" })
     push(mut v, "clone", "Clone", .Strong, true, .OpenMenu { x: s.w - MENU_W - 10.0, y: TOP_H, on: .Clone(name.clone()) })
+    tip(mut v, "Copy a command that clones it", "")
 }
 
 priv fn run_title(s: State, repo: str, mut v: ui.View<Msg>) {
-    let .Some(r) = s.run.run else { name_text(mut v, repo, s.head_w()); return }
+    let .Some(r) = s.run.run else { name_text(mut v, repo, s.head_w()); busy_mark(s, mut v); return }
     name_text(mut v, r.display_title, s.head_w() - 260.0)
+    busy_mark(s, mut v)
     v.space()
     push(mut v, "web", "Open on GitHub", .Quiet, true, .OpenInBrowser)
+    tip(mut v, "Open this page in your browser", "Open on GitHub")
     if !s.can_write() { return }
     if r.is_done() { push(mut v, "re", "Run again", .Soft, s.now >= s.run.watch, .OpenMenu { x: s.w - MENU_W - 10.0, y: TOP_H, on: .Again }) } else { push(mut v, "stop", "Cancel run", .Soft, true, .OnPage(.Act { what: "cancel" })) }
 }

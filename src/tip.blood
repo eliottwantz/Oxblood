@@ -1,0 +1,123 @@
+/// The small labels that say what a button does while the pointer rests on it, and the page's busy mark.
+namespace oxblood
+
+/// How long the pointer rests before a label shows. Right after one was up, the next shows at once.
+pub const TIP_WAIT_MS: i64 = 500
+const TIP_WARM_NS: u64 = 400_000_000
+/// A press hides the label until the pointer leaves, or rests this long and moves again.
+const TIP_HUSH_NS: u64 = 1_000_000_000
+const TIP_H: f32 = 26.0
+
+/// The label for the button under the pointer. `cmd` is the command whose shortcut it shows.
+pub struct Tip {
+    pub text: str
+    pub cmd: str
+    pub rect: ui.Rect
+    pub seq: u64 = 0
+    pub shown: bool = false
+    pub hushed: bool = false
+    pub moved: u64 = 0
+}
+
+/// Gives the node just closed a label for when the pointer rests on it.
+pub fn tip(mut v: ui.View<Msg>, text: str, cmd: str) {
+    v.on_input { move ev =>
+        // A right-click stops at this node, so the page's menu has to open from here.
+        if asks_menu(ev) { return .Send(menu_msg(ev, .Here)) }
+        match ev.kind {
+            .Move => .Send(.Point { text: text.clone(), cmd: cmd.clone(), rect: ev.rect, at: ev.time_ns })
+            .Leave | .Cancel => .Send(.Unpoint { rect: ev.rect, at: ev.time_ns })
+            _ => .Pass
+        }
+    }
+}
+
+priv fn same_spot(a: ui.Rect, b: ui.Rect) -> bool { a.x == b.x && a.y == b.y }
+
+/// The pointer moved over a button. True when its label needs a wait before it shows.
+pub fn State.point(mut s: State, text: str, cmd: str, rect: ui.Rect, at: u64) -> bool {
+    let warm = s.tip_left is .Some(left) && at < left + TIP_WARM_NS
+    if s.tip is .Some(t) {
+        if same_spot(t.rect, rect) && !(t.hushed && at > t.moved + TIP_HUSH_NS) {
+            s.tip = .Some(Tip { text: text.clone(), cmd: cmd.clone(), rect, moved: at, ..t.clone() })
+            return false
+        }
+        warm = warm || t.shown && !t.hushed
+    }
+    s.tip_seq += 1
+    s.tip = .Some(Tip { text: text.clone(), cmd: cmd.clone(), rect, seq: s.tip_seq, shown: warm, moved: at })
+    !warm
+}
+
+pub fn State.unpoint(mut s: State, rect: ui.Rect, at: u64) {
+    let .Some(t) = s.tip else { return }
+    // The next button's first move can come before this one's leave.
+    if !same_spot(t.rect, rect) { return }
+    if t.shown && !t.hushed { s.tip_left = .Some(at) }
+    s.tip = .None
+}
+
+/// What the app does by itself leaves a label up; anything you do hides it.
+pub fn State.hush_tip(mut s: State, msg: Msg) {
+    let .Some(t) = s.tip else { return }
+    if t.hushed { return }
+    match msg {
+        .Tick | .Poll | .PollMerge | .Refresh | .ClearNotice | .Icons(_) | .Drawn { .. } | .Pictured { .. } | .Point { .. } | .Unpoint { .. } | .ShowTip(_) => {}
+        _ => s.tip = .Some(Tip { hushed: true, ..t.clone() })
+    }
+}
+
+pub fn State.tip_keys(s: State, t: Tip) -> str {
+    if t.cmd == "Commands" { return "⌘K" }
+    for c in s.commands() { if c.label == t.cmd { return if c.key is .Some(k) { key_text(k) } else { "" } } }
+    ""
+}
+
+pub fn tip_view(s: State, mut v: ui.View<Msg>) {
+    let .Some(t) = s.tip else { return }
+    if !t.shown || t.hushed || s.is_covered() { return }
+    let keys = s.tip_keys(t)
+    let w = v.measure_text(t.text, ui.Font.sized(12.0, ui.FACE_MEDIUM)) + 20.0
+    if !keys.is_empty() { w += v.measure_text(keys, ui.Font.sized(12.0, ui.FACE_REGULAR)) + 10.0 }
+    let x = std.num.max<f32>(8.0, std.num.min<f32>(t.rect.x + (t.rect.w - w) / 2.0, s.w - w - 8.0))
+    let under = t.rect.y + t.rect.h + 6.0
+    let y = if under + TIP_H + 6.0 > s.h { t.rect.y - TIP_H - 6.0 } else { under }
+    v.col("tip", ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        let look = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(rgb(0x2D2832)), border_w: 1.0, border: .Some(rgb(0x4A4150)), radius: 6.0, pad: ui.Insets.xy(9.0, 0.0), shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.4 })
+        v.row("t", ui.Box { w: .Hug, h: .Fixed(TIP_H), gap: 10.0, align: .Center, style: look }) { mut v =>
+            say(mut v, "t", t.text, 12.0, ui.FACE_MEDIUM, TEXT)
+            if !keys.is_empty() { say(mut v, "k", keys, 12.0, ui.FACE_REGULAR, MUTED) }
+        }
+        // The button already says this to screen readers.
+        v.decorative()
+    }
+}
+
+/// The open page is being read from GitHub, because you opened it or asked again.
+pub fn State.page_busy(s: State) -> bool {
+    if s.quiet { return false }
+    if s.pr is .Some(_) { return s.detail_busy || s.files_busy || s.diff_busy }
+    let p = s.page
+    match s.place {
+        .Home => s.repos.got.busy
+        .Pr(_) | .Settings => false
+        .Repo { tab, .. } => p.got.busy || (match tab {
+            .Code => p.tree_got.busy || p.level_got.busy || p.blob_got.busy
+            .Pulls => p.pulls_got.busy
+            .Actions => p.runs_got.busy
+            .Releases => p.rel_got.busy
+            .Tags => p.tags_got.busy
+        })
+        .Run { .. } => s.run.got.busy || s.run.jobs_got.busy || s.run.log_got.busy
+    }
+}
+
+/// A turning ring in `size` points of room.
+pub fn turning(mut v: ui.View<Msg>, key: str, size: f32, label: str) {
+    v.row(key, ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center }) { mut v =>
+        v.describe(0, label)
+        ui.kit.spinner(mut v, "s", 14.0, rgb(TEXT))
+    }
+}
+
+pub fn busy_mark(s: State, mut v: ui.View<Msg>) { if s.page_busy() { turning(mut v, "busy", 18.0, "Loading") } }

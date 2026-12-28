@@ -51,6 +51,8 @@ priv fn page_tour(step: u64, name: str) -> Option<(Vec<oxblood.Msg>, str)> {
         10 => .Some(([.Go(oxblood.repo_place(name, .Tags))], "tags"))
         11 => .Some(([.Go(.Home)], "home"))
         12 => .Some(([.Go(.Settings)], "settings"))
+        // Where the house button is.
+        13 => .Some(([.Point { text: "All repositories", cmd: "All repositories", rect: ui.Rect.new(112.0, 12.0, 28.0, 28.0), at: 0 }, .ShowTip(1)], "label"))
         _ => .None
     }
 }

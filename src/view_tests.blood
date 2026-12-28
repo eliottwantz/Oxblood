@@ -239,6 +239,53 @@ test "the title bar holds the page's buttons, and Escape leaves Settings" {
     assert s.place == repo_place("o/r", .Code)
 }
 
+test "a button says what it does once the pointer rests on it, and not after a click" {
+    let s = browsing()
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    let (home, y) = (LIGHTS_W + 28.0 + 14.0, TOP_H / 2.0)
+    w.input_with(mut s, .Move { x: home, y }, draw, on)
+    assert s.tip is .Some(t) && t.text == "All repositories" && !t.shown && s.tip_keys(t) == "⌘0"
+    let seq = s.tip_seq
+    // Moving within the button doesn't start the wait again.
+    w.input_with(mut s, .Move { x: home + 3.0, y }, draw, on)
+    assert s.tip_seq == seq
+    go(mut s, [.ShowTip(seq)])
+    assert s.tip is .Some(t) && t.shown
+    show(mut w, s)
+    // The next button's label shows at once, and an old wait can't bring one up.
+    w.input_with(mut s, .Move { x: LIGHTS_W + 14.0, y }, draw, on)
+    assert s.tip is .Some(t) && t.text == "Hide the sidebar" && t.shown
+    show(mut w, s)
+    // What the app does by itself leaves it up; leaving the button takes it down.
+    go(mut s, [.Tick, .Poll])
+    assert s.tip is .Some(t) && !t.hushed
+    w.input_with(mut s, .Move { x: 800.0, y: 500.0 }, draw, on)
+    assert s.tip is .None
+    show(mut w, s)
+    // A click hides it, and the click still works.
+    click(mut w, mut s, home, y)
+    assert s.here() == Place.Home && s.tip is .Some(t) && t.hushed
+}
+
+test "the refresh button turns while the sidebar refreshes, and the page's mark skips the app's own checks" {
+    let s = browsing()
+    go(mut s, [.Refresh])
+    assert s.inbox_busy
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    w.input_with(mut s, .Move { x: SIDE_W - 53.0, y: TOP_H / 2.0 }, draw, on)
+    assert s.tip is .Some(t) && t.text == "Refreshing the sidebar…"
+    go(mut s, [.Reload])
+    assert s.page_busy()
+    s.quiet = true
+    assert !s.page_busy()
+    go(mut s, [.Reload])
+    assert s.page_busy()
+}
+
 test "the house in the title bar goes to all repositories in one click" {
     let s = browsing()
     go(mut s, [.OpenPr(PrRef { repo: "o/r", number: 7 })])
