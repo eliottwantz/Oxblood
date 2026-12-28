@@ -316,3 +316,26 @@ test "a number in a description opens that pull request" {
     click(mut w, mut s, x + 20.0, y)
     assert s.pr == .Some(PrRef { repo: "o/r", number: 9999999 }) && s.guess
 }
+
+test "clicks reach a repository's tabs and its list of releases and tags" {
+    let s = browsing()
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    // Along the tabs, every one of them opens. How wide they are is up to the font.
+    let seen: Vec<RepoTab> = []
+    for i in 0..60 {
+        send(mut s, [.Go(repo_place("o/r", .Overview))])
+        show(mut w, s)
+        click(mut w, mut s, SIDE_W + 20.0 + 10.0 * i.to_f32(), TOP_H + 18.0)
+        if s.place is .Repo { tab, .. } && !seen.contains(tab) { seen.push(tab) }
+    }
+    assert seen == [RepoTab.Overview, RepoTab.Code, RepoTab.Pulls, RepoTab.Actions, RepoTab.Releases]
+
+    send(mut s, [.Go(repo_place("o/r", .Releases))])
+    reply(mut s, .Releases, "[{\"id\":1,\"tag_name\":\"v1\",\"created_at\":\"2025-01-01T00:00:00Z\"}]")
+    reply(mut s, .Tags, "{\"data\":{\"repo\":{\"tags\":{\"page\":{},\"nodes\":[{\"name\":\"nightly\",\"target\":{\"oid\":\"bbb\",\"at\":\"2024-01-01T00:00:00Z\"}}]}}}}")
+    show(mut w, s)
+    // The release takes 48 points, and the plain tag is under it.
+    click(mut w, mut s, SIDE_W + 60.0, TOP_H + TABS_H + 1.0 + 48.0 + 17.0)
+    assert s.place == Place.Repo { name: "o/r", tab: .Releases, rev: "", path: "nightly" }
+}

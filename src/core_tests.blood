@@ -176,10 +176,16 @@ test "bold, links and addresses read as what they are" {
     assert read_runs("2 ** 3 [x] a[1] [b](") == "2 ** 3 [x] a[1] [b](|"
 }
 
+test "HTML names read as their signs, but not in code" {
+    assert read_runs("it&#39;s a &middot; b `&lt;`") == "it's a · b |`&lt;|"
+    // A sign that comes out never starts a tag, a link or a number.
+    assert read_runs("&lt;b&gt; &amp;lt; &what; R&D") == "<b> &lt; &what; R&D|"
+}
+
 test "numbers read as links to pull requests" {
     assert read_runs("#12, (o/r-a.b#3) and **#4**.") == "#12→ref:me/it#12|, (|o/r-a.b#3→ref:o/r-a.b#3|) and |*#4→ref:me/it#4|.|"
     assert read_runs("[#1](https://x/y) `#2`") == "#1→https://x/y| |`#2|"
-    for t in ["it&#39;s", "a#1", "a/b/c#1", "#0", "#1a", "# 1", "#", "x##1", "#12345678901"] { assert read_runs(t) == "$t|" }
+    for t in ["a#1", "a/b/c#1", "#0", "#1a", "# 1", "#", "x##1", "#12345678901"] { assert read_runs(t) == "$t|" }
     let (m, c) = mask_code("#1 a/b#2")
     assert drawn(rich_runs(m, c, "")) == "#1 |a/b#2→ref:a/b#2|"
     assert link_msg("ref:a/b#2", .None) is .Some(.Follow(_)) && link_msg("https://www.github.com/o/r/pull/3", .None) is .Some(.Go(.Pr(_)))
@@ -194,13 +200,6 @@ test "a file's links lead to other files, and only the web leaves the app" {
     for x in ["#top", "mailto:a@b", "../../x", "", "file:///etc/passwd"] { assert path_from("docs", x) is .None }
     assert link_msg("file:///Applications/Calculator.app", .None) is .None
     assert link_msg("https://github.com/o/r/pull/3", .None) is .Some(.Go(.Pr(_))) && link_msg("https://github.com/o/r/issues/3", .None) is .Some(.OpenUrl(_))
-}
-
-test "a README's first lines count long ones as what they wrap to" {
-    let (a, more) = first_lines("# T\n\none\ntwo\nthree", 3, 80)
-    assert more && a == "# T\n\none\ntwo\n"
-    assert first_lines("aaaaaaaaaaaaaaaaaaaaaaaaa\nb\nc", 3, 10) == ("aaaaaaaaaaaaaaaaaaaaaaaaa\n", true)
-    assert !first_lines("a\nb", 2, 10).1
 }
 
 test "a file's icon goes by its whole name, then its longest ending" {
@@ -250,4 +249,9 @@ test "a picture in a comment on a line is a line of its own" {
     let ls = note_flow("before\n![a](u)\n\nafter", 600.0, "")
     assert ls.len() == 3 && ls[0][0].text == "before" && ls[1][0].pic == "u" && ls[2][0].text == "after"
     assert note_flow("![a](u)", 600.0, "").len() == 1
+}
+
+test "a rule is told from a list and from bold text" {
+    for x in ["---", "* * *", "_____"] { assert is_rule(x) }
+    for x in ["--", "- a", "**a**", "--*", "", "==="] { assert !is_rule(x) }
 }

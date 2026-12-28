@@ -2,13 +2,13 @@
 namespace oxblood
 
 @derive(Copy, Eq, Show)
-pub enum RepoTab { Code, Pulls, Actions, Releases, Tags }
+pub enum RepoTab { Overview, Code, Pulls, Actions, Releases }
 
 /// The name saved in the settings.
-pub fn RepoTab.id(t: RepoTab) -> str { match t { .Code => "code", .Pulls => "pulls", .Actions => "actions", .Releases => "releases", .Tags => "tags" } }
-pub fn RepoTab.title(t: RepoTab) -> str { match t { .Code => "Code", .Pulls => "Pull requests", .Actions => "Actions", .Releases => "Releases", .Tags => "Tags" } }
+pub fn RepoTab.id(t: RepoTab) -> str { match t { .Overview => "overview", .Code => "code", .Pulls => "pulls", .Actions => "actions", .Releases => "releases" } }
+pub fn RepoTab.title(t: RepoTab) -> str { match t { .Overview => "Overview", .Code => "Code", .Pulls => "Pull requests", .Actions => "Actions", .Releases => "Releases & tags" } }
 pub fn RepoTab.of(id: str) -> Option<RepoTab> {
-    match id { "code" => .Some(.Code), "pulls" => .Some(.Pulls), "actions" => .Some(.Actions), "releases" => .Some(.Releases), "tags" => .Some(.Tags), _ => .None }
+    match id { "overview" => .Some(.Overview), "code" => .Some(.Code), "pulls" => .Some(.Pulls), "actions" => .Some(.Actions), "releases" => .Some(.Releases), _ => .None }
 }
 
 @derive(Eq, Show)
@@ -17,7 +17,7 @@ pub enum Place {
     Home
     Pr(PrRef)
     /// `rev` is a branch, tag or commit, or empty for the default branch. `path` is a folder or
-    /// file on Code, and a release's tag on Releases.
+    /// file on Code, and a tag on Releases.
     Repo { name: str, tab: RepoTab, rev: str, path: str }
     /// One run of a workflow. `job` is the one a link points at, or 0.
     Run { repo: str, id: u64, job: u64 }
@@ -53,11 +53,11 @@ pub fn Place.url(p: Place) -> str {
         .Repo { name, tab, rev, path } => {
             let base = "https://github.com/$name"
             match tab {
-                .Code => if rev.is_empty() && path.is_empty() { base } else { "$base/tree/${enc_path(if rev.is_empty() { "HEAD" } else { rev })}${if path.is_empty() { "" } else { "/${enc_path(path)}" }}" }
+                .Overview => base
+                .Code => { "$base/tree/${enc_path(if rev.is_empty() { "HEAD" } else { rev })}${if path.is_empty() { "" } else { "/${enc_path(path)}" }}" }
                 .Pulls => "$base/pulls"
                 .Actions => "$base/actions"
                 .Releases => if path.is_empty() { "$base/releases" } else { "$base/releases/tag/${enc_path(path)}" }
-                .Tags => "$base/tags"
             }
         }
     }
@@ -95,11 +95,11 @@ pub fn parse_place(text: str) -> Option<Place> {
     if parts.len() < 2 { return .None }
     let name = "${parts[0]}/${if linked && parts[1].ends_with(".git") { parts[1][0..parts[1].len() - 4].clone() } else { parts[1].clone() }}"
     if !is_repo(name) { return .None }
-    if parts.len() == 2 { return .Some(repo_place(name, .Code)) }
+    if parts.len() == 2 { return .Some(repo_place(name, .Overview)) }
     if !linked { return .None }
     match parts[2] {
         "pulls" => .Some(repo_place(name, .Pulls))
-        "tags" => .Some(repo_place(name, .Tags))
+        "tags" => .Some(repo_place(name, .Releases))
         "actions" => {
             if parts.len() > 4 && parts[3] == "runs" {
                 let id = number_of(parts[4])
@@ -114,7 +114,7 @@ pub fn parse_place(text: str) -> Option<Place> {
             .None
         }
         "tree" | "blob" if parts.len() > 3 => {
-            .Some(.Repo { name: name.clone(), tab: .Code, rev: parts[3].clone(), path: join_from(parts, 4) })
+            .Some(.Repo { name: name.clone(), tab: .Code, rev: if parts[3] == "HEAD" { "" } else { parts[3].clone() }, path: join_from(parts, 4) })
         }
         _ => .None
     }

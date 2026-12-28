@@ -1,10 +1,7 @@
-/// The Code tab: the file tree, then the open file, or a folder with its README and what the
-/// repository is about.
+/// The Code tab: the file tree, then the open file, or a folder with its README.
 namespace oxblood
 
-const ABOUT_W: f32 = 240.0
 const PAGE_MAX: f32 = 900.0
-const GAP: f32 = 24.0
 
 pub fn code_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
     v.row("body", ui.Box { h: .Fill }) { mut v =>
@@ -147,47 +144,55 @@ priv fn content(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
 /// Links in the shown Markdown start from the folder it's in.
 pub fn link_base(s: State, name: str, rev: str) -> LinkBase { LinkBase { repo: name.clone(), rev: rev.clone(), dir: parent_of(s.page.blob_path) } }
 
-priv fn card(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 10.0, clip_children: true }) }
+pub fn card(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 10.0, clip_children: true }) }
 
 priv fn folder(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
-    let room = s.code_w() - 40.0
-    let top = path.is_empty()
-    let beside = top && room - ABOUT_W - GAP >= 480.0
-    let w = std.num.min<f32>(if beside { room - ABOUT_W - GAP } else { room }, PAGE_MAX)
-    // A repository starts with its README's first lines, then its files. In other folders the files come first.
-    let first = top && s.prefs.readme > 0
-    middle(mut v, "dir:$path", if beside { w + GAP + ABOUT_W } else { w }, 0.0) { mut v =>
-        v.row("mid", ui.Box { gap: GAP, align: .Start }) { mut v =>
-            v.col("main", ui.Box { w: .Fixed(w), gap: 16.0 }) { mut v =>
-                if first { readme(s, link_base(s, name, rev), w, s.prefs.readme, mut v) }
-                entries(s, name, rev, path, w, mut v)
-                if !first { readme(s, link_base(s, name, rev), w, README_ALL, mut v) }
-                if top && !beside { v.col("about", ui.Box { style: v.style(ui.Style { bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 10.0, pad: ui.Insets.xy(18.0, 14.0) }) }) { mut v => about(s, name, w - 36.0, mut v) } }
-            }
-            if beside { v.col("about", ui.Box { w: .Fixed(ABOUT_W) }) { mut v => about(s, name, ABOUT_W, mut v) } }
-        }
+    let w = std.num.min<f32>(s.code_w() - 40.0, PAGE_MAX)
+    middle(mut v, "dir:$path", w, 16.0) { mut v =>
+        entries(s, name, rev, path, w, mut v)
+        // The whole repository's README is on Overview.
+        if !path.is_empty() { readme(s, link_base(s, name, rev), w, mut v) }
     }
 }
 
-priv fn readme(s: State, base: LinkBase, w: f32, most: u64, mut v: ui.View<Msg>) {
+priv fn readme(s: State, base: LinkBase, w: f32, mut v: ui.View<Msg>) {
     let p = s.page
     if p.blob_path.is_empty() || !p.blob_got.error.is_empty() || (p.blob_got.done && p.prose.is_empty()) { return }
-    let inner = w - 40.0
-    let (start, cut) = first_lines(p.prose, most, (inner / 6.4).to_u64())
     v.col("readme", ui.Box { style: card(mut v) }) { mut v =>
         v.row("h", ui.Box { h: .Fixed(38.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 14.0, right: 8.0 } }) { mut v =>
             file_icon(s, mut v, "i", icon_of(name_of(p.blob_path)), 16.0)
             crumb(mut v, "n", name_of(p.blob_path), 12.5, ui.FACE_SEMIBOLD, TEXT, code_at(base.repo, base.rev, p.blob_path))
-            v.space()
-            if cut { push(mut v, "more", if p.more { "Show less" } else { "Show all" }, .Quiet, true, .OnPage(.More(!p.more))) }
         }
         rule(mut v, "r")
         v.col("b", ui.Box { pad: ui.Insets { left: 20.0, top: 14.0, right: 20.0, bottom: 16.0 }, gap: 10.0 }) { mut v =>
             if p.prose.is_empty() { say(mut v, "w", "Loading…", 12.5, ui.FACE_REGULAR, FAINT); return }
-            markdown_in(s, mut v, "md", if p.more { p.prose } else { start }, inner, base)
-            if cut && !p.more { v.row("on", ui.Box { justify: .Center, pad: ui.Insets { top: 2.0 } }) { mut v => push(mut v, "all", "Show the whole README", .Soft, true, .OnPage(.More(true))) } }
+            markdown_in(s, mut v, "md", p.prose, w - 40.0, base)
         }
     }
+}
+
+/// The newest commit, and how its checks went.
+pub fn last_commit(s: State, name: str, w: f32, mut v: ui.View<Msg>) {
+    let .Some(c) = s.page.commit else { return }
+    v.row("last", ui.Box { h: .Fixed(38.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+        face(s, mut v, "f", c.who(), 18.0)
+        clipped(mut v, "w", c.who(), 150.0, 12.0, ui.FACE_SEMIBOLD, TEXT)
+        let named = std.num.min<f32>(v.measure_text(c.who(), ui.Font.sized(12.0, ui.FACE_SEMIBOLD)), 150.0)
+        clipped(mut v, "h", c.headline, w - named - 230.0, 12.0, ui.FACE_REGULAR, MUTED)
+        v.space()
+        if c.rollup is .Some(r) {
+            let (symbol, label) = match r.state { "SUCCESS" => ("checkmark.circle.fill", "Its checks passed"), "FAILURE" | "ERROR" => ("xmark.circle.fill", "Some of its checks failed"), _ => ("clock", "Its checks are running") }
+            v.row("ci", ui.Box { w: .Hug, style: v.style(ui.Style { radius: 5.0, pad: ui.Insets.all(3.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(RAISED)) }) }) { mut v =>
+                v.on_click(.Go(repo_place(name, .Actions)))
+                v.describe_click_label(label)
+                icon(mut v, "i", symbol, 12.0, check_color(r.state))
+            }
+            tip(mut v, label, "")
+        }
+        say(mut v, "o", c.oid[0..std.num.min(c.oid.len(), 7)], 11.5, ui.FACE_MONO, FAINT)
+        say(mut v, "a", ago(s.now, c.at), 11.5, ui.FACE_REGULAR, FAINT)
+    }
+    menu_on(mut v, .Commit_(c.oid.clone()))
 }
 
 priv fn entries(s: State, name: str, rev: str, path: str, w: f32, mut v: ui.View<Msg>) {
@@ -196,19 +201,7 @@ priv fn entries(s: State, name: str, rev: str, path: str, w: f32, mut v: ui.View
     // The names keep about half, and what was last done to each gets the rest.
     let said: f32 = if s.prefs.commits && w > 420.0 { (w - 110.0) * 0.52 } else { 0.0 }
     v.col("files", ui.Box { style: card(mut v) }) { mut v =>
-        if p.commit is .Some(c) {
-            v.row("last", ui.Box { h: .Fixed(38.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
-                face(s, mut v, "f", c.who(), 18.0)
-                clipped(mut v, "w", c.who(), 150.0, 12.0, ui.FACE_SEMIBOLD, TEXT)
-                let named = std.num.min<f32>(v.measure_text(c.who(), ui.Font.sized(12.0, ui.FACE_SEMIBOLD)), 150.0)
-                clipped(mut v, "h", c.headline, w - named - 200.0, 12.0, ui.FACE_REGULAR, MUTED)
-                v.space()
-                say(mut v, "o", c.oid[0..std.num.min(c.oid.len(), 7)], 11.5, ui.FACE_MONO, FAINT)
-                say(mut v, "a", ago(s.now, c.at), 11.5, ui.FACE_REGULAR, FAINT)
-            }
-            menu_on(mut v, .Commit_(c.oid.clone()))
-            rule(mut v, "lr")
-        }
+        if p.commit is .Some(_) { last_commit(s, name, w, mut v); rule(mut v, "lr") }
         if !path.is_empty() {
             v.row("up", ui.Box { h: .Fixed(32.0), gap: 10.0, align: .Center, style: v.style(row_style(false, 14.0)) }) { mut v =>
                 v.on_click(code_at(name, rev, parent_of(path)))
@@ -230,150 +223,6 @@ priv fn entries(s: State, name: str, rev: str, path: str, w: f32, mut v: ui.View
                 } else if !s.prefs.commits { if e.size is .Some(n) { say(mut v, "z", size_text(n), 11.5, ui.FACE_REGULAR, FAINT) } }
             }
             menu_on(mut v, .Entry_(e.path.clone()))
-        }
-    }
-}
-
-// ---- About ----
-
-priv fn part(mut v: ui.View<Msg>, key: str, title: str, note: str, body: |mut ui.View<Msg>| -> ()) {
-    v.col(key, ui.Box { gap: 9.0, pad: ui.Insets { bottom: 18.0 } }) { mut v =>
-        v.row("h", ui.Box { gap: 7.0, align: .Center }) { mut v =>
-            say(mut v, "t", title, 13.0, ui.FACE_SEMIBOLD, TEXT)
-            if !note.is_empty() { say(mut v, "n", note, 12.0, ui.FACE_REGULAR, FAINT) }
-        }
-        body(mut v)
-    }
-}
-
-priv fn fact(mut v: ui.View<Msg>, key: str, symbol: str, text: str, room: f32) {
-    v.row(key, ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        icon(mut v, "i", symbol, 11.5, FAINT)
-        clipped(mut v, "t", text, room - 24.0, 12.5, ui.FACE_REGULAR, MUTED)
-    }
-}
-
-/// 1234 as "1.2k".
-pub fn short_count(n: u64) -> str { if n < 1000 { "$n" } else if n < 100_000 { "${n / 1000}.${n % 1000 / 100}k" } else { "${n / 1000}k" } }
-
-/// A language's color, written `#rrggbb`.
-priv fn hex_color(c: str) -> u32 {
-    let n: u32 = 0
-    for i in 1..c.len() {
-        let b = c.byte(i)
-        let d = if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10 } else if b >= 'A' && b <= 'F' { b - 'A' + 10 } else { return FAINT }
-        n = n * 16 + d.to_u32()
-    }
-    if c.len() == 7 { n } else { FAINT }
-}
-
-priv fn about(s: State, name: str, w: f32, mut v: ui.View<Msg>) {
-    let .Some(i) = s.page.info else { return }
-    part(mut v, "about", "About", "") { mut v =>
-        let what = (i.description ?? "").trim()
-        if what.is_empty() { say(mut v, "no", "No description", 12.5, ui.FACE_REGULAR, FAINT) } else { para(mut v, "d", what, 13.0, ui.FACE_REGULAR, TEXT) }
-        let home = (i.homepage ?? "").trim()
-        if !home.is_empty() {
-            let url: str = if home.contains("://") { home.clone() } else { "https://$home" }
-            v.row("home", ui.Box { gap: 4.0, align: .Center }) { mut v =>
-                icon(mut v, "i", "link", 11.5, FAINT)
-                let short = url.replace("https://", "").replace("http://", "")
-                crumb(mut v, "l", if short.len() > 34 { "${short[0..short.floor_char_boundary(32)]}…" } else if short.ends_with("/") { short[0..short.len() - 1].clone() } else { short }, 12.5, ui.FACE_MEDIUM, LINK, link_msg(url, .None) ?? .OpenUrl(url.clone()))
-            }
-        }
-        chips(mut v, [t.topic.name.clone() for t in i.topics.nodes], w)
-        fact(mut v, "stars", "star", if i.stars == 1 { "1 star" } else { "${short_count(i.stars)} stars" }, w)
-        fact(mut v, "eyes", "eye", "${short_count(i.watchers.total)} watching", w)
-        fact(mut v, "forks", "arrow.triangle.branch", if i.forks == 1 { "1 fork" } else { "${short_count(i.forks)} forks" }, w)
-        if i.license is .Some(l) { if l.name is .Some(n) { fact(mut v, "license", "doc.plaintext", if n == "NOASSERTION" { "Its own license" } else { "$n license" }, w) } }
-    }
-    if i.latest is .Some(t) {
-        part(mut v, "rel", "Releases", short_count(i.releases.total)) { mut v =>
-            let title = (t.name ?? "").trim()
-            v.row("r", ui.Box { gap: 9.0, align: .Center, style: v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(8.0, 6.0), bg: .Some(rgb(RAISED)), hover_bg: .Some(rgb(0x2D2832)) }) }) { mut v =>
-                v.on_click(.Go(.Repo { name: name.clone(), tab: .Releases, rev: "", path: t.tag.clone() }))
-                icon(mut v, "i", "tag", 12.0, GREEN)
-                v.col("t", ui.Box { gap: 2.0 }) { mut v =>
-                    clipped(mut v, "t", if title.is_empty() { t.tag } else { title }, w - 60.0, 12.5, ui.FACE_MEDIUM, TEXT)
-                    say(mut v, "a", "Latest, ${ago(s.now, t.at ?? "")}", 11.0, ui.FACE_REGULAR, FAINT)
-                }
-            }
-        }
-    }
-    folk(s, w, mut v)
-    if i.languages is .Some(l) { if l.total > 0 { part(mut v, "langs", "Languages", "") { mut v => langs(l, w, mut v) } } }
-}
-
-/// Topics, on as many lines as they need.
-priv fn chips(mut v: ui.View<Msg>, names: Vec<str>, w: f32) {
-    let rows: Vec<Vec<str>> = []
-    let line: Vec<str> = []
-    let used: f32 = 0.0
-    for n in names {
-        let need = v.measure_text(n, ui.Font.sized(11.0, ui.FACE_MEDIUM)) + 16.0
-        if used + need > w && line.len() > 0 { rows.push(move line); line = []; used = 0.0 }
-        line.push(n.clone())
-        used += need + 5.0
-    }
-    if line.len() > 0 { rows.push(move line) }
-    if rows.is_empty() { return }
-    v.col("topics", ui.Box { gap: 5.0 }) { mut v => for r in rows { v.row(r[0], ui.Box { gap: 5.0 }) { mut v => for n in r { pill(mut v, n, n, LINK) } } } }
-}
-
-priv fn folk(s: State, w: f32, mut v: ui.View<Msg>) {
-    let p = s.page
-    if p.folk.is_empty() && p.folk_got.error.is_empty() { return }
-    let n = p.folk.len()
-    part(mut v, "folk", "Contributors", if n == 0 { "" } else if n >= FOLK_MAX { "$FOLK_MAX+" } else { "$n" }) { mut v =>
-        // GitHub refuses to count them for the very largest repositories.
-        if n == 0 { para(mut v, "no", "GitHub doesn't list them for this repository.", 12.0, ui.FACE_REGULAR, FAINT); return }
-        let each = std.num.max<u64>(((w + 5.0) / 35.0).to_u64(), 1)
-        let shown = std.num.min(n, FACES_MAX)
-        let at: u64 = 0
-        while at < shown {
-            v.row_ix(at, ui.Box { gap: 5.0 }) { mut v =>
-                for i in at..std.num.min(at + each, shown) {
-                    let c = p.folk[i]
-                    v.row_ix(i, ui.Box { w: .Fixed(30.0), h: .Fixed(30.0) }) { mut v =>
-                        v.on_click(.OpenUrl(if c.login.ends_with("[bot]") { "https://github.com/apps/${c.login.replace("[bot]", "")}" } else { "https://github.com/${c.login}" }))
-                        v.describe_click_label("${c.login}, ${plural(c.contributions, "commit")}")
-                        face(s, mut v, "f", c.login, 30.0)
-                    }
-                    tip(mut v, "${c.login}, ${plural(c.contributions, "commit")}", "")
-                }
-            }
-            at += each
-        }
-        if p.folk.len() > 0 { clipped(mut v, "most", "Most by ${p.folk[0].login}, ${plural(p.folk[0].contributions, "commit")}", w, 11.5, ui.FACE_REGULAR, FAINT) }
-    }
-}
-
-const LANGS_MAX: u64 = 7
-
-priv fn langs(l: Languages, w: f32, mut v: ui.View<Msg>) {
-    let shown: Vec<(str, u64, u32)> = []
-    let rest = l.total
-    for i in 0..std.num.min(l.edges.len(), LANGS_MAX) {
-        let e = l.edges[i]
-        shown.push((e.node.name.clone(), e.size, hex_color(e.node.color ?? "")))
-        rest -= std.num.min(e.size, rest)
-    }
-    // Under a thousandth isn't worth a line.
-    if rest * 1000 > l.total { shown.push(("Other", rest, FAINT)) }
-    v.row("bar", ui.Box { w: .Fixed(w), h: .Fixed(8.0), gap: 2.0, style: v.style(ui.Style { corners: .Capsule, clip_children: true }) }) { mut v =>
-        let room = w - 2.0 * (shown.len() - 1).to_f32()
-        for k in 0..shown.len() {
-            let part = room * (shown[k].1.to_f64() / l.total.to_f64()).to_f32()
-            v.rect("$k", ui.Box { w: .Fixed(std.num.max<f32>(part, 1.0)), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(shown[k].2)) }) })
-        }
-    }
-    for k in 0..shown.len() {
-        let x = shown[k]
-        v.row_ix(k, ui.Box { gap: 8.0, align: .Center }) { mut v =>
-            dot(mut v, "d", x.2)
-            say(mut v, "n", x.0, 12.0, ui.FACE_MEDIUM, TEXT)
-            let tenths = (x.1 * 1000 + l.total / 2) / l.total
-            say(mut v, "p", if tenths == 0 { "<0.1%" } else { "${tenths / 10}.${tenths % 10}%" }, 12.0, ui.FACE_REGULAR, FAINT)
         }
     }
 }

@@ -143,7 +143,7 @@ pub fn open_job(url: str) -> Job {
 
 priv const REPOS: str = "query($$after: String) { viewer { repos: repositories(first: 100, after: $$after, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], orderBy: { field: PUSHED_AT, direction: DESC }) { total: totalCount page: pageInfo { more: hasNextPage end: endCursor } nodes { name: nameWithOwner is_private: isPrivate is_archived: isArchived is_fork: isFork description pushed_at: pushedAt stars: stargazerCount language: primaryLanguage { name } } } } }"
 
-priv const INFO: str = "query($$owner: String!, $$name: String!, $$rev: String!) { repo: repository(owner: $$owner, name: $$name) { name: nameWithOwner description permission: viewerPermission is_private: isPrivate is_fork: isFork is_archived: isArchived stars: stargazerCount forks: forkCount language: primaryLanguage { name } license: licenseInfo { name: spdxId } default_ref: defaultBranchRef { name } heads: refs(refPrefix: \"refs/heads/\", first: 100) { total: totalCount nodes { name } } tags: refs(refPrefix: \"refs/tags/\", first: 100, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { total: totalCount nodes { name } } latest: latestRelease { tag: tagName name at: publishedAt } homepage: homepageUrl watchers { total: totalCount } topics: repositoryTopics(first: 20) { nodes { topic { name } } } languages(first: 12, orderBy: { field: SIZE, direction: DESC }) { total: totalSize edges { size node { name color } } } open_pulls: pullRequests(states: OPEN) { total: totalCount } releases { total: totalCount } commit: object(expression: $$rev) { ... on Commit { oid headline: messageHeadline at: committedDate author { name user { login avatar: avatarUrl(size: 48) } } } } } }"
+priv const INFO: str = "query($$owner: String!, $$name: String!, $$rev: String!) { repo: repository(owner: $$owner, name: $$name) { name: nameWithOwner description permission: viewerPermission is_private: isPrivate is_fork: isFork is_archived: isArchived stars: stargazerCount forks: forkCount language: primaryLanguage { name } license: licenseInfo { name: spdxId } default_ref: defaultBranchRef { name } heads: refs(refPrefix: \"refs/heads/\", first: 100) { total: totalCount nodes { name } } tags: refs(refPrefix: \"refs/tags/\", first: 100, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { total: totalCount nodes { name } } latest: latestRelease { tag: tagName name at: publishedAt } homepage: homepageUrl watchers { total: totalCount } topics: repositoryTopics(first: 20) { nodes { topic { name } } } languages(first: 12, orderBy: { field: SIZE, direction: DESC }) { total: totalSize edges { size node { name color } } } open_pulls: pullRequests(states: OPEN) { total: totalCount } open_issues: issues(states: OPEN) { total: totalCount } created_at: createdAt pushed_at: pushedAt kilobytes: diskUsage parent { name: nameWithOwner } releases { total: totalCount } commit: object(expression: $$rev) { ... on Commit { oid headline: messageHeadline at: committedDate author { name user { login avatar: avatarUrl(size: 48) } } rollup: statusCheckRollup { state } } } } }"
 
 priv const TAG_LIST: str = "query($$owner: String!, $$name: String!, $$after: String) { repo: repository(owner: $$owner, name: $$name) { tags: refs(refPrefix: \"refs/tags/\", first: 50, after: $$after, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { page: pageInfo { more: hasNextPage end: endCursor } nodes { name target { ... on Commit { oid headline: messageHeadline at: committedDate } ... on Tag { of: target { ... on Commit { oid headline: messageHeadline at: committedDate } } } } } } } }"
 
@@ -161,6 +161,13 @@ pub fn info_job(repo: str, rev: str) -> Job {
 pub fn tags_job(repo: str, after: str) -> Job {
     let at = PrRef { repo: repo.clone(), number: 0 }
     read(graphql(.Tags, 0, TAG_LIST.clone(), Vars { owner: at.owner(), name: at.name(), after: after.clone() }))
+}
+
+/// Looks for one tag by name. GitHub answers with every tag that has `tag` in its name.
+pub fn find_tag_job(repo: str, tag: str) -> Job {
+    let at = PrRef { repo: repo.clone(), number: 0 }
+    let query = TAG_LIST.replace("$$after: String)", "$$q: String)").replace("after: $$after,", "query: $$q,")
+    read(graphql(.Tags, 0, move query, Vars { owner: at.owner(), name: at.name(), q: tag.clone() }))
 }
 
 pub fn pulls_job(repo: str, state: str, after: str) -> Job {

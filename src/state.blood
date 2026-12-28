@@ -1286,7 +1286,7 @@ pub fn answer(mut s: State, a: Answer, mut cmds: ui.Cmds<Msg>) {
 /// `same` means it says what an earlier answer already did.
 pub fn State.take(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
     s.take_in(a, same, mut cmds)
-    if a.call is .Detail || a.call is .Blob || a.call is .Releases { s.sync_pics() }
+    if a.call is .Detail || a.call is .Blob || a.call is .Releases || a.call is .Tags { s.sync_pics() }
 }
 
 priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {

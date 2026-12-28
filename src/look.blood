@@ -233,6 +233,7 @@ priv fn markdown_as(s: State, mut v: ui.View<Msg>, key: str, text: str, width: f
         let code: str = ""
         let fenced = false
         let n: u64 = 0
+        let blocks: u64 = 0
         for raw in plain_body(text).lines() {
             n += 1
             let l = raw.trim()
@@ -252,9 +253,16 @@ priv fn markdown_as(s: State, mut v: ui.View<Msg>, key: str, text: str, width: f
             let clean = masked
             let i: u64 = 0
             while i < clean.len() && clean.byte(i) == '#' { i += 1 }
+            let first = blocks == 0
+            blocks += 1
             // `#12` starts a sentence, not a heading.
             if i > 0 && i < 7 && clean[i..].starts_with(" ") {
-                rich(s, mut v, "h$n", clean[i..].trim(), codes, width, Look { size: if i == 1 { 18.0 } else { 15.0 }, face: ui.FACE_SEMIBOLD, ..usual.clone() })
+                // Room above it says that it belongs to what follows.
+                v.col("h$n", ui.Box { pad: ui.Insets { top: if first { 0.0 } else { 12.0 }, bottom: 2.0 } }) { mut v =>
+                    rich(s, mut v, "t", clean[i..].trim(), codes, width, Look { size: if i == 1 { 20.0 } else if i == 2 { 16.5 } else { 14.5 }, face: ui.FACE_SEMIBOLD, ..usual.clone() })
+                }
+            } else if is_rule(l) {
+                v.col("hr$n", ui.Box { pad: ui.Insets.xy(0.0, 8.0) }) { mut v => rule(mut v, "r") }
             } else if clean.starts_with("- ") || clean.starts_with("* ") {
                 let inset: f32 = if raw.starts_with("  ") { 20.0 } else { 2.0 }
                 v.row("l$n", ui.Box { gap: 8.0, pad: ui.Insets { left: inset } }) { mut v =>
@@ -279,6 +287,16 @@ priv fn markdown_as(s: State, mut v: ui.View<Msg>, key: str, text: str, width: f
         }
         if !code.is_empty() { code_block(mut v, "end", code) }
     }
+}
+
+/// A line of nothing but three or more `-`, `*` or `_`, spaces aside.
+pub fn is_rule(l: str) -> bool {
+    let t = l.replace(" ", "")
+    if t.len() < 3 { return false }
+    let c = t.byte(0)
+    if c != '-' && c != '*' && c != '_' { return false }
+    for i in 0..t.len() { if t.byte(i) != c { return false } }
+    true
 }
 
 /// Whether a list item is a task, if it's done, and its text.

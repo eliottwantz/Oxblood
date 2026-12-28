@@ -58,15 +58,13 @@ pub struct RepoPage {
     pub folk_got: Fetch = Fetch {}
     pub folk: Vec<Contributor> = []
 
-    /// The open file, or the open folder's README.
+    /// The open file, or the README of the open folder or Overview.
     pub blob_got: Fetch = Fetch {}
     pub blob_path: str = ""
     pub text: str = ""
     /// `text` made ready to draw as Markdown.
     pub prose: str = ""
     pub doc: Doc = Doc {}
-    /// The whole README shows, not just its first lines.
-    pub more: bool = false
     /// Why the open file can't be shown.
     pub no_text: str = ""
     /// Shows a Markdown file as it's written.
@@ -90,10 +88,16 @@ pub struct RepoPage {
     pub releases: Vec<Release> = []
     pub rel_page: u64 = 1
     pub rel_more: bool = false
+    /// When the oldest release of the pages read so far was made.
+    pub rel_end: str = ""
+    /// Tags that aren't releases stay out of the list.
+    pub rel_only: bool = false
 
     pub tags_got: Fetch = Fetch {}
     pub tags: Vec<Tag> = []
     pub tags_next: str = ""
+    /// The open tag, when it's older than the ones listed.
+    pub tag_found: Option<Tag> = .None
 }
 
 pub struct RunPage {
@@ -118,8 +122,8 @@ pub enum PageOp {
     MorePulls
     Flow(u64)
     MoreRuns
-    MoreReleases
-    MoreTags
+    MoreShipped
+    OnlyReleases(bool)
     Raw(bool)
     PickJob(u64)
     /// Goes to a step's lines in the log.
@@ -134,7 +138,6 @@ pub enum PageOp {
     Fold(str)
     CloseFolders
     ScrollTree(f32)
-    More(bool)
 }
 
 // ---- Reading ----
@@ -179,6 +182,47 @@ pub fn RepoPage.entry(p: RepoPage, path: str) -> Option<Entry> {
 pub fn State.on_file(s: State) -> bool {
     if s.place is .Repo { tab: .Code, path, .. } { if s.page.entry(path) is .Some(e) { return !e.is_dir() && !e.is_module() } }
     false
+}
+
+/// One row of Releases: a release, or a tag that isn't one, by its place in its list.
+pub struct Shipped { pub tag: str, pub at: str, pub release: Option<u64> = .None, pub plain: Option<u64> = .None }
+
+/// How far back the releases read so far go: a time, or "" when all are here.
+priv fn RepoPage.rel_reach(p: RepoPage) -> str { if p.rel_more { p.rel_end.clone() } else { "" } }
+priv fn RepoPage.tag_reach(p: RepoPage) -> str { if p.tags_next.is_empty() || p.tags.is_empty() { "" } else { p.tags[p.tags.len() - 1].commit().at } }
+
+/// Releases and the other tags in one list, newest first. GitHub sends them apart and in pages, so
+/// what's older than the shorter half waits for the rest of it: `open` alone always shows.
+pub fn RepoPage.shipped(p: RepoPage, open: str) -> Vec<Shipped> {
+    let out: Vec<Shipped> = []
+    let named: Map<str, bool> = Map.new()
+    let cut = p.rel_reach()
+    if !p.rel_only && p.tag_reach() > cut { cut = p.tag_reach() }
+    for i in 0..p.releases.len() {
+        let r = p.releases[i]
+        named.insert(r.tag_name.clone(), true)
+        if r.created_at >= cut || r.tag_name == open { out.push(Shipped { tag: r.tag_name.clone(), at: r.created_at.clone(), release: .Some(i) }) }
+    }
+    for i in 0..p.tags.len() {
+        let t = p.tags[i]
+        if (p.rel_only && t.name != open) || named.lookup(t.name) is .Some(_) { continue }
+        let at = t.commit().at
+        if at >= cut || t.name == open { out.push(Shipped { tag: t.name.clone(), at: move at, plain: .Some(i) }) }
+    }
+    out.sort_by { a, b => b.at.cmp(a.at) }
+    out
+}
+
+/// More of the list is still on GitHub.
+pub fn RepoPage.ships_more(p: RepoPage) -> bool { p.rel_more || (!p.rel_only && !p.tags_next.is_empty()) }
+
+/// The release or tag that's open: the one the place names, or the latest release, or the newest.
+pub fn RepoPage.open_tag(p: RepoPage, path: str) -> str {
+    if !path.is_empty() { return path.clone() }
+    // The newest can be a fix to an older version.
+    if p.info is .Some(i) && i.latest is .Some(l) { for r in p.releases { if r.tag_name == l.tag { return l.tag.clone() } } }
+    let all = p.shipped("")
+    if all.is_empty() { "" } else { all[0].tag.clone() }
 }
 
 pub fn is_markdown(path: str) -> bool { let l = path.lower(); l.ends_with(".md") || l.ends_with(".markdown") || l.ends_with(".mdx") }
@@ -322,16 +366,13 @@ pub fn State.need(mut s: State) {
         .Repo { name, tab, rev, path } => {
             let j = info_job(name, rev)
             if fresh(s.page.got, j) { s.page.got = begun(j); s.ask(move j) }
-            if tab != RepoTab.Code && s.wants_files() { s.need_tree(name) }
+            if tab != RepoTab.Code && tab != RepoTab.Overview && s.wants_files() { s.need_tree(name) }
             match tab {
-                .Code => s.need_code(name, path)
+                .Overview => s.need_code(name, "", true)
+                .Code => s.need_code(name, path, false)
                 .Pulls => {
                     let j = pulls_job(name, s.page.pull_state, "")
                     if s.page.pulls_got.key.is_empty() { s.page.pulls_got = begun(j); s.ask(move j) }
-                }
-                .Tags => {
-                    let j = tags_job(name, "")
-                    if s.page.tags_got.key.is_empty() { s.page.tags_got = begun(j); s.ask(move j) }
                 }
                 .Actions => {
                     let j = runs_job(name, s.page.flow, 1)
@@ -342,11 +383,18 @@ pub fn State.need(mut s: State) {
                 .Releases => {
                     let j = releases_job(name, 1)
                     if s.page.rel_got.key.is_empty() { s.page.rel_got = begun(j); s.ask(move j) }
-                    if path.is_empty() || !s.page.rel_got.done || s.page.rel_got.busy { return }
+                    let k = tags_job(name, "")
+                    if s.page.tags_got.key.is_empty() { s.page.tags_got = begun(k); s.ask(move k) }
+                    if path.is_empty() || s.page.rel_got.busy || s.page.tags_got.busy { return }
                     for r in s.page.releases { if r.tag_name == path { return } }
+                    for t in s.page.tags { if t.name == path { return } }
+                    if s.page.tag_found is .Some(t) && t.name == path { return }
                     // Older than the ones listed.
                     let one = release_job(name, path)
-                    if fresh(s.page.rel_got, one) { s.page.rel_got = begun(one); s.ask(move one) }
+                    if fresh(s.page.rel_got, one) { s.page.rel_got = begun(one); s.ask(move one); return }
+                    // Not a release, so it may be a plain tag.
+                    let f = find_tag_job(name, path)
+                    if !s.page.rel_got.error.is_empty() && fresh(s.page.tags_got, f) { s.page.tags_got = begun(f); s.ask(move f) }
                 }
             }
         }
@@ -379,7 +427,8 @@ priv fn State.need_tree(mut s: State, name: str) {
 
 const NEWS_MAX: u64 = 60
 
-priv fn State.need_code(mut s: State, name: str, path: str) {
+/// What Code needs for `path`, or Overview for the README and those who wrote it.
+priv fn State.need_code(mut s: State, name: str, path: str, overview: bool) {
     let oid = if s.page.commit is .Some(c) { c.oid.clone() } else { return }
     s.need_tree(name)
     if s.page.tree_of != oid { return }
@@ -405,7 +454,8 @@ priv fn State.need_code(mut s: State, name: str, path: str) {
     let why: str = ""
     if path.is_empty() || (s.page.entry(path) is .Some(e) && e.is_dir()) {
         s.page.dir = s.page.inside(path)
-        want = readme_in(s.page.dir)
+        // The README of the whole repository is on Overview. Left as it is, it shows there at once.
+        want = if path.is_empty() && !overview { s.page.blob_path.clone() } else { readme_in(s.page.dir) }
         if s.page.entry(want) is .Some(e) { if !unreadable(e).is_empty() { want = "" } }
     } else {
         s.page.dir = []
@@ -413,18 +463,18 @@ priv fn State.need_code(mut s: State, name: str, path: str) {
         if e.is_module() { why = "This is a submodule: another repository" } else { why = unreadable(e); want = path.clone() }
     }
     s.reveal_path(path)
-    if path.is_empty() {
+    if overview {
         let f = folk_job(name)
         if fresh(s.page.folk_got, f) { s.page.folk_got = begun(f); s.ask(move f) }
     }
-    if want != s.page.blob_path || !why.is_empty() { s.page.text = ""; s.page.prose = ""; s.page.doc = Doc {}; s.page.raw = false; s.page.more = false }
+    if want != s.page.blob_path || !why.is_empty() { s.page.text = ""; s.page.prose = ""; s.page.doc = Doc {}; s.page.raw = false }
     s.page.no_text = why.clone()
     s.page.blob_path = want.clone()
     if want.is_empty() || !why.is_empty() { s.page.blob_got = Fetch {} } else {
         let b = blob_job(name, oid, want)
         if fresh(s.page.blob_got, b) { s.page.blob_got = begun(b); s.ask(move b) }
     }
-    if s.prefs.commits && s.page.dir.len() > 0 {
+    if s.prefs.commits && !overview && s.page.dir.len() > 0 {
         let of: Vec<str> = [s.page.dir[i].path.clone() for i in 0..std.num.min(s.page.dir.len(), NEWS_MAX)]
         let n = news_job(name, oid, of)
         if fresh(s.page.news_got, n) { s.page.news = Map.new(); s.page.news_of = move of; s.page.news_got = begun(n); s.ask(move n) }
@@ -558,6 +608,10 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
             if !s.page.tags_got.settle(a, why) { return }
             let got = std.json.decode<TagsReply>(a.out) ?? TagsReply {}
             let .Some(TagsData { repo: .Some(r) }) = got.data else { s.page.tags_got.error = UNREAD.clone(); return }
+            if s.place is .Repo { tab: .Releases, path, .. } && a.key == find_tag_job(s.page.name, path).key {
+                for t in r.tags.nodes { if t.name == path { s.page.tag_found = .Some(t.clone()) } }
+                return
+            }
             let first = a.key == tags_job(s.page.name, "").key
             s.page.tags = if first { r.tags.nodes.clone() } else { blend(s.page.tags, r.tags.nodes, false) { x, y => x.name == y.name } }
             s.page.tags_next = if r.tags.page.more { (r.tags.page.end ?? "").clone() } else { "" }
@@ -576,7 +630,8 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
             s.page.flows = (std.json.decode<WorkflowsReply>(a.out) ?? WorkflowsReply {}).workflows.clone()
         }
         .Releases => {
-            if !s.page.rel_got.settle(a, why) { return }
+            // A tag with no release fails here, and is then looked for as a plain tag.
+            if !s.page.rel_got.settle(a, why) { s.need(); return }
             // Asking for a tag answers with one release rather than a list.
             if a.out.trim().starts_with("{") {
                 let one = std.json.decode<Release>(a.out) ?? { s.page.rel_got.error = UNREAD.clone(); return }
@@ -586,6 +641,7 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
             let got = std.json.decode<Vec<Release>>(a.out) ?? { s.page.rel_got.error = UNREAD.clone(); return }
             let first = a.key == releases_job(s.page.name, 1).key
             s.page.rel_more = got.len() >= RUNS_PAGE
+            s.page.rel_end = if got.len() > 0 { got[got.len() - 1].created_at.clone() } else { "" }
             s.page.releases = blend(s.page.releases, got, first) { x, y => x.id == y.id }
         }
         .Run => {
@@ -702,11 +758,10 @@ pub fn State.reload_page(mut s: State) {
         .Repo { tab, .. } => {
             s.page.got = Fetch {}
             match tab {
-                .Code => { if !s.page.tree_got.error.is_empty() { s.page.tree_got = Fetch {} }; if !s.page.blob_got.error.is_empty() { s.page.blob_got = Fetch {} }; if !s.page.news_got.error.is_empty() { s.page.news_got = Fetch {} }; if !s.page.folk_got.error.is_empty() { s.page.folk_got = Fetch {} }; s.page.level_got = Fetch {} }
+                .Overview | .Code => { if !s.page.tree_got.error.is_empty() { s.page.tree_got = Fetch {} }; if !s.page.blob_got.error.is_empty() { s.page.blob_got = Fetch {} }; if !s.page.news_got.error.is_empty() { s.page.news_got = Fetch {} }; if !s.page.folk_got.error.is_empty() { s.page.folk_got = Fetch {} }; s.page.level_got = Fetch {} }
                 .Pulls => s.page.pulls_got = Fetch {}
-                .Tags => s.page.tags_got = Fetch {}
                 .Actions => { s.page.runs_got = Fetch {}; s.page.flows_got = Fetch {}; s.page.runs_page = 1 }
-                .Releases => { s.page.rel_got = Fetch {}; s.page.rel_page = 1 }
+                .Releases => { s.page.rel_got = Fetch {}; s.page.rel_page = 1; s.page.tags_got = Fetch {} }
             }
         }
         .Run { .. } => { s.run.got = Fetch {}; s.run.jobs_got = Fetch {}; if !s.run.log_got.error.is_empty() { s.run.log_got = Fetch {} } }
@@ -753,12 +808,6 @@ pub fn State.page_op(mut s: State, op: PageOp) {
             s.page.pulls_got = Fetch { done: true, ..begun(j) }
             s.ask(move j)
         }
-        .MoreTags => {
-            if s.page.tags_got.busy || s.page.tags_next.is_empty() { return }
-            let j = tags_job(s.page.name, s.page.tags_next)
-            s.page.tags_got = Fetch { done: true, ..begun(j) }
-            s.ask(move j)
-        }
         .Flow(id) => {
             if s.page.flow == id { return }
             s.page.flow = id
@@ -774,15 +823,23 @@ pub fn State.page_op(mut s: State, op: PageOp) {
             s.page.runs_got = Fetch { done: true, ..begun(j) }
             s.ask(move j)
         }
-        .MoreReleases => {
-            if s.page.rel_got.busy { return }
-            s.page.rel_page += 1
-            let j = releases_job(s.page.name, s.page.rel_page)
-            s.page.rel_got = Fetch { done: true, ..begun(j) }
-            s.ask(move j)
+        // The list reaches only as far back as both of its halves do, so the shorter one goes on.
+        .MoreShipped => {
+            let (r, g) = (s.page.rel_reach(), s.page.tag_reach())
+            if s.page.rel_more && !s.page.rel_got.busy && (r >= g || s.page.rel_only) {
+                s.page.rel_page += 1
+                let j = releases_job(s.page.name, s.page.rel_page)
+                s.page.rel_got = Fetch { done: true, ..begun(j) }
+                s.ask(move j)
+            }
+            if !s.page.tags_next.is_empty() && !s.page.tags_got.busy && g >= r && !s.page.rel_only {
+                let j = tags_job(s.page.name, s.page.tags_next)
+                s.page.tags_got = Fetch { done: true, ..begun(j) }
+                s.ask(move j)
+            }
         }
+        .OnlyReleases(on) => s.page.rel_only = on
         .Raw(on) => s.page.raw = on
-        .More(on) => s.page.more = on
         .Fold(path) => { s.fold(path); s.need() }
         .CloseFolders => { s.page.files.open = []; s.lay_tree() }
         .ScrollTree(dy) => { let _ = s.page.files.list.scroll_by(dy) }

@@ -31,21 +31,24 @@ priv fn browsing() -> State {
 
 test "links lead to the page they name" {
     assert parse_place("https://github.com/o/r/pull/7/files") == .Some(.Pr(PrRef { repo: "o/r", number: 7 }))
-    assert parse_place("o/r") == .Some(repo_place("o/r", .Code))
-    assert parse_place("https://github.com/o/r.git") == .Some(repo_place("o/r", .Code))
+    assert parse_place("o/r") == .Some(repo_place("o/r", .Overview))
+    assert parse_place("https://github.com/o/r.git") == .Some(repo_place("o/r", .Overview))
     assert parse_place("https://github.com/o/r/actions/runs/52/job/9?pr=1") == .Some(.Run { repo: "o/r", id: 52, job: 9 })
     assert parse_place("https://github.com/o/r/releases/tag/v1%2B2") == .Some(.Repo { name: "o/r", tab: .Releases, rev: "", path: "v1+2" })
     assert parse_place("github.com/o/r/blob/main/src/a%20b.go#L3") == .Some(.Repo { name: "o/r", tab: .Code, rev: "main", path: "src/a b.go" })
     // These have no page here, so they must open in the browser.
     for t in ["https://github.com/o/r/issues/4", "https://example.com/o/r", "https://github.com/o", "hello", "a/b/c", "https://github.com/o/r/actions/workflows/x.yml"] { assert parse_place(t) is .None }
     // A place's own link leads back to it.
-    for p in [repo_place("o/r", .Actions), Place.Run { repo: "o/r", id: 5, job: 6 }, Place.Repo { name: "o/r", tab: .Code, rev: "main", path: "a b/ü.md" }] { assert parse_place(p.url()) == .Some(p.clone()) }
+    for p in [repo_place("o/r", .Overview), repo_place("o/r", .Code), repo_place("o/r", .Releases), Place.Repo { name: "o/r", tab: .Code, rev: "", path: "src" }, repo_place("o/r", .Actions), Place.Run { repo: "o/r", id: 5, job: 6 }, Place.Repo { name: "o/r", tab: .Code, rev: "main", path: "a b/ü.md" }] { assert parse_place(p.url()) == .Some(p.clone()) }
 }
 
 test "a repository opens on its folder, with folders first, and reads files at that commit" {
     let s = browsing()
     assert [name_of(e.path) for e in s.page.dir] == ["src", "dep", "logo.png", "README.md", "zeta.rs"]
-    assert s.page.blob_path == "README.md" && asked(s, .Blob) == 1
+    // The README is Overview's.
+    assert asked(s, .Blob) == 0 && asked(s, .Folk) == 0
+    send(mut s, [.Go(repo_place("o/r", .Overview))])
+    assert s.page.blob_path == "README.md" && asked(s, .Blob) == 1 && asked(s, .Folk) == 1 && asked(s, .Tree) == 1
     send(mut s, [code_at("o/r", "", "src/a b.go")])
     let last = s.outbox[s.outbox.len() - 1].args.clone()
     assert last[last.len() - 1] == "repos/o/r/contents/src/a%20b.go?ref=c0ffee1234"
@@ -166,14 +169,19 @@ test "more runs add to the list, and news updates it in place" {
 test "the order you choose is the order you get" {
     let s = State { repos: RepoList { got: Fetch { key: "x" } } }
     send(mut s, [.Pref(.Move { group: .Tabs, id: "actions", up: true }), .Pref(.Move { group: .Tabs, id: "actions", up: true }), .Pref(.Show { group: .Tabs, id: "releases", on: false })])
-    assert s.prefs.shown_tabs() == [RepoTab.Actions, RepoTab.Code, RepoTab.Pulls, RepoTab.Tags] && s.save_prefs
-    assert s.repo_start("o/r") == repo_place("o/r", .Actions)
+    assert s.prefs.shown_tabs() == [RepoTab.Overview, RepoTab.Actions, RepoTab.Code, RepoTab.Pulls] && s.save_prefs
+    assert s.repo_start("o/r") == repo_place("o/r", .Overview)
     // The last tab stays.
-    for id in ["actions", "code", "tags", "pulls"] { send(mut s, [.Pref(.Show { group: .Tabs, id: id.clone(), on: false })]) }
+    for id in ["overview", "actions", "code", "pulls"] { send(mut s, [.Pref(.Show { group: .Tabs, id: id.clone(), on: false })]) }
     assert s.prefs.shown_tabs() == [RepoTab.Pulls]
     // Settings from another version keep what they can.
     let p = std.json.decode<Prefs>("{\"sidebar\":[{\"id\":\"mine\"},{\"id\":\"gone\"},{\"id\":\"mine\"}],\"pinned\":[\"a/b\"]}")?.fixed()
     assert p.sidebar.len() == SIDE_IDS.len() && p.sidebar[0].id == "mine" && p.pinned == ["a/b"]
+    // Settings from before Overview get it first, and a Tags tab of its own becomes part of Releases.
+    let q = std.json.decode<Prefs>("{\"readme\":15,\"tabs\":[{\"id\":\"pulls\"},{\"id\":\"code\",\"on\":false},{\"id\":\"releases\",\"on\":false},{\"id\":\"tags\"}]}")?.fixed()
+    assert q.shown_tabs() == [RepoTab.Overview, RepoTab.Pulls, RepoTab.Releases, RepoTab.Actions]
+    q.change(.Move { group: .Tabs, id: "overview", up: false })
+    assert q.fixed().shown_tabs()[0] == RepoTab.Pulls
 }
 
 test "cloning is only ever something to copy" {
@@ -238,17 +246,39 @@ test "a stale list never comes back over a newer one" {
     assert s.inbox_busy && s.sections[0].items.is_empty() && !s.outbox[1].recall
 }
 
-test "a repository's tags lead to its files, whether or not they're releases" {
+test "releases and the other tags are one list, newest first" {
     let s = browsing()
-    send(mut s, [.Go(repo_place("o/r", .Tags))])
-    reply(mut s, .Tags, "{\"data\":{\"repo\":{\"tags\":{\"page\":{\"more\":true,\"end\":\"c1\"},\"nodes\":[{\"name\":\"v2\",\"target\":{\"of\":{\"oid\":\"aaa\",\"headline\":\"Two\",\"at\":\"\"}}},{\"name\":\"v1\",\"target\":{\"oid\":\"bbb\",\"headline\":\"One\",\"at\":\"\"}}]}}}}")
-    assert [t.commit().oid.clone() for t in s.page.tags] == ["aaa", "bbb"]
-    send(mut s, [.OnPage(.MoreTags)])
-    reply(mut s, .Tags, "{\"data\":{\"repo\":{\"tags\":{\"page\":{\"more\":false},\"nodes\":[{\"name\":\"v0\",\"target\":{}}]}}}}")
-    assert [t.name.clone() for t in s.page.tags] == ["v2", "v1", "v0"] && s.page.tags_next.is_empty()
-    let items = s.page_items(.Tag_ { name: "v2", oid: "aaa" })
-    assert items[0].msg is .Go(p) && p == Place.Repo { name: "o/r", tab: .Code, rev: "v2", path: "" } && items[2].msg is .CopyText { text: "aaa", .. }
-    assert parse_place("https://github.com/o/r/tags") == .Some(repo_place("o/r", .Tags))
+    send(mut s, [.Go(repo_place("o/r", .Releases))])
+    // Fifty make a full page, so there may be older releases. The last is from 2020.
+    let page: str = ""
+    for i in 0..50 { page.push("${if i > 0 { "," } else { "" }}{\"id\":${i + 1},\"tag_name\":\"r$i\",\"created_at\":\"${if i == 0 { "2025" } else if i == 49 { "2020" } else { "2022" }}-01-01T00:00:00Z\"}") }
+    reply(mut s, .Releases, "[$page]")
+    reply(mut s, .Tags, "{\"data\":{\"repo\":{\"tags\":{\"page\":{\"more\":true,\"end\":\"c1\"},\"nodes\":[{\"name\":\"r0\",\"target\":{\"oid\":\"aaa\",\"at\":\"2025-01-01T00:00:00Z\"}},{\"name\":\"nightly\",\"target\":{\"of\":{\"oid\":\"bbb\",\"headline\":\"One\",\"at\":\"2024-01-01T00:00:00Z\"}}}]}}}}")
+    // Nothing older than the oldest tag shows yet, since tags may belong between.
+    assert [x.tag.clone() for x in s.page.shipped("")] == ["r0", "nightly"] && s.page.open_tag("") == "r0" && s.page.ships_more()
+    // More reads only the half that falls short.
+    let (r, g) = (asked(s, .Releases), asked(s, .Tags))
+    send(mut s, [.OnPage(.MoreShipped)])
+    assert asked(s, .Releases) == r && asked(s, .Tags) == g + 1
+    reply(mut s, .Tags, "{\"data\":{\"repo\":{\"tags\":{\"page\":{\"more\":false},\"nodes\":[{\"name\":\"old\",\"target\":{\"oid\":\"ccc\",\"at\":\"2019-01-01T00:00:00Z\"}}]}}}}")
+    assert s.page.shipped("").len() == 51 && s.page.shipped("old").len() == 52
+    send(mut s, [.OnPage(.OnlyReleases(true))])
+    assert s.page.shipped("").len() == 50
+    // A listed tag opens without asking for a release of it, and one that isn't listed asks.
+    let n = asked(s, .Releases)
+    send(mut s, [.Go(.Repo { name: "o/r", tab: .Releases, rev: "", path: "old" })])
+    assert asked(s, .Releases) == n
+    send(mut s, [.Go(.Repo { name: "o/r", tab: .Releases, rev: "", path: "gone" })])
+    assert asked(s, .Releases) == n + 1
+    // It's no release, so it's looked for among the tags too old to be listed, without joining them.
+    let cmds = ui.Cmds.new<Msg>()
+    answer(mut s, Answer { call: .Releases, seq: 0, ok: false, out: "", err: "gh: Not Found (HTTP 404)", key: release_job("o/r", "gone").key }, mut cmds)
+    let all = s.page.tags.len()
+    reply(mut s, .Tags, "{\"data\":{\"repo\":{\"tags\":{\"page\":{},\"nodes\":[{\"name\":\"gone-2\",\"target\":{}},{\"name\":\"gone\",\"target\":{\"oid\":\"ddd\"}}]}}}}")
+    assert s.page.tag_found is .Some(t) && t.commit().oid == "ddd" && s.page.tags.len() == all && !s.page_busy()
+    let items = s.page_items(.Tag_ { name: "nightly", oid: "bbb" })
+    assert items[0].msg is .Go(p) && p == Place.Repo { name: "o/r", tab: .Code, rev: "nightly", path: "" } && items[2].msg is .CopyText { text: "bbb", .. }
+    assert parse_place("https://github.com/o/r/tags") == .Some(repo_place("o/r", .Releases))
 }
 
 const DEEP: str = "{\"tree\":[{\"path\":\"a\",\"mode\":\"040000\"},{\"path\":\"a/b\",\"mode\":\"040000\"},{\"path\":\"a/b/x.rs\",\"mode\":\"100644\"},{\"path\":\"a/b/y.rs\",\"mode\":\"100644\"},{\"path\":\"docs\",\"mode\":\"040000\"},{\"path\":\"docs/z.md\",\"mode\":\"100644\"},{\"path\":\"Me.txt\",\"mode\":\"100644\"}]}"
@@ -306,7 +336,10 @@ test "⌘P goes to a file from any page of a repository or pull request" {
 
 test "a repository says who wrote it and what last changed" {
     let s = browsing()
-    assert asked(s, .Folk) == 1 && asked(s, .News) == 1
+    assert asked(s, .Folk) == 0 && asked(s, .News) == 1
+    let news = s.outbox[s.outbox.len() - 1].key.clone()
+    send(mut s, [.Go(repo_place("o/r", .Overview))])
+    assert asked(s, .Folk) == 1 && asked(s, .News) == 1 && s.page.news_got.key == news
     let faces = asked(s, .Avatar)
     reply(mut s, .Folk, "[{\"login\":\"ann\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/1?v=4\",\"contributions\":5}]")
     assert s.page.folk[0].contributions == 5 && asked(s, .Avatar) == faces + 1
@@ -328,12 +361,12 @@ test "a repository says who wrote it and what last changed" {
 test "settings change what they say, and survive a bad file" {
     let s = browsing()
     send(mut s, [.Go(.Settings), .Pref(.Resume(true)), .Pref(.CodeSize(14)), .Back])
-    assert s.place == repo_place("o/r", .Code) && s.prefs.last == "https://github.com/o/r" && s.row_h() == 22.0
+    assert s.place == repo_place("o/r", .Code) && s.prefs.last == "https://github.com/o/r/tree/HEAD" && s.row_h() == 22.0
     reply(mut s, .Blob, "x")
     send(mut s, [.Pref(.Pin { repo: "o/r", on: true }), .Pref(.Reset)])
     assert s.prefs.code_size == 12 && !s.prefs.resume && s.prefs.pinned == ["o/r"]
-    let p = std.json.decode<Prefs>("{\"code_size\":900,\"refresh\":7,\"method\":\"x\",\"readme\":0}")?.fixed()
-    assert p.code_size == 12 && p.refresh == 2 && p.method.is_empty() && p.readme == 0 && p.tree
+    let p = std.json.decode<Prefs>("{\"code_size\":900,\"refresh\":7,\"method\":\"x\"}")?.fixed()
+    assert p.code_size == 12 && p.refresh == 2 && p.method.is_empty() && p.tree
     // A pull request opens where you said, and merges the way you said when it can.
     let t = State { prefs: Prefs { files_first: true, method: "rebase" }.fixed(), repos: RepoList { got: Fetch { key: "x" } } }
     send(mut t, [.OpenPr(PrRef { repo: "o/r", number: 7 })])

@@ -23,6 +23,8 @@ namespace oxblood
     pub headline: str = ""
     pub at: str = ""
     pub author: Option<GitPerson> = .None
+    /// How its checks went, where that was asked for.
+    pub rollup: Option<Rollup> = .None
 }
 pub fn Commit.who(c: Commit) -> str {
     let .Some(a) = c.author else { return "ghost" }
@@ -54,6 +56,11 @@ pub fn Commit.who(c: Commit) -> str {
     pub tags: RefList = RefList {}
     pub latest: Option<LatestTag> = .None
     pub open_pulls: Total = Total {}
+    pub open_issues: Total = Total {}
+    pub created_at: str = ""
+    pub pushed_at: Option<str> = .None
+    pub kilobytes: Option<u64> = .None
+    pub parent: Option<RepoRef> = .None
     pub releases: Total = Total {}
     pub homepage: Option<str> = .None
     pub watchers: Total = Total {}

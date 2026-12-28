@@ -48,11 +48,10 @@ priv fn page_tour(step: u64, name: str) -> Option<(Vec<oxblood.Msg>, str)> {
         7 => .Some(([.Go(oxblood.repo_place(name, .Pulls))], "pulls"))
         8 => .Some(([.Go(oxblood.repo_place(name, .Actions))], "actions"))
         9 => .Some(([.Go(oxblood.repo_place(name, .Releases))], "releases"))
-        10 => .Some(([.Go(oxblood.repo_place(name, .Tags))], "tags"))
-        11 => .Some(([.Go(.Home)], "home"))
-        12 => .Some(([.Go(.Settings)], "settings"))
+        10 => .Some(([.Go(.Home)], "home"))
+        11 => .Some(([.Go(.Settings)], "settings"))
         // Where the house button is.
-        13 => .Some(([.Point { text: "All repositories", cmd: "All repositories", rect: ui.Rect.new(112.0, 12.0, 28.0, 28.0), at: 0 }, .ShowTip(1)], "label"))
+        12 => .Some(([.Point { text: "All repositories", cmd: "All repositories", rect: ui.Rect.new(112.0, 12.0, 28.0, 28.0), at: 0 }, .ShowTip(1)], "label"))
         _ => .None
     }
 }

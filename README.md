@@ -9,23 +9,23 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
   stack shows the whole stack, and merging it takes the open ones below it along. Large diffs load when
   you ask for them. Unsent comments are kept on disk until you send or delete them.
   The ones you've opened are kept on disk, so they open at once and catch up with GitHub a moment later.
-- **Repositories.** A repository opens on its README's first lines, its files with the last commit of each,
-  and what it's about: topics, license, latest release, contributors and languages. A file tree beside the code goes anywhere
-  on any branch or tag. Markdown is rendered, and its links to other files open in the app.
-  So do GitHub links to pages the app has, and numbers like `owner/repo#12` or `#12`; an issue's
-  number opens on GitHub. Pictures that GitHub hosts are shown, also from private
-  repositories. Others stay links, so that no other server learns what you read. **Clone** copies a `gh` or `git` clone command. The app never runs git or touches a checkout.
+- **Repositories.** Overview has the whole README, the newest commit with how its checks went, and beside
+  them what there is to know: topics, stars, license, latest release, contributors and languages. Code has
+  the files with the last commit of each, and a file tree that goes anywhere on any branch or tag.
+  Markdown is rendered, and its links to other files open in the app. So do GitHub links to pages the app
+  has, and numbers like `owner/repo#12` or `#12`; an issue's number opens on GitHub. Pictures that GitHub
+  hosts are shown, also from private repositories. Others stay links, so that no other server learns what
+  you read. **Clone** copies a `gh` or `git` clone command. The app never runs git or touches a checkout.
 - **Actions.** See a repository's runs, one workflow at a time if you like. A run opens on the job that
   failed, with its log at the error, and updates while it runs. With write access you can run it again or
   cancel it. A check on a pull request opens its run.
-- **Releases and tags.** Read the notes and download the files, in your browser. Tags lists every tag, released
-  or not, and opens the files as they were.
+- **Releases and tags.** One list, newest first, with the tags that aren't releases among those that are.
+  Read the notes, download the files in your browser, or browse the code as it was.
 
 `⌘K` opens a picker with every command, listed pull request and file, and a right-click opens a menu on
 nearly everything. `⌘P` goes to a file by its name, or by some of its letters. Pin the repositories you use most with `⌘D`.
 
-`⌘,` opens the settings: where the app starts, how often the sidebar refreshes, how much of a README shows, the file
-tree, the code's text size, how pull requests open and merge, which sidebar sections and tabs show and in what order, and
+`⌘,` opens the settings: where the app starts, how often the sidebar refreshes, the file tree, the code's text size, how pull requests open and merge, which sidebar sections and tabs show and in what order, and
 the cache.
 
 ## Run it
@@ -114,7 +114,8 @@ and `look.blood` draw it; `prose.blood` wraps text that has inline code;
 
 `place.blood` names every page and reads links. `pages.blood` holds the repository and run pages,
 `page_view.blood` draws them and `page_commands.blood` lists their commands. `doc.blood` lays out files and
-logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code tab. `bar_view.blood` draws the title bar,
+logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code tab,
+`overview.blood` the Overview. `bar_view.blood` draws the title bar,
 `tip.blood` the labels on buttons, `side_view.blood` the sidebar and `settings_view.blood` the settings, which
 `settings.blood` holds.
 `cache.blood` keeps answers and avatars in `~/Library/Caches/Oxblood`, for a month and up to 300 MB. It's safe to

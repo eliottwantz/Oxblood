@@ -72,13 +72,31 @@ pub fn runs_of(masked: str, codes: Vec<str>) -> Vec<Run> {
     let at: u64 = 0
     while at < masked.len() {
         let from = masked.find_from(MARK, at) ?? masked.len()
-        if from > at { add_run(mut out, Run { code: false, text: masked[at..from].clone() }) }
+        if from > at {
+            let text = masked[at..from].clone()
+            add_run(mut out, Run { code: false, text: plain_signs(move text) })
+        }
         if from >= masked.len() { break }
         let end = masked.find_from(MARK_END, from) ?? masked.len()
         let label = masked[from + MARK.len()..end].clone()
         for k in 0..codes.len() { if "$k" == label { out.push(Run { code: true, text: codes[k].clone() }) } }
         at = end + MARK_END.len()
     }
+    out
+}
+
+// The HTML names of signs that people write in Markdown. `&amp;` is last, so `&amp;lt;` reads `&lt;`.
+priv const SIGNS: [(str, str); 22] = [
+    ("&nbsp;", "\u{A0}"), ("&middot;", "·"), ("&bull;", "•"), ("&mdash;", "—"), ("&ndash;", "–"), ("&hellip;", "…"),
+    ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&apos;", "'"), ("&#39;", "'"), ("&copy;", "©"), ("&reg;", "®"), ("&trade;", "™"),
+    ("&rarr;", "→"), ("&larr;", "←"), ("&uarr;", "↑"), ("&darr;", "↓"), ("&times;", "×"), ("&emsp;", "  "), ("&ensp;", " "), ("&amp;", "&"),
+]
+
+/// Text with signs in place of their HTML names, like `·` for `&middot;`. Names it doesn't know stay.
+priv fn plain_signs(move s: str) -> str {
+    let out = move s
+    if !out.contains("&") { return out }
+    for (name, sign) in SIGNS { if out.contains(name) { out = out.replace(name, sign) } }
     out
 }
 
@@ -212,21 +230,6 @@ priv fn length_of(s: str) -> f32 {
 priv fn add_text(mut out: Vec<Run>, text: str, codes: Vec<str>, bold: bool, link: str) {
     if text.is_empty() { return }
     for r in runs_of(text, codes) { out.push(Run { code: r.code, text: r.text.clone(), bold, link: link.clone() }) }
-}
-
-/// The first `n` lines of Markdown, and whether anything is left. Blank ones don't count, and one
-/// longer than `cols` counts as the lines it wraps to.
-pub fn first_lines(text: str, n: u64, cols: u64) -> (str, bool) {
-    let out: str = ""
-    let used: u64 = 0
-    for l in text.lines() {
-        if l.trim().is_empty() { out.push("\n"); continue }
-        if used >= n { return (out, true) }
-        out.push(l)
-        out.push("\n")
-        used += (l.len() + cols - 1) / std.num.max<u64>(cols, 1)
-    }
-    (out, false)
 }
 
 /// Where a link in a file of `dir` leads inside its repository, or `None` when it leaves it.

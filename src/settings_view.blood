@@ -72,11 +72,7 @@ pub fn settings_page(s: State, mut v: ui.View<Msg>) {
                 choices(mut v, [(match n { 0 => "By hand", _ => "$n min" }, p.refresh == n, .Pref(.Refresh(n))) for n in REFRESHES])
             }
         }
-        group(mut v, "code", "Repositories and code") { mut v =>
-            setting(mut v, "readme", "README on a repository's first page", "") { mut v =>
-                choices(mut v, [("First $README_LINES lines", p.readme == README_LINES, .Pref(.Readme(README_LINES))), ("All of it", p.readme == README_ALL, .Pref(.Readme(README_ALL))), ("Under the files", p.readme == 0, .Pref(.Readme(0)))])
-            }
-            rule(mut v, "r1")
+        group(mut v, "code", "Code") { mut v =>
             setting(mut v, "tree", "File tree", "Beside the code. ⇧⌘E shows and hides it.") { mut v => toggle(mut v, "File tree", p.tree, .Pref(.Tree)) }
             rule(mut v, "r2")
             setting(mut v, "commits", "Last commit of each file", "In a folder's list. GitHub takes a second or more to answer.") { mut v => toggle(mut v, "Last commit of each file", p.commits, .Pref(.Commits)) }

@@ -102,11 +102,10 @@ pub fn State.page_busy(s: State) -> bool {
         .Home => s.repos.got.busy
         .Pr(_) | .Settings => false
         .Repo { tab, .. } => p.got.busy || (match tab {
-            .Code => p.tree_got.busy || p.level_got.busy || p.blob_got.busy
+            .Overview | .Code => p.tree_got.busy || p.level_got.busy || p.blob_got.busy
             .Pulls => p.pulls_got.busy
             .Actions => p.runs_got.busy
-            .Releases => p.rel_got.busy
-            .Tags => p.tags_got.busy
+            .Releases => p.rel_got.busy || p.tags_got.busy
         })
         .Run { .. } => s.run.got.busy || s.run.jobs_got.busy || s.run.log_got.busy
     }

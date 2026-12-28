@@ -97,7 +97,7 @@ priv fn repo_tabs(s: State, name: str, tab: RepoTab, mut v: ui.View<Msg>) {
         // A link can lead to a tab you've hidden.
         if !tabs.contains(tab) { tabs.push(tab) }
         for i in 0..tabs.len() {
-            let n = if s.page.info is .Some(x) { match tabs[i] { .Pulls => x.open_pulls.total, .Releases => x.releases.total, .Tags => x.tags.total, _ => 0 } } else { 0 }
+            let n = if s.page.info is .Some(x) { match tabs[i] { .Pulls => x.open_pulls.total, .Releases => std.num.max(x.releases.total, x.tags.total), _ => 0 } } else { 0 }
             tab_button(i, if n > 0 { "${tabs[i].title()}  $n" } else { tabs[i].title() }, tabs[i] == tab, .Go(repo_place(name, tabs[i])), mut v)
         }
     }
@@ -109,11 +109,11 @@ priv fn repo_page(s: State, name: str, tab: RepoTab, rev: str, path: str, mut v:
     v.col("repo", ui.Box { h: .Fill }) { mut v =>
         repo_tabs(s, name, tab, mut v)
         match tab {
+            .Overview => overview_tab(s, name, rev, mut v)
             .Code => code_tab(s, name, rev, path, mut v)
             .Pulls => pulls_tab(s, mut v)
             .Actions => actions_tab(s, name, mut v)
             .Releases => releases_tab(s, name, path, mut v)
-            .Tags => tags_tab(s, name, mut v)
         }
     }
 }
@@ -243,82 +243,119 @@ priv fn asset_row(mut v: ui.View<Msg>, key: str, a: AssetLink, room: f32) {
     menu_on(mut v, .Asset_ { name: a.name.clone(), url: a.url.clone() })
 }
 
-priv fn tags_tab(s: State, name: str, mut v: ui.View<Msg>) {
-    let p = s.page
-    if p.tags.is_empty() { blank(p.tags_got, "No tags yet", mut v); return }
-    v.scroll("tags", ui.Box { h: .Fill }) { mut v =>
-        for i in 0..p.tags.len() {
-            let t = p.tags[i]
-            let c = t.commit()
-            v.row_ix(i, ui.Box { h: .Fixed(50.0), gap: 12.0, align: .Center, style: v.style(row_style(false, 18.0)) }) { mut v =>
-                v.on_click(code_at(name, t.name, ""))
-                icon(mut v, "i", "tag", 12.0, FAINT)
-                v.col("t", ui.Box { gap: 3.0 }) { mut v =>
-                    clipped(mut v, "t", t.name, s.w - s.side_w() - 260.0, 13.5, ui.FACE_MEDIUM, TEXT)
-                    if !c.headline.is_empty() { clipped(mut v, "m", c.headline, s.w - s.side_w() - 260.0, 11.5, ui.FACE_REGULAR, MUTED) }
-                }
-                say(mut v, "o", c.oid[0..std.num.min(c.oid.len(), 7)], 11.5, ui.FACE_MONO, FAINT)
-                v.text_box("w", if c.at.is_empty() { "" } else { ago(s.now, c.at) }, .Fixed(64.0), .Hug, v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(FAINT)) }))
-            }
-            menu_on(mut v, .Tag_ { name: t.name.clone(), oid: c.oid.clone() })
-        }
-        if !p.tags_next.is_empty() { more(mut v, p.tags_got.busy, .OnPage(.MoreTags)) }
-    }
-}
-
+/// The releases, and the tags that aren't one, newest first. The open one is beside them.
 priv fn releases_tab(s: State, name: str, path: str, mut v: ui.View<Msg>) {
     let p = s.page
-    if p.releases.is_empty() { blank(p.rel_got, "No releases yet", mut v); return }
+    // Until both have answered, a release would pass for a plain tag.
+    let waiting = (p.rel_got.busy && p.releases.is_empty() && !p.rel_got.done) || (p.tags_got.busy && p.tags.is_empty() && !p.tags_got.done)
+    let list = p.shipped(path)
+    if list.is_empty() || waiting { blank(if !p.rel_got.error.is_empty() || p.rel_got.busy { p.rel_got } else { p.tags_got }, "No releases or tags yet", mut v); return }
     let latest: str = if p.info is .Some(i) && i.latest is .Some(t) { t.tag.clone() } else { "" }
-    let at: Option<u64> = .None
-    for i in 0..p.releases.len() { if p.releases[i].tag_name == path { at = .Some(i) } }
-    if at is .None && path.is_empty() { at = .Some(0) }
+    let open = p.open_tag(path)
     v.row("rel", ui.Box { h: .Fill }) { mut v =>
         v.col("side", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(PANEL)) }) }) { mut v =>
-            v.scroll("list", ui.Box { h: .Fill }) { mut v =>
-                for i in 0..p.releases.len() {
-                    let r = p.releases[i]
-                    v.col_ix(i, ui.Box { h: .Fixed(48.0), justify: .Center, gap: 3.0, style: v.style(row_style(at == .Some(i), 14.0)) }) { mut v =>
-                        v.on_click(.Go(.Repo { name: name.clone(), tab: .Releases, rev: "", path: r.tag_name.clone() }))
-                        clipped(mut v, "t", r.title(), FILES_W - 30.0, 13.0, ui.FACE_MEDIUM, TEXT)
-                        v.row("m", ui.Box { gap: 7.0, align: .Center }) { mut v =>
-                            say(mut v, "w", ago(s.now, r.published_at ?? r.created_at), 11.5, ui.FACE_REGULAR, FAINT)
-                            if r.draft { say(mut v, "x", "Draft", 11.0, ui.FACE_MEDIUM, MUTED) } else if r.prerelease { say(mut v, "x", "Pre-release", 11.0, ui.FACE_MEDIUM, AMBER) } else if r.tag_name == latest { say(mut v, "x", "Latest", 11.0, ui.FACE_MEDIUM, GREEN) }
-                        }
-                    }
-                    menu_on(mut v, .Release_(r.tag_name.clone()))
+            if p.info is .Some(i) && i.releases.total > 0 && i.tags.total > i.releases.total {
+                v.row("which", ui.Box { h: .Fixed(BAR_H), gap: 4.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                    segment(mut v, "all", "All", !p.rel_only, .OnPage(.OnlyReleases(false)))
+                    segment(mut v, "rel", "Only releases  ${i.releases.total}", p.rel_only, .OnPage(.OnlyReleases(true)))
                 }
-                if p.rel_more { more(mut v, p.rel_got.busy, .OnPage(.MoreReleases)) }
+                rule(mut v, "wr")
+            }
+            v.scroll("list", ui.Box { h: .Fill }) { mut v =>
+                for i in 0..list.len() { ship_row(s, i, list[i], list[i].tag == open, latest, .Go(.Repo { name: name.clone(), tab: .Releases, rev: "", path: list[i].tag.clone() }), mut v) }
+                if p.ships_more() { more(mut v, p.rel_got.busy || p.tags_got.busy, .OnPage(.MoreShipped)) }
             }
         }
         rule_v(mut v, "vr")
-        let .Some(i) = at else { blank(p.rel_got, "There's no release tagged $path", mut v); return }
-        let r = p.releases[i]
-        let inner = std.num.min<f32>(s.w - s.side_w() - FILES_W - 56.0, 860.0)
-        middle(mut v, "one:${r.tag_name}", inner, 12.0) { mut v =>
-            v.col("w", ui.Box { gap: 12.0 }) { mut v =>
-                v.row("t", ui.Box { gap: 9.0, align: .Center }) { mut v =>
-                    clipped(mut v, "t", r.title(), inner - 120.0, 20.0, ui.FACE_SEMIBOLD, TEXT)
-                    if r.draft { pill(mut v, "x", "Draft", MUTED) } else if r.prerelease { pill(mut v, "x", "Pre-release", AMBER) } else if r.tag_name == latest { pill(mut v, "x", "Latest", GREEN) }
-                }
-                v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                    icon(mut v, "i", "tag", 11.0, FAINT)
-                    crumb(mut v, "g", r.tag_name, 12.0, ui.FACE_MEDIUM, LINK, .Go(.Repo { name: name.clone(), tab: .Code, rev: r.tag_name.clone(), path: "" }))
-                    say(mut v, "w", "by ${login_of(r.author)}, ${ago(s.now, r.published_at ?? r.created_at)}", 12.0, ui.FACE_REGULAR, FAINT)
-                }
-                if !plain_body(r.body ?? "").is_empty() { markdown(s, mut v, "md", r.body ?? "", inner, name) }
-                v.col("files", ui.Box { gap: 1.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
-                    say(mut v, "h", "Downloads", 13.0, ui.FACE_SEMIBOLD, TEXT)
-                    for k in 0..r.assets.len() {
-                        let a = r.assets[k]
-                        asset_row(mut v, "a$k", AssetLink { name: a.name.clone(), note: "${size_text(a.size)} · ${plural(a.download_count, "download")}", url: a.browser_download_url.clone() }, inner - 240.0)
-                    }
-                    if !r.draft {
-                        asset_row(mut v, "zip", AssetLink { name: "Source code (zip)", url: "https://github.com/$name/archive/refs/tags/${enc_path(r.tag_name)}.zip" }, 300.0)
-                        asset_row(mut v, "tar", AssetLink { name: "Source code (tar.gz)", url: "https://github.com/$name/archive/refs/tags/${enc_path(r.tag_name)}.tar.gz" }, 300.0)
-                    }
-                }
+        for r in p.releases { if r.tag_name == open { release_pane(s, name, r, r.tag_name == latest, mut v); return } }
+        for t in p.tags { if t.name == open { tag_pane(s, name, t, mut v); return } }
+        if p.tag_found is .Some(t) && t.name == open { tag_pane(s, name, t, mut v); return }
+        blank(if p.rel_got.busy { p.rel_got } else { p.tags_got }, "There's no release or tag named $path", mut v)
+    }
+}
+
+priv fn ship_row(s: State, i: u64, x: Shipped, on: bool, latest: str, move go: Msg, mut v: ui.View<Msg>) {
+    let p = s.page
+    v.row_ix(i, ui.Box { h: .Fixed(if x.release is .Some(_) { 48.0 } else { 34.0 }), gap: 9.0, align: .Center, style: v.style(row_style(on, 14.0)) }) { mut v =>
+        v.on_click(move go)
+        let .Some(k) = x.release else {
+            icon(mut v, "i", "tag", 11.0, FAINT)
+            clipped(mut v, "t", x.tag, FILES_W - 130.0, 12.5, ui.FACE_REGULAR, MUTED)
+            v.space()
+            say(mut v, "w", ago(s.now, x.at), 11.5, ui.FACE_REGULAR, FAINT)
+            return
+        }
+        let r = p.releases[k]
+        icon(mut v, "i", "shippingbox.fill", 11.0, if r.tag_name == latest { GREEN } else { MUTED })
+        v.col("c", ui.Box { gap: 3.0 }) { mut v =>
+            clipped(mut v, "t", r.title(), FILES_W - 54.0, 13.0, ui.FACE_MEDIUM, TEXT)
+            v.row("m", ui.Box { gap: 7.0, align: .Center }) { mut v =>
+                say(mut v, "w", ago(s.now, r.published_at ?? r.created_at), 11.5, ui.FACE_REGULAR, FAINT)
+                if r.draft { say(mut v, "x", "Draft", 11.0, ui.FACE_MEDIUM, MUTED) } else if r.prerelease { say(mut v, "x", "Pre-release", 11.0, ui.FACE_MEDIUM, AMBER) } else if r.tag_name == latest { say(mut v, "x", "Latest", 11.0, ui.FACE_MEDIUM, GREEN) }
             }
+        }
+    }
+    if x.plain is .Some(k) { menu_on(mut v, .Tag_ { name: x.tag.clone(), oid: p.tags[k].commit().oid }) } else { menu_on(mut v, .Release_(x.tag.clone())) }
+}
+
+priv fn source_rows(mut v: ui.View<Msg>, name: str, tag: str) {
+    asset_row(mut v, "zip", AssetLink { name: "Source code (zip)", url: "https://github.com/$name/archive/refs/tags/${enc_path(tag)}.zip" }, 300.0)
+    asset_row(mut v, "tar", AssetLink { name: "Source code (tar.gz)", url: "https://github.com/$name/archive/refs/tags/${enc_path(tag)}.tar.gz" }, 300.0)
+}
+
+priv fn State.ship_w(s: State) -> f32 { std.num.min<f32>(s.w - s.side_w() - FILES_W - 56.0, 860.0) }
+
+/// A tag nobody made a release of: the commit it's on, and its files.
+priv fn tag_pane(s: State, name: str, t: Tag, mut v: ui.View<Msg>) {
+    let inner = s.ship_w()
+    let c = t.commit()
+    middle(mut v, "one:${t.name}", inner, 12.0) { mut v =>
+        v.row("t", ui.Box { gap: 9.0, align: .Center }) { mut v =>
+            clipped(mut v, "t", t.name, inner - 200.0, 20.0, ui.FACE_SEMIBOLD, TEXT)
+            pill(mut v, "x", "Tag", MUTED)
+            v.space()
+            push(mut v, "code", "Browse the code", .Soft, true, code_at(name, t.name, ""))
+        }
+        if !c.oid.is_empty() {
+            v.row("c", ui.Box { h: .Fixed(40.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: card(mut v) }) { mut v =>
+                clipped(mut v, "h", c.headline, inner - 190.0, 12.5, ui.FACE_REGULAR, TEXT)
+                v.space()
+                say(mut v, "o", c.oid[0..std.num.min(c.oid.len(), 7)], 11.5, ui.FACE_MONO, FAINT)
+                if !c.at.is_empty() { say(mut v, "a", ago(s.now, c.at), 11.5, ui.FACE_REGULAR, FAINT) }
+            }
+            menu_on(mut v, .Commit_(c.oid.clone()))
+        }
+        say(mut v, "no", "This tag has no release notes.", 12.5, ui.FACE_REGULAR, FAINT)
+        v.col("files", ui.Box { gap: 1.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
+            say(mut v, "h", "Downloads", 13.0, ui.FACE_SEMIBOLD, TEXT)
+            source_rows(mut v, name, t.name)
+        }
+    }
+}
+
+priv fn release_pane(s: State, name: str, r: Release, latest: bool, mut v: ui.View<Msg>) {
+    let inner = s.ship_w()
+    middle(mut v, "one:${r.tag_name}", inner, 12.0) { mut v =>
+        v.row("t", ui.Box { gap: 9.0, align: .Center }) { mut v =>
+            clipped(mut v, "t", r.title(), inner - 230.0, 20.0, ui.FACE_SEMIBOLD, TEXT)
+            if r.draft { pill(mut v, "x", "Draft", MUTED) } else if r.prerelease { pill(mut v, "x", "Pre-release", AMBER) } else if latest { pill(mut v, "x", "Latest", GREEN) }
+            v.space()
+            // A draft's tag needn't exist yet.
+            if !r.draft { push(mut v, "code", "Browse the code", .Soft, true, code_at(name, r.tag_name, "")) }
+        }
+        v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            icon(mut v, "i", "tag", 11.0, FAINT)
+            say(mut v, "g", r.tag_name, 12.0, ui.FACE_MEDIUM, MUTED)
+            say(mut v, "w", "by ${login_of(r.author)}, ${ago(s.now, r.published_at ?? r.created_at)}", 12.0, ui.FACE_REGULAR, FAINT)
+        }
+        if !plain_body(r.body ?? "").is_empty() { markdown(s, mut v, "md", r.body ?? "", inner, name) }
+        v.col("files", ui.Box { gap: 1.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
+            say(mut v, "h", "Downloads", 13.0, ui.FACE_SEMIBOLD, TEXT)
+            for k in 0..r.assets.len() {
+                let a = r.assets[k]
+                asset_row(mut v, "a$k", AssetLink { name: a.name.clone(), note: "${size_text(a.size)} · ${plural(a.download_count, "download")}", url: a.browser_download_url.clone() }, inner - 240.0)
+            }
+            if !r.draft { source_rows(mut v, name, r.tag_name) }
         }
     }
 }

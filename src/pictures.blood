@@ -73,13 +73,11 @@ priv fn State.wanted_pics(s: State) -> Vec<str> {
     }
     let p = s.page
     match s.place {
-        .Repo { name, tab: .Code, rev, .. } => {
-            let whole = s.on_file() || p.more || s.prefs.readme == 0
-            // A line of more columns than the page has counts for less, so this never stops short of what's shown.
-            pics_in(if whole { p.prose } else { first_lines(p.prose, s.prefs.readme, 400).0 }, .Some(link_base(s, name, rev)), mut out)
-        }
+        .Repo { name, tab: .Overview, rev, .. } => pics_in(p.prose, .Some(link_base(s, name, rev)), mut out)
+        .Repo { name, tab: .Code, rev, path } => if !path.is_empty() { pics_in(p.prose, .Some(link_base(s, name, rev)), mut out) }
         .Repo { tab: .Releases, path, .. } => {
-            for i in 0..p.releases.len() { if p.releases[i].tag_name == path || (path.is_empty() && i == 0) { pics_in(plain_body(p.releases[i].body ?? ""), .None, mut out) } }
+            let tag = p.open_tag(path)
+            for r in p.releases { if r.tag_name == tag { pics_in(plain_body(r.body ?? ""), .None, mut out) } }
         }
         _ => {}
     }
