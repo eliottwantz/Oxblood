@@ -5,13 +5,14 @@ namespace oxblood
 @derive(std.Json) pub struct MyReview { pub state: str = "", pub commit: Option<Oid> = .None }
 
 @derive(std.Json) priv struct PrCommitNode { pub commit: Commit = Commit {} }
-@derive(std.Json) priv struct PrCommitList { pub total: u64 = 0, pub nodes: Vec<PrCommitNode> = [] }
+@derive(std.Json) priv struct PrCommitList { pub total: u64 = 0, pub page: PageInfo = PageInfo {}, pub nodes: Vec<PrCommitNode> = [] }
 @derive(std.Json) priv struct PrCommitsPr { pub commits: PrCommitList = PrCommitList {} }
 @derive(std.Json) priv struct PrCommitsRepo { pub pr: Option<PrCommitsPr> = .None }
 @derive(std.Json) priv struct PrCommitsData { pub repo: Option<PrCommitsRepo> = .None }
 @derive(std.Json) priv struct PrCommitsReply { pub data: Option<PrCommitsData> = .None }
 
-pub struct PrCommits { pub got: Fetch = Fetch {}, pub list: Vec<Commit> = [], pub total: u64 = 0 }
+/// `more` fetches the commits before the ones in `list`.
+pub struct PrCommits { pub got: Fetch = Fetch {}, pub more: Fetch = Fetch {}, pub list: Vec<Commit> = [], pub total: u64 = 0 }
 
 @derive(std.Json) pub struct CompareReply { pub status: str = "", pub total_commits: u64 = 0, pub ahead_by: u64 = 0, pub behind_by: u64 = 0, pub files: Vec<FileWire> = [], pub commits: Vec<RestCommit> = [] }
 
@@ -36,7 +37,7 @@ pub fn State.reviewed_at(s: State) -> Option<str> {
 pub fn State.need_pr(mut s: State) {
     let .Some(pr) = s.pr.clone() else { return }
     if s.tab == 2 {
-        let j = pr_commits_job(pr)
+        let j = pr_commits_job(pr, "")
         if s.pr_commits.got.key != j.key { s.pr_commits.got = Fetch { key: j.key.clone(), busy: true }; s.ask(move j) }
     }
     if s.picker is .Some(p) && p.from is .People {
@@ -50,11 +51,19 @@ pub fn State.take_pr_commits(mut s: State, a: Answer) {
     let .Some(PrCommitsData { repo: .Some(r) }) = got.data else { s.pr_commits.got.error = UNREAD.clone(); return }
     let .Some(p) = r.pr else { s.pr_commits.got.error = UNREAD.clone(); return }
     s.pr_commits.total = p.commits.total
-    s.pr_commits.list = []
+    let list: Vec<Commit> = []
     for n in p.commits.nodes {
-        s.pr_commits.list.push(Commit { headline: first_line(n.commit.headline), ..n.commit.clone() })
+        list.push(Commit { headline: first_line(n.commit.headline), ..n.commit.clone() })
         if n.commit.author is .Some(x) { s.want_face(x.user) }
     }
+    if a.key == s.pr_commits.more.key { for c in s.pr_commits.list { list.push(c.clone()) } }
+    s.pr_commits.list = move list
+    // A fresh answer follows a kept one, and asks then.
+    if a.kept || !p.commits.page.more { return }
+    let .Some(pr) = s.pr.clone() else { return }
+    let j = pr_commits_job(pr, p.commits.page.end ?? return)
+    s.pr_commits.more = Fetch { key: j.key.clone(), busy: true }
+    s.outbox.push(move j)
 }
 
 /// Shows only what's new since your review, or everything again.

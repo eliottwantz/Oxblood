@@ -79,6 +79,8 @@ pub enum Target {
     Talk
     /// The pull request's description, which was `was` when you opened it.
     Body { was: str }
+    /// A comment that was sent before.
+    Fix { id: str, kind: SaidKind, was: str }
 }
 
 @derive(Copy, Eq, Show)
@@ -158,6 +160,17 @@ pub enum Msg {
     /// Opens the box for a comment on the whole pull request.
     StartTalk
     EditBody
+    /// Changes a comment that was sent.
+    FixSaid(Said)
+    /// Asks before deleting a comment for good. `None` changes your mind, and `Doom` goes ahead.
+    AskDoom(Option<Said>)
+    Doom
+    React { id: str, content: str, on: bool }
+    /// Opens the title's box, with what's typed in it, or closes it.
+    EditTitle(Option<str>)
+    SaveTitle
+    /// Goes to the next or previous conversation nobody has resolved.
+    StepThread { down: bool }
     /// Asks for files to attach.
     ChooseFiles
     Attach(Vec<Picked>)
@@ -273,6 +286,11 @@ pub struct State {
     pub pr: Option<PrRef> = .None
     pub detail: Option<Detail> = .None
     pub detail_busy: bool = false
+    /// Parts of `detail` still on their way, and `whole` with those that came.
+    pub rest: Vec<Rest> = []
+    pub whole: Detail = Detail {}
+    /// Some of it couldn't be read, so what shows isn't everything.
+    pub rest_error: str = ""
     /// What shows was kept from earlier, and GitHub hasn't said yet whether it still holds.
     pub detail_old: bool = false
     pub files_old: bool = false
@@ -330,6 +348,14 @@ pub struct State {
     pub method: Method = .Squash
     pub merging: Option<Merging> = .None
     pub merge_error: str = ""
+
+    /// The comment you're asked about before it's deleted.
+    pub dooming: Option<Said> = .None
+    /// The title while you change it.
+    pub titling: Option<str> = .None
+    pub title_busy: bool = false
+    /// Where in the diff `StepThread` went last: the file, line and conversation.
+    pub step_at: Option<(u64, u64, u64)> = .None
 
     pub status_open: bool = false
     /// A status change GitHub hasn't answered yet.
@@ -395,7 +421,7 @@ pub struct State {
 
 /// Something is open over the window, so its shortcuts rest.
 pub fn State.is_covered(s: State) -> bool {
-    s.reviewing || s.merge_open || s.status_open || !(s.picker is .None) || !(s.menu is .None)
+    s.reviewing || s.merge_open || s.status_open || !(s.dooming is .None) || !(s.titling is .None) || !(s.picker is .None) || !(s.menu is .None)
 }
 
 pub fn State.draft_set(s: State) -> Option<u64> {
@@ -449,7 +475,7 @@ pub fn State.want_new_face(mut s: State, login: str, url: str) {
     s.want_face(.Some(Actor { login: login.clone(), avatar: url.clone() }))
 }
 
-priv fn State.want_faces(mut s: State, d: Detail) {
+pub fn State.want_faces(mut s: State, d: Detail) {
     s.want_face(d.author)
     for r in d.reviews.nodes { s.want_face(r.author) }
     for n in d.requests.nodes { if n.who is .Some(w) { s.want_face(.Some(Actor { login: w.login.clone(), avatar: w.avatar.clone() })) } }
@@ -715,7 +741,7 @@ pub fn thread_h(s: State, t: Thread) -> f32 {
     let h: f32 = 12.0 + 38.0 + 8.0
     let old = s.thread_old(t)
     for c in t.comments.nodes {
-        h += 20.0 + s.note_h(plain_body(c.body), old) + 10.0
+        h += 20.0 + s.note_h(plain_body(c.body), old) + 10.0 + reactions_h(c.reactions)
     }
     h
 }
@@ -855,6 +881,12 @@ pub fn State.close_pr(mut s: State) {
     s.error = ""
     s.merge_open = false
     s.status_open = false
+    s.dooming = .None
+    s.titling = .None
+    s.title_busy = false
+    s.step_at = .None
+    s.rest = []
+    s.rest_error = ""
     s.all_checks = false
     s.seq += 1
     s.relist(true)
@@ -925,7 +957,8 @@ priv fn State.drop_empty_sets(mut s: State) {
 pub fn State.settle_box(mut s: State) -> bool {
     if s.target is .None { return true }
     if s.sending { return false }
-    if s.target is .Some(.Body { was }) {
+    let before: Option<str> = match s.target.clone() { .Some(.Body { was }) => .Some(was), .Some(.Fix { was, .. }) => .Some(was), _ => .None }
+    if before is .Some(was) {
         if s.written(s.box.text) != was { return false }
     } else if !s.box.is_blank() {
         if s.target is .Some(.Reply { .. }) || s.target is .Some(.Talk) { return false }
@@ -987,6 +1020,7 @@ pub fn State.pick_file(mut s: State, ix: u64) {
     if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
     s.file = ix
     s.tab = 1
+    s.step_at = .None
     s.relist(true)
 }
 
@@ -1121,6 +1155,16 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
             s.open_box(.Body { was: was.clone() }, Edit.of(was), mut cmds)
         }
+        .FixSaid(c) => s.fix_said(c, mut cmds)
+        .AskDoom(c) => s.dooming = c.clone()
+        .Doom => s.doom()
+        .React { id, content, on } => s.react(id, content, on)
+        .EditTitle(t) => {
+            if t is .Some(_) && s.titling is .None { cmds.focus(title_id()) }
+            if !s.title_busy { s.titling = t.clone() }
+        }
+        .SaveTitle => s.save_title()
+        .StepThread { down } => s.step_thread(down)
         .ChooseFiles => {}
         .Attach(files) => s.attach(files, mut cmds)
         .Unattach(c) => if !(if s.reviewing { s.submitting } else { s.sending }) { s.unattach(c) }
@@ -1218,6 +1262,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Paste | .Copy { .. } => {}
         .SaveComment => {
             if !s.can_save_box() { return }
+            if s.target is .Some(.Fix { .. }) { s.send_fix(); return }
             if s.is_below() { s.send_now(); return }
             if s.target is .Some(.Reply { thread }) {
                 let job = reply_job(thread, s.written(s.box.text).trim(), s.seq)
@@ -1257,6 +1302,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 for t in mut next.threads.nodes { if t.id == thread { t.is_resolved = resolved } }
                 s.detail = .Some(move next)
             }
+            for t in mut s.whole.threads.nodes { if t.id == thread { t.is_resolved = resolved } }
             let job = resolve_job(thread, resolved, s.seq)
             s.outbox.push(move job)
             s.relist(false)
@@ -1489,7 +1535,7 @@ pub fn answer(mut s: State, a: Answer, mut cmds: ui.Cmds<Msg>) {
 /// `same` means it says what an earlier answer already did.
 pub fn State.take(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
     s.take_in(a, same, mut cmds)
-    if a.call is .Detail || a.call is .Blob || a.call is .Releases || a.call is .Tags { s.sync_pics() }
+    if a.call is .Detail || a.call is .More || a.call is .Blob || a.call is .Releases || a.call is .Tags { s.sync_pics() }
 }
 
 priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
@@ -1534,7 +1580,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
                 let was_old = s.detail_old
                 s.detail_old = a.kept
                 s.want_faces(d)
-                s.detail = .Some(d.clone())
+                s.take_detail(d, a.kept)
                 s.rules = r.clone()
                 // The files must be the ones of this head: it's what a review or a merge approves.
                 if was != d.head {
@@ -1673,6 +1719,12 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
             if a.ok { cmds.after(std.time.seconds(3), .ClearNotice) }
             if a.seq == s.seq { s.reload_detail() }
         }
+        .More => s.take_more(a, why)
+        .Drop => {
+            if !a.ok { s.notice = "Couldn't delete it: $why" }
+            if a.seq == s.seq { s.reload_detail() }
+        }
+        .Retitle => s.take_title(a, why)
         .Resolve | .Viewed => {
             if a.ok || a.seq != s.seq { return }
             // The change was shown before GitHub agreed to it; show what GitHub has instead.

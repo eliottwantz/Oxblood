@@ -1,0 +1,109 @@
+/// The rest of a pull request too long for one answer: conversations, comments, reviews, viewed files
+/// and checks come a page at a time.
+namespace oxblood
+
+/// A page that was asked for. `thread` is the conversation it's of, for replies.
+pub struct Rest { pub key: str, pub part: Part, pub thread: str = "" }
+
+priv fn HeadCommits.checks(c: HeadCommits) -> Checks { if c.nodes.len() > 0 && c.nodes[0].commit.rollup is .Some(r) { r.contexts.clone() } else { Checks {} } }
+
+priv fn HeadCommits.with_checks(c: HeadCommits, all: Vec<Check>) -> HeadCommits {
+    let out = c.clone()
+    if out.nodes.len() > 0 && c.nodes[0].commit.rollup is .Some(r) { out.nodes[0].commit.rollup = .Some(HeadRollup { state: r.state.clone(), contexts: Checks { nodes: all.clone(), ..r.contexts.clone() } }) }
+    out
+}
+
+/// Adds what `to` lacks, before or after what it has.
+priv fn join_new<T: std.Clone>(mut to: Vec<T>, more: Vec<T>, first: bool, name: |T| -> str) {
+    let known: Map<str, bool> = Map.new()
+    for x in to { known.insert(name(x), true) }
+    let fresh: Vec<T> = []
+    for x in more { if known.lookup(name(x)) is .None { fresh.push(x.clone()) } }
+    if first { for x in to { fresh.push(x.clone()) }; to = move fresh } else { for x in fresh { to.push(x.clone()) } }
+}
+
+/// Shows a fresh answer. What only an earlier one had stays until all pages of this one are here.
+pub fn State.take_detail(mut s: State, d: Detail, kept: bool) {
+    let now = d.clone()
+    if s.detail is .Some(was) && was.id == d.id {
+        if d.threads.page.more { join_new(mut now.threads.nodes, was.threads.nodes, false) { x => x.id.clone() } }
+        for t in mut now.threads.nodes {
+            if !t.comments.page.more { continue }
+            for x in was.threads.nodes { if x.id == t.id { join_new(mut t.comments.nodes, x.comments.nodes, false) { c => c.id.clone() } } }
+        }
+        if d.files.page.more { join_new(mut now.files.nodes, was.files.nodes, false) { x => x.path.clone() } }
+        if d.comments.page.more { join_new(mut now.comments.nodes, was.comments.nodes, true) { x => x.id.clone() } }
+        if d.reviews.page.more { join_new(mut now.reviews.nodes, was.reviews.nodes, true) { x => x.id.clone() } }
+        if d.commits.checks().page.more && was.head == d.head {
+            let all = d.commits.checks().nodes.clone()
+            join_new(mut all, was.commits.checks().nodes, false) { x => x.id.clone() }
+            now.commits = d.commits.with_checks(all)
+        }
+    }
+    s.detail = .Some(move now)
+    // A fresh answer follows a kept one, and asks then.
+    if kept { return }
+    s.rest = []
+    s.rest_error = ""
+    s.whole = d.clone()
+    s.want_more(.Threads, "", d.threads.page)
+    s.want_more(.Comments, "", d.comments.page)
+    s.want_more(.Reviews, "", d.reviews.page)
+    s.want_more(.Files, "", d.files.page)
+    s.want_more(.Checks, "", d.commits.checks().page)
+    for t in d.threads.nodes { s.want_more(.Replies, t.id, t.comments.page) }
+}
+
+priv fn State.want_more(mut s: State, part: Part, thread: str, page: PageInfo) {
+    let .Some(pr) = s.pr.clone() else { return }
+    if !page.more { return }
+    let at = page.end ?? return
+    let j = more_job(pr, s.seq, part, thread, at)
+    s.rest.push(Rest { key: j.key.clone(), part, thread: thread.clone() })
+    s.outbox.push(move j)
+}
+
+/// Takes one page and asks for the next. When the last one is here, exactly what GitHub has shows.
+pub fn State.take_more(mut s: State, a: Answer, why: str) {
+    if a.seq != s.seq { return }
+    let at: Option<u64> = .None
+    for i in 0..s.rest.len() { if s.rest[i].key == a.key { at = .Some(i) } }
+    let i = at ?? return
+    let r = s.rest[i].clone()
+    let _ = s.rest.try_remove(i)
+    let got = std.json.decode<DetailReply>(a.out) ?? DetailReply {}
+    let read = false
+    if got.data is .Some(d) {
+        if r.part is .Replies {
+            if d.thread is .Some(t) {
+                read = true
+                for x in mut s.whole.threads.nodes { if x.id == r.thread { join_new(mut x.comments.nodes, t.comments.nodes, false) { c => c.id.clone() } } }
+                s.want_more(.Replies, r.thread, t.comments.page)
+            }
+        } else if d.repo is .Some(DetailRepo { pr: .Some(p), .. }) {
+            read = true
+            match r.part {
+                .Threads => {
+                    join_new(mut s.whole.threads.nodes, p.threads.nodes, false) { x => x.id.clone() }
+                    s.want_more(.Threads, "", p.threads.page)
+                    for t in p.threads.nodes { s.want_more(.Replies, t.id, t.comments.page) }
+                }
+                .Comments => { join_new(mut s.whole.comments.nodes, p.comments.nodes, true) { x => x.id.clone() }; s.want_more(.Comments, "", p.comments.page) }
+                .Reviews => { join_new(mut s.whole.reviews.nodes, p.reviews.nodes, true) { x => x.id.clone() }; s.want_more(.Reviews, "", p.reviews.page) }
+                .Files => { join_new(mut s.whole.files.nodes, p.files.nodes, false) { x => x.path.clone() }; s.want_more(.Files, "", p.files.page) }
+                _ => {
+                    let all = s.whole.commits.checks().nodes.clone()
+                    join_new(mut all, p.commits.checks().nodes, false) { x => x.id.clone() }
+                    s.whole.commits = s.whole.commits.with_checks(all)
+                    s.want_more(.Checks, "", p.commits.checks().page)
+                }
+            }
+        }
+    }
+    if !read { s.rest_error = if why.is_empty() { UNREAD.clone() } else { why.clone() } }
+    if s.rest.len() > 0 { return }
+    s.want_faces(s.whole.clone())
+    s.detail = .Some(s.whole.clone())
+    s.mark_viewed()
+    s.relist(false)
+}

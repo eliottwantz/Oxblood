@@ -5,7 +5,7 @@ namespace oxblood
 @derive(std.Json) pub struct Actor { pub login: str = "ghost", pub avatar: str = "" }
 @derive(std.Json) pub struct RepoRef { pub name: str = "" }
 @derive(std.Json) pub struct Rollup { pub state: str = "" }
-@derive(std.Json, Copy) pub struct Total { pub total: u64 = 0 }
+@derive(std.Json, Copy, Eq) pub struct Total { pub total: u64 = 0 }
 
 @derive(std.Json) pub struct BriefCommit { pub rollup: Option<Rollup> = .None }
 @derive(std.Json) pub struct BriefCommitNode { pub commit: BriefCommit }
@@ -42,6 +42,7 @@ namespace oxblood
 
 /// A check run has `name`, `status` and `conclusion`; an old-style status has `context` and `state`.
 @derive(std.Json) pub struct Check {
+    pub id: str = ""
     pub name: str = ""
     pub status: str = ""
     pub conclusion: Option<str> = .None
@@ -49,28 +50,38 @@ namespace oxblood
     pub state: str = ""
     pub url: Option<str> = .None
 }
-@derive(std.Json) pub struct Checks { pub total: u64 = 0, pub nodes: Vec<Check> = [] }
+@derive(std.Json) pub struct Checks { pub total: u64 = 0, pub page: PageInfo = PageInfo {}, pub nodes: Vec<Check> = [] }
 @derive(std.Json) pub struct HeadRollup { pub state: str = "", pub contexts: Checks = Checks {} }
 @derive(std.Json) pub struct HeadCommit { pub rollup: Option<HeadRollup> = .None }
 @derive(std.Json) pub struct HeadCommitNode { pub commit: HeadCommit }
 @derive(std.Json) pub struct HeadCommits { pub total: u64 = 0, pub nodes: Vec<HeadCommitNode> = [] }
 
+/// One kind of reaction to a comment, and whether you're among those who gave it.
+@derive(std.Json, Eq) pub struct Reaction { pub content: str = "", pub mine: bool = false, pub who: Total = Total {} }
+
 @derive(std.Json) pub struct Comment {
+    pub id: str = ""
     pub author: Option<Actor> = .None
     pub body: str = ""
     pub created_at: str = ""
     pub url: str = ""
+    pub can_update: bool = false
+    pub can_delete: bool = false
+    pub reactions: Vec<Reaction> = []
 }
-@derive(std.Json) pub struct Comments { pub nodes: Vec<Comment> = [] }
+@derive(std.Json) pub struct Comments { pub page: PageInfo = PageInfo {}, pub nodes: Vec<Comment> = [] }
 
 @derive(std.Json) pub struct Review {
+    pub id: str = ""
     pub author: Option<Actor> = .None
     pub state: str = ""
     pub body: str = ""
     pub created_at: str = ""
     pub url: str = ""
+    pub can_update: bool = false
+    pub reactions: Vec<Reaction> = []
 }
-@derive(std.Json) pub struct Reviews { pub nodes: Vec<Review> = [] }
+@derive(std.Json) pub struct Reviews { pub page: PageInfo = PageInfo {}, pub nodes: Vec<Review> = [] }
 
 /// A review conversation anchored to a line. `line` is null once the line is gone (outdated).
 @derive(std.Json) pub struct Thread {
@@ -83,10 +94,10 @@ namespace oxblood
     pub side: str = "RIGHT"
     pub comments: Comments = Comments {}
 }
-@derive(std.Json) pub struct Threads { pub nodes: Vec<Thread> = [] }
+@derive(std.Json) pub struct Threads { pub page: PageInfo = PageInfo {}, pub nodes: Vec<Thread> = [] }
 
 @derive(std.Json) pub struct SeenFile { pub path: str = "", pub viewed: str = "" }
-@derive(std.Json) pub struct SeenFiles { pub nodes: Vec<SeenFile> = [] }
+@derive(std.Json) pub struct SeenFiles { pub page: PageInfo = PageInfo {}, pub nodes: Vec<SeenFile> = [] }
 
 /// One pull request of a stack. Position 1 is the bottom, which merges first.
 @derive(std.Json) pub struct StackPr {
@@ -136,6 +147,7 @@ namespace oxblood
     pub mine: Option<MyReview> = .None
     pub requests: AskedList = AskedList {}
     pub stack: Option<Stack> = .None
+    pub reactions: Vec<Reaction> = []
 }
 /// How a repository lets you merge. `default_method` is the one you used last.
 @derive(std.Json) pub struct DetailRepo {
@@ -147,7 +159,7 @@ namespace oxblood
     pub can_squash: bool = false
     pub can_rebase: bool = false
 }
-@derive(std.Json) pub struct DetailData { pub repo: Option<DetailRepo> = .None }
+@derive(std.Json) pub struct DetailData { pub repo: Option<DetailRepo> = .None, pub thread: Option<Thread> = .None }
 @derive(std.Json) pub struct DetailReply { pub data: Option<DetailData> = .None }
 
 /// One changed file from the REST API. `patch` is missing for binary and very large files.

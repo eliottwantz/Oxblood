@@ -652,7 +652,7 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
             s.page.doc.pad = s.blame_w()
             s.page.doc.lay(c, h, true)
         }
-        .PrCommits => if s.pr_commits.got.settle(a, why) { s.take_pr_commits(a) }
+        .PrCommits => if s.pr_commits.got.settle(a, why) || s.pr_commits.more.settle(a, why) { s.take_pr_commits(a) }
         .Since => if s.since.got.settle(a, why) { s.take_since(a) }
         .People => if s.people_got.settle(a, why) { s.take_people(a) }
         .Compare => if s.cmp.got.settle(a, why) { s.take_compare(a, same) }
@@ -851,7 +851,7 @@ pub fn State.poll(mut s: State) {
     if s.now - s.polled < every { return }
     s.polled = s.now
     if !s.page_busy() { s.quiet = true }
-    if s.pr is .Some(_) { if !s.detail_busy { s.reload_detail() }; return }
+    if s.pr is .Some(_) { if !s.detail_busy && s.rest.is_empty() { s.reload_detail() }; return }
     match s.place.clone() {
         .Run { repo, id, .. } => {
             let (a, b) = (run_info_job(repo, id), jobs_job(repo, id))

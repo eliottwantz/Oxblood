@@ -1,0 +1,147 @@
+namespace oxblood
+
+priv fn sent_note(id: str, body: str) -> Comment { Comment { id: id.clone(), body: body.clone(), url: "https://github.com/o/r/pull/7#c-$id", can_update: true, can_delete: true } }
+priv fn talk_at(id: str, path: str, line: u64, done: bool) -> Thread { Thread { id: id.clone(), path: path.clone(), line: .Some(line), is_resolved: done, comments: Comments { nodes: [sent_note("c-$id", "about $id")] } } }
+
+priv fn talked() -> State {
+    let s = writer()
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { title: "Old", comments: Comments { nodes: [sent_note("IC", "First")] }, threads: Threads { nodes: [talk_at("t1", "b.txt", 2, false), talk_at("t2", "a.txt", 3, false), talk_at("t3", "a.txt", 1, true), talk_at("t4", "a.txt", 1, false), talk_at("t5", "gone.txt", 1, false)] }, ..d.clone() })
+    s
+}
+priv fn last_job(s: State) -> Job { s.outbox[s.outbox.len() - 1].clone() }
+
+test "a sent comment is edited in the box, and never over a newer one" {
+    let s = talked()
+    let c = said_line(sent_note("IC", "First"))
+    let talk = Said { kind: .Talk, ..c.clone() }
+    send(mut s, [find_cmd(s.menu_items(.Said(talk)), "Edit"), .Type(.Insert("!"))])
+    assert s.box.text == "First!"
+    // It isn't lost by going elsewhere.
+    send(mut s, [.StartTalk])
+    assert s.target is .Some(.Fix { .. })
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { comments: Comments { nodes: [sent_note("IC", "Second")] }, ..d.clone() })
+    send(mut s, [.SaveComment])
+    assert !s.sending && s.notice.contains("changed on GitHub")
+    s.detail = .Some(d.clone())
+    send(mut s, [.SaveComment])
+    assert s.sending && last_job(s).stdin.contains("updateIssueComment") && last_job(s).stdin.contains("First!")
+    hear(mut s, .Talk, true, "{}")
+    assert s.target is .None && !s.sending
+
+    // One in a conversation on the diff has its own mutation, and one left as it was sends nothing.
+    let n = s.outbox.len()
+    send(mut s, [.FixSaid(said_line(sent_note("c-t1", "about t1"))), .SaveComment])
+    assert s.target is .None && s.outbox.len() == n
+    send(mut s, [.FixSaid(said_line(sent_note("c-t1", "about t1"))), .Type(.Insert("?")), .SaveComment])
+    assert last_job(s).stdin.contains("updatePullRequestReviewComment(")
+}
+
+test "deleting a comment asks first" {
+    let s = talked()
+    let c = said_line(sent_note("c-t1", "x"))
+    let n = s.outbox.len()
+    send(mut s, [find_cmd(s.menu_items(.Said(c.clone())), "Delete…")])
+    assert s.dooming is .Some(_) && s.outbox.len() == n
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    key(mut w, mut s, .Escape, ui.Mods {})
+    assert s.dooming is .None && s.outbox.len() == n
+    send(mut s, [.AskDoom(.Some(c.clone())), .Doom])
+    assert s.dooming is .None && last_job(s).stdin.contains("deletePullRequestReviewComment")
+    // Someone else's has neither.
+    let theirs = Said { can_update: false, can_delete: false, ..c.clone() }
+    assert labels(s.menu_items(.Said(theirs))) == ["Copy link to comment", "Copy text", "Open on GitHub"]
+}
+
+test "a reaction counts at once and can be taken back" {
+    let s = talked()
+    send(mut s, [.React { id: "IC", content: "ROCKET", on: true }])
+    assert last_job(s).stdin.contains("addReaction") && last_job(s).stdin.contains("content: ROCKET")
+}
+
+test "the count of a reaction follows you" {
+    let s = talked()
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { reactions: [Reaction { content: "HEART", who: Total { total: 2 } }], ..d.clone() })
+    send(mut s, [.React { id: "PR", content: "HEART", on: true }])
+    assert s.detail is .Some(e) && e.reactions[0].mine && e.reactions[0].who.total == 3
+    let faces = smile_items(Said { id: "PR", kind: .Body, reactions: [Reaction { content: "HEART", mine: true }] })
+    assert faces.len() == 8 && faces[5].note == "✓" && faces[4].note.is_empty()
+    send(mut s, [.React { id: "PR", content: "HEART", on: false }])
+    assert s.detail is .Some(e) && !e.reactions[0].mine && e.reactions[0].who.total == 2
+    assert last_job(s).stdin.contains("removeReaction")
+}
+
+test "the title is edited, and the sidebar follows" {
+    let s = talked()
+    s.sections = [Section { title: "", empty: "", items: [Brief { number: 7, title: "Old", repo: RepoRef { name: "o/r" } }] }]
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    key(mut w, mut s, .Char { ch: 'e' }, ui.Mods { shift: true })
+    assert s.titling == .Some("Old")
+    send(mut s, [.EditTitle(.Some(" ")), .SaveTitle])
+    assert !s.title_busy
+    send(mut s, [.EditTitle(.Some("New")), .SaveTitle])
+    assert s.title_busy && last_job(s).stdin == "{\"title\":\"New\"}"
+    hear(mut s, .Retitle, true, "{\"title\":\"New\"}")
+    assert s.titling is .None && s.sections[0].items[0].title == "New" && s.detail is .Some(d) && d.title == "New"
+}
+
+test "stepping visits every open conversation in the order of the files" {
+    let s = talked()
+    assert s.open_order() == [(0, 1, 3), (0, 3, 1), (1, 2, 0)]
+    let seen: Vec<u64> = []
+    for _i in 0..4 { send(mut s, [.StepThread { down: true }]); if s.step_at is .Some(x) { seen.push(x.2) } }
+    assert seen == [3, 1, 0, 3] && s.tab == 1 && s.file == 0
+    send(mut s, [.StepThread { down: false }])
+    assert s.step_at is .Some(x) && x.2 == 0 && s.file == 1
+    // From a file picked by hand, it goes on from there.
+    send(mut s, [.PickFile(1), .StepThread { down: true }])
+    assert s.step_at is .Some(x) && x.2 == 0
+}
+
+test "a long pull request comes in pages and shows once whole" {
+    let s = opened("them")
+    let first = Detail { id: "PR", number: 7, head: "abc", comments: Comments { page: PageInfo { more: true, end: .Some("p1") }, nodes: [sent_note("b", "")] }, threads: Threads { page: PageInfo { more: true, end: .Some("t") }, nodes: [talk_at("t1", "a.txt", 1, false)] } }
+    s.detail = .Some(first.clone())
+    s.take_detail(first, false)
+    assert s.rest.len() == 2 && asked(s, .More) == 2
+    // Their order doesn't matter, and nothing shows until the last.
+    let keys = [r.key.clone() for r in s.rest]
+    s.take_more(Answer { call: .More, seq: 5, key: keys[1].clone(), ok: true, out: std.json.encode(DetailReply { data: .Some(DetailData { repo: .Some(DetailRepo { pr: .Some(Detail { comments: Comments { nodes: [sent_note("a", "")] } }) }) }) }), err: "" }, "")
+    assert s.rest.len() == 1 && s.detail is .Some(d) && d.comments.nodes.len() == 1
+    let long = Thread { comments: Comments { page: PageInfo { more: true, end: .Some("r") }, nodes: [sent_note("x", "")] }, ..talk_at("t2", "a.txt", 2, false) }
+    s.take_more(Answer { call: .More, seq: 5, key: keys[0].clone(), ok: true, out: std.json.encode(DetailReply { data: .Some(DetailData { repo: .Some(DetailRepo { pr: .Some(Detail { threads: Threads { nodes: [long.clone()] } }) }) }) }), err: "" }, "")
+    // The second conversation has more replies than fit.
+    assert s.rest.len() == 1 && s.rest[0].thread == "t2"
+    s.take_more(Answer { call: .More, seq: 5, key: s.rest[0].key.clone(), ok: true, out: std.json.encode(DetailReply { data: .Some(DetailData { thread: .Some(Thread { comments: Comments { nodes: [sent_note("y", "")] } }) }) }), err: "" }, "")
+    assert s.rest.is_empty() && s.rest_error.is_empty()
+    assert s.detail is .Some(d) && [c.id.clone() for c in d.comments.nodes] == ["a", "b"] && d.threads.nodes.len() == 2 && d.threads.nodes[1].comments.nodes.len() == 2
+}
+
+test "a page that fails says so and shows the rest" {
+    let s = opened("them")
+    let first = Detail { id: "PR", number: 7, head: "abc", files: SeenFiles { page: PageInfo { more: true, end: .Some("p1") }, nodes: [] } }
+    s.take_detail(first, false)
+    s.take_more(Answer { call: .More, seq: 5, key: s.rest[0].key.clone(), ok: false, out: "", err: "offline" }, "offline")
+    assert s.rest.is_empty() && s.rest_error == "offline"
+}
+
+priv fn balanced(q: str) -> bool {
+    let open: i64 = 0
+    for c in q.chars() { if c == '{' { open += 1 } else if c == '}' { open -= 1 }; if open < 0 { return false } }
+    open == 0
+}
+
+test "the queries put together from parts are whole" {
+    let pr = PrRef { repo: "o/r", number: 7 }
+    assert balanced(detail_job(pr, 1).stdin)
+    for p in [Part.Threads, Part.Comments, Part.Reviews, Part.Files, Part.Checks, Part.Replies] {
+        let j = more_job(pr, 1, p, "T", "x")
+        assert balanced(j.stdin) && !j.stdin.contains("PAGE_") && !j.stdin.contains("SAID") && !j.stdin.contains("REACTIONS")
+    }
+}

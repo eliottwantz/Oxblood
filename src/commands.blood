@@ -39,8 +39,10 @@ pub enum Spot {
     File(u64)
     /// A row of the diff.
     Row(u64)
-    /// A review or comment on Overview.
-    Said { url: str, body: str }
+    /// A comment or review that was sent.
+    Said(Said)
+    /// The button that adds a reaction.
+    Smile(Said)
     TextBox
     Repo_(str)
     /// The Clone button.
@@ -69,6 +71,7 @@ pub const MENU_GAP_H: f32 = 9.0
 pub const MENU_PAD: f32 = 5.0
 
 pub fn plain(ch: u32) -> Option<(ui.KeyIn, ui.Mods)> { .Some((ui.KeyIn.Char { ch }, ui.Mods {})) }
+pub fn shift(ch: u32) -> Option<(ui.KeyIn, ui.Mods)> { .Some((ui.KeyIn.Char { ch }, ui.Mods { shift: true })) }
 pub fn cmd(ch: u32) -> Option<(ui.KeyIn, ui.Mods)> { .Some((ui.KeyIn.Char { ch }, ui.Mods { cmd: true })) }
 pub fn cmd_shift(ch: u32) -> Option<(ui.KeyIn, ui.Mods)> { .Some((ui.KeyIn.Char { ch }, ui.Mods { cmd: true, shift: true })) }
 
@@ -151,6 +154,11 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
             out.push(Cmd { label: "Show Commits", key: cmd('3'), msg: .Tab(2) })
             out.push(Cmd { label: "Write a comment", key: plain('c'), msg: .StartTalk })
             if d.can_update { out.push(Cmd { label: "Edit the description", key: plain('e'), msg: .EditBody }) }
+            if d.can_update { out.push(Cmd { label: "Edit the title", key: shift('e'), msg: .EditTitle(.Some(d.title.clone())) }) }
+            if s.open_order().len() > 0 {
+                out.push(Cmd { label: "Next open conversation", key: plain('u'), msg: .StepThread { down: true } })
+                out.push(Cmd { label: "Previous open conversation", key: shift('u'), msg: .StepThread { down: false } })
+            }
             if s.can_ask() { out.push(Cmd { label: "Ask someone to review", key: plain('a'), msg: .PickIn(.People) }) }
             if s.reviewed_at() is .Some(_) { out.push(Cmd { label: if s.since.on { "Show all changes" } else { "Show only what's new since your review" }, key: plain('n'), msg: .Since(!s.since.on) }) }
             out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
@@ -311,7 +319,7 @@ priv fn State.row_items(s: State, r: u64) -> Vec<Cmd> {
             out.push(Cmd { label: if th.is_resolved { "Unresolve" } else { "Resolve" }, msg: .Resolve { thread: th.id.clone(), resolved: !th.is_resolved } })
             if th.comments.nodes.len() > 0 {
                 let c = th.comments.nodes[0]
-                for x in said_items(c.url, c.body) { out.push(x.clone()) }
+                for x in s.said_items(said_line(c)) { out.push(x.clone()) }
             }
         }
         .Draft(k) => {
@@ -322,14 +330,6 @@ priv fn State.row_items(s: State, r: u64) -> Vec<Cmd> {
             out.push(Cmd { label: "Delete comment", msg: .DeleteDraft(k), gap: true })
         }
     }
-    out
-}
-
-priv fn said_items(url: str, body: str) -> Vec<Cmd> {
-    let out: Vec<Cmd> = []
-    if !url.is_empty() { out.push(Cmd { gap: true, ..copy("Copy link to comment", "the link", url.clone()) }) }
-    if !body.trim().is_empty() { out.push(copy("Copy text", "the comment", body.replace("\r", ""))) }
-    if !url.is_empty() { out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(url.clone()) }) }
     out
 }
 
@@ -387,7 +387,8 @@ pub fn State.menu_items(s: State, on: Spot) -> Vec<Cmd> {
         .File(i) => out = s.file_items(i)
         .Repo_(_) | .Clone(_) | .Entry_(_) | .Commit_(_) | .DocLine_(_) | .Run_ { .. } | .Job_(_) | .Again | .Release_(_) | .Tag_ { .. } | .Asset_ { .. } | .Heading(_) => out = s.page_items(on)
         .Row(r) => out = s.row_items(r)
-        .Said { url, body } => out = said_items(url, body)
+        .Said(c) => out = s.said_items(c)
+        .Smile(c) => out = smile_items(c)
         .TextBox => {
             let picked = if s.reviewing { s.summary.selected() } else { s.box.selected() }
             if !picked.is_empty() {

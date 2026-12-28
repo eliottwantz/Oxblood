@@ -11,6 +11,7 @@ namespace oxblood
     pub stars: u64 = 0
     pub language: Option<RepoRef> = .None
 }
+/// Where the next part of a list starts, if there is one.
 @derive(std.Json) pub struct PageInfo { pub more: bool = false, pub end: Option<str> = .None }
 @derive(std.Json) pub struct RepoBriefs { pub total: u64 = 0, pub page: PageInfo = PageInfo {}, pub nodes: Vec<RepoBrief> = [] }
 @derive(std.Json) pub struct ReposViewer { pub repos: RepoBriefs = RepoBriefs {} }

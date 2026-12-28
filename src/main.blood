@@ -61,6 +61,8 @@ priv fn tour(step: u64) -> Option<(Vec<oxblood.Msg>, str)> {
         // Draws what's new only when you've reviewed an earlier commit.
         17 => .Some(([.ClosePicker, .Since(true)], "since"))
         18 => .Some(([.Since(false), .Tab(1), .SelectAll, .FindText, .FindQuery("e")], "select"))
+        19 => .Some(([.CloseFind, .StepThread { down: true }], "thread"))
+        20 => .Some(([.Tab(0), .EditTitle(.Some("A clearer title"))], "title"))
         _ => .None
     }
 }

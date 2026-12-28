@@ -1,0 +1,305 @@
+/// Comments that were sent: changing and deleting them, reactions, going from one open conversation to
+/// the next, and the pull request's title.
+namespace oxblood
+
+/// Which of GitHub's kinds of comment it is. `Line` is one of a conversation on the diff, and `Body`
+/// the pull request's description.
+@derive(Copy, Eq, Show) pub enum SaidKind { Talk, Review, Line, Body }
+
+pub struct Said {
+    pub id: str
+    pub kind: SaidKind
+    pub url: str = ""
+    pub body: str = ""
+    pub can_update: bool = false
+    pub can_delete: bool = false
+    pub reactions: Vec<Reaction> = []
+}
+
+pub fn said_line(c: Comment) -> Said { Said { id: c.id.clone(), kind: .Line, url: c.url.clone(), body: c.body.clone(), can_update: c.can_update, can_delete: c.can_delete, reactions: c.reactions.clone() } }
+
+// ---- Changing and deleting ----
+
+priv fn fix_job(id: str, kind: SaidKind, body: str, seq: u64) -> Job {
+    let how: str = match kind {
+        .Talk => "updateIssueComment(input: { id: $$id, body: $$body })"
+        .Review => "updatePullRequestReview(input: { pullRequestReviewId: $$id, body: $$body })"
+        _ => "updatePullRequestReviewComment(input: { pullRequestReviewCommentId: $$id, body: $$body })"
+    }
+    graphql(.Talk, seq, "mutation($$id: ID!, $$body: String!) { $how { clientMutationId } }", Vars { id: id.clone(), body: body.clone() })
+}
+
+priv fn drop_job(c: Said, seq: u64) -> Job {
+    let how: str = if c.kind is .Talk { "deleteIssueComment" } else { "deletePullRequestReviewComment" }
+    graphql(.Drop, seq, "mutation($$id: ID!) { $how(input: { id: $$id }) { clientMutationId } }", Vars { id: c.id.clone() })
+}
+
+/// The text of a sent comment as GitHub has it now.
+priv fn State.said_now(s: State, id: str) -> Option<str> {
+    let .Some(d) = s.detail else { return .None }
+    for c in d.comments.nodes { if c.id == id { return .Some(c.body.clone()) } }
+    for r in d.reviews.nodes { if r.id == id { return .Some(r.body.clone()) } }
+    for t in d.threads.nodes { for c in t.comments.nodes { if c.id == id { return .Some(c.body.clone()) } } }
+    .None
+}
+
+pub fn State.fix_said(mut s: State, c: Said, mut cmds: ui.Cmds<Msg>) {
+    if !c.can_update || (s.target is .Some(.Fix { id, .. }) && id == c.id) { return }
+    if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+    let was = c.body.replace("\r\n", "\n")
+    s.open_box(.Fix { id: c.id.clone(), kind: c.kind, was: was.clone() }, Edit.of(was), mut cmds)
+}
+
+pub fn State.send_fix(mut s: State) {
+    let .Some(.Fix { id, kind, was }) = s.target.clone() else { return }
+    let body = s.written(s.box.text)
+    if body == was { let _ = s.settle_box(); s.relist(false); return }
+    if s.said_now(id) is .Some(now) && now.replace("\r\n", "\n") != was { s.notice = "It changed on GitHub since. Copy yours, then cancel and edit it again."; return }
+    s.outbox.push(fix_job(id, kind, body.trim(), s.seq))
+    s.sending = true
+}
+
+pub fn State.doom(mut s: State) {
+    let .Some(c) = s.dooming.clone() else { return }
+    s.dooming = .None
+    if s.target is .Some(.Fix { id, .. }) && id == c.id { s.target = .None; s.box = Edit {}; s.relist(false) }
+    s.outbox.push(drop_job(c, s.seq))
+    s.notice = "Deleting…"
+    // The answer brings the page without it.
+}
+
+// ---- Reactions ----
+
+const FACES: [(str, str, str); 8] = [
+    ("THUMBS_UP", "👍", "Thumbs up"), ("THUMBS_DOWN", "👎", "Thumbs down"), ("LAUGH", "😄", "Laugh"), ("HOORAY", "🎉", "Hooray")
+    ("CONFUSED", "😕", "Confused"), ("HEART", "❤️", "Heart"), ("ROCKET", "🚀", "Rocket"), ("EYES", "👀", "Eyes"),
+]
+
+priv fn flip(mut all: Vec<Reaction>, content: str, on: bool) {
+    for r in mut all { if r.content == content && r.mine != on { r.mine = on; r.who = Total { total: if on { r.who.total + 1 } else { r.who.total.saturating_sub(1) } } } }
+}
+
+priv fn react_in(mut d: Detail, id: str, content: str, on: bool) {
+    if d.id == id { flip(mut d.reactions, content, on) }
+    for c in mut d.comments.nodes { if c.id == id { flip(mut c.reactions, content, on) } }
+    for r in mut d.reviews.nodes { if r.id == id { flip(mut r.reactions, content, on) } }
+    for t in mut d.threads.nodes { for c in mut t.comments.nodes { if c.id == id { flip(mut c.reactions, content, on) } } }
+}
+
+pub fn State.react(mut s: State, id: str, content: str, on: bool) {
+    let .Some(d) = s.detail.clone() else { return }
+    // It shows before GitHub agrees. A refusal reads the page again, like for `Resolve`.
+    let next = d.clone()
+    react_in(mut next, id, content, on)
+    s.detail = .Some(move next)
+    react_in(mut s.whole, id, content, on)
+    s.relist(false)
+    let how: str = if on { "addReaction" } else { "removeReaction" }
+    s.outbox.push(graphql(.Resolve, s.seq, "mutation($$id: ID!) { $how(input: { subjectId: $$id, content: $content }) { clientMutationId } }", Vars { id: id.clone() }))
+}
+
+pub fn smile_items(c: Said) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    for (content, sign, name) in FACES {
+        let on = false
+        for r in c.reactions { if r.content == content && r.mine { on = true } }
+        out.push(Cmd { label: "$sign  $name", note: if on { "✓" } else { "" }, msg: .React { id: c.id.clone(), content: content.clone(), on: !on } })
+    }
+    out
+}
+
+/// What the reactions under a comment on a line add to its height.
+pub fn reactions_h(all: Vec<Reaction>) -> f32 {
+    for r in all { if r.who.total > 0 { return 30.0 } }
+    0.0
+}
+
+/// The reactions a comment has. A click adds yours or takes it back.
+pub fn reaction_row(mut v: ui.View<Msg>, c: Said, add: bool) {
+    if !add && reactions_h(c.reactions) == 0.0 { return }
+    v.row("faces", ui.Box { h: .Fixed(if add { 24.0 } else { 30.0 }), gap: 6.0, align: .Center }) { mut v =>
+        for (content, sign, name) in FACES {
+            for r in c.reactions {
+                if r.content != content || r.who.total == 0 { continue }
+                let st = v.style(ui.Style { corners: .Capsule, border_w: 1.0, border: .Some(rgb(v, if r.mine { BLOOD } else { 0x3A3440 })), bg: .Some(if r.mine { rgb(v, BLOOD).with_alpha(0.18) } else { ui.Color.clear() }), hover_bg: .Some(rgb(v, 0x2D2832)), pad: ui.Insets.xy(8.0, 0.0) })
+                v.row(content, ui.Box { w: .Hug, h: .Fixed(23.0), gap: 5.0, align: .Center, style: st }) { mut v =>
+                    v.on_click(.React { id: c.id.clone(), content: content.clone(), on: !r.mine })
+                    v.describe(if r.mine { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "$name, ${r.who.total}")
+                    say(mut v, "s", sign, 12.0, ui.FACE_REGULAR, TEXT)
+                    say(mut v, "n", "${r.who.total}", 11.5, ui.FACE_MEDIUM, if r.mine { TEXT } else { MUTED })
+                }
+                tip(mut v, if r.mine { "Take back your reaction" } else { "$name. Click to add yours." }, "")
+            }
+        }
+        if add { small_menu(mut v, "add", "face.smiling", "Add a reaction", .Smile(c.clone())) }
+    }
+}
+
+/// A symbol that opens a menu where it's clicked.
+pub fn menu_button(mut v: ui.View<Msg>, key: str, symbol: str, label: str, move on: Spot) { menu_symbol(mut v, key, symbol, label, 26.0, move on) }
+/// The same in a tight row.
+pub fn small_menu(mut v: ui.View<Msg>, key: str, symbol: str, label: str, move on: Spot) { menu_symbol(mut v, key, symbol, label, 20.0, move on) }
+
+priv fn menu_symbol(mut v: ui.View<Msg>, key: str, symbol: str, label: str, size: f32, move on: Spot) {
+    let st = v.style(ui.Style { radius: 6.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, 0x2D2832)) })
+    v.row(key, ui.Box { w: .Fixed(size + 2.0), h: .Fixed(size), align: .Center, justify: .Center, style: st }) { mut v => icon(mut v, "s", symbol, 12.5, MUTED) }
+    v.on_input { move ev =>
+        match ev.kind {
+            .Down { .. } => .Send(.OpenMenu { x: ev.rect.x, y: ev.rect.y + ev.rect.h + 4.0, on: on.clone() })
+            .Move => .Send(.Point { text: label.clone(), cmd: "", rect: ev.rect, at: ev.time_ns })
+            .Leave | .Cancel => .Send(.Unpoint { rect: ev.rect, at: ev.time_ns })
+            _ => .Pass
+        }
+    }
+    v.describe_click_label(label)
+}
+
+/// What can be done to a sent comment.
+pub fn State.said_items(s: State, c: Said) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    if c.can_update { out.push(Cmd { label: "Edit", msg: .FixSaid(c.clone()), gap: true }) }
+    if c.can_delete { out.push(Cmd { label: "Delete…", msg: .AskDoom(.Some(c.clone())) }) }
+    if !c.url.is_empty() { out.push(Cmd { gap: true, ..copy("Copy link to comment", "the link", c.url.clone()) }) }
+    if !c.body.trim().is_empty() { out.push(copy("Copy text", "the comment", c.body.replace("\r", ""))) }
+    if !c.url.is_empty() { out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(c.url.clone()) }) }
+    out
+}
+
+/// Asks before a comment is gone for good.
+pub fn doom_panel(mut v: ui.View<Msg>) {
+    small_panel(mut v, "doom", 380.0, .AskDoom(.None), .Doom) { mut v =>
+        say(mut v, "t", "Delete this comment?", 15.0, ui.FACE_SEMIBOLD, TEXT)
+        para(mut v, "d", "It goes away for everyone, and can't be brought back.", 12.5, ui.FACE_REGULAR, MUTED)
+        v.row("act", ui.Box { gap: 8.0 }) { mut v =>
+            push(mut v, "yes", "Delete", .Strong, true, .Doom)
+            push(mut v, "no", "Keep it", .Quiet, true, .AskDoom(.None))
+        }
+    }
+}
+
+/// A small dialog in the middle of the window. Escape sends `no`, and Command-Return `yes`.
+pub fn small_panel(mut v: ui.View<Msg>, key: str, w: f32, move no: Msg, move yes: Msg, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.srgb(0, 0, 0, 0.6)) }) }) { mut v =>
+        v.col("panel", ui.Box { w: .Fixed(w), gap: 12.0, style: panel_style(mut v) }) { mut v =>
+            v.describe_dialog()
+            v.key(.Escape, ui.Mods {}, move no)
+            v.key(.Enter, ui.Mods { cmd: true }, yes.clone())
+            v.key(.Enter, ui.Mods {}, move yes)
+            body(mut v)
+        }
+    }
+}
+
+// ---- The title ----
+
+@derive(std.Json) priv struct NewTitle { pub title: str }
+@derive(std.Json) priv struct TitleReply { pub title: str = "" }
+
+pub fn title_id() -> ui.Id { ui.key("root").child("title").child("panel").child("q") }
+
+pub fn State.save_title(mut s: State) {
+    let .Some(t) = s.titling.clone() else { return }
+    let .Some(pr) = s.pr.clone() else { return }
+    let .Some(d) = s.detail else { return }
+    let title = t.replace("\n", " ").trim()
+    if title.is_empty() || s.title_busy { return }
+    if title == d.title { s.titling = .None; return }
+    s.title_busy = true
+    s.outbox.push(Job { call: .Retitle, seq: s.seq, args: ["api", "--method", "PATCH", "repos/${pr.repo}/pulls/${pr.number}", "--input", "-"], stdin: std.json.encode<NewTitle>(NewTitle { title: move title }) })
+}
+
+pub fn State.take_title(mut s: State, a: Answer, why: str) {
+    if a.seq != s.seq { return }
+    s.title_busy = false
+    if !a.ok { s.notice = "Couldn't change the title: $why"; return }
+    s.titling = .None
+    let title = (std.json.decode<TitleReply>(a.out) ?? TitleReply {}).title
+    let .Some(pr) = s.pr.clone() else { return }
+    if !title.is_empty() {
+        if s.detail is .Some(d) { s.detail = .Some(Detail { title: title.clone(), ..d.clone() }) }
+        for x in mut s.sections { for b in mut x.items { if b.repo.name == pr.repo && b.number == pr.number { b.title = title.clone() } } }
+    }
+    s.reload_detail()
+}
+
+pub fn title_panel(s: State, t: str, mut v: ui.View<Msg>) {
+    small_panel(mut v, "title", 560.0, .EditTitle(.None), .SaveTitle) { mut v =>
+        say(mut v, "t", "Edit the title", 15.0, ui.FACE_SEMIBOLD, TEXT)
+        line_field(mut v, "q", "Title", t) { move q => .EditTitle(.Some(q)) }
+        v.on_key(.Enter, ui.Mods {}, .SaveTitle)
+        v.on_key(.Escape, ui.Mods {}, .EditTitle(.None))
+        v.row("act", ui.Box { gap: 8.0 }) { mut v =>
+            push(mut v, "yes", if s.title_busy { "Saving…" } else { "Save" }, .Strong, !s.title_busy && !t.trim().is_empty(), .SaveTitle)
+            push(mut v, "no", "Cancel", .Quiet, !s.title_busy, .EditTitle(.None))
+        }
+    }
+}
+
+/// One line of text to type in, in a panel.
+pub fn line_field(mut v: ui.View<Msg>, key: str, hint: str, text: str, send: |move str| -> Msg) {
+    let fs = v.style(ui.Style { bg: .Some(rgb(v, BG)), border_w: 1.0, border: .Some(rgb(v, 0x4A4150)), radius: 7.0, color: .Some(rgb(v, TEXT)), font: ui.Font.sized(13.5, ui.FACE_REGULAR) })
+    v.field(key, hint, text, ui.FieldSpec { h: .Fixed(34.0), style: fs }) { move q => send(q) }
+}
+
+// ---- From one open conversation to the next ----
+
+/// The open conversations in the order of the files: each one's file, line and place in its list.
+pub fn State.open_order(s: State) -> Vec<(u64, u64, u64)> {
+    let .Some(d) = s.detail else { return [] }
+    let at: Map<str, u64> = Map.new()
+    for i in 0..s.files.len() { at.insert(s.files[i].path.clone(), i) }
+    let out: Vec<(u64, u64, u64)> = []
+    for i in 0..d.threads.nodes.len() {
+        let t = d.threads.nodes[i]
+        if t.is_resolved || t.comments.nodes.is_empty() { continue }
+        if at.lookup(t.path) is .Some(f) { out.push((f, t.line ?? 0, i)) }
+    }
+    out.sort_by { a, b => if a.0 != b.0 { a.0.cmp(b.0) } else if a.1 != b.1 { a.1.cmp(b.1) } else { a.2.cmp(b.2) } }
+    out
+}
+
+priv fn earlier(a: (u64, u64, u64), b: (u64, u64, u64)) -> bool { a.0 < b.0 || (a.0 == b.0 && (a.1 < b.1 || (a.1 == b.1 && a.2 < b.2))) }
+
+/// Which of them you're at, if any.
+priv fn State.step_ix(s: State, all: Vec<(u64, u64, u64)>) -> Option<u64> {
+    let at = s.step_at ?? return .None
+    if s.tab != 1 || at.0 != s.file { return .None }
+    for i in 0..all.len() { if all[i] == at { return .Some(i) } }
+    .None
+}
+
+pub fn State.is_stepped(s: State, t: Thread) -> bool {
+    let at = s.step_at ?? return false
+    let .Some(d) = s.detail else { return false }
+    at.0 == s.file && at.2 < d.threads.nodes.len() && d.threads.nodes[at.2].id == t.id
+}
+
+/// Goes on from where you are, also when the one you were at has just been resolved, and around the ends.
+pub fn State.step_thread(mut s: State, down: bool) {
+    let all = s.open_order()
+    if all.is_empty() { return }
+    let from: (u64, u64, u64) = if s.tab != 1 { (0, 0, 0) } else if s.step_at is .Some(x) && x.0 == s.file { x } else { (s.file, 0, 0) }
+    let fresh = s.tab != 1 || !(s.step_at is .Some(x) && x.0 == s.file)
+    let to = if down { all[0] } else { all[all.len() - 1] }
+    if down {
+        for x in all { if earlier(from, x) || (fresh && x == from) { to = x; break } }
+    } else { for x in all { if earlier(x, from) { to = x } } }
+    s.pick_file(to.0)
+    if s.file != to.0 || s.tab != 1 { return }
+    s.step_at = .Some(to)
+    for r in 0..s.rows.len() { if s.rows[r] == Row.Thread(to.2) { s.reveal(r); return } }
+}
+
+/// Above the changed files while there are open conversations.
+pub fn thread_bar(s: State, mut v: ui.View<Msg>) {
+    if s.only_reads() { return }
+    let all = s.open_order()
+    if all.is_empty() { return }
+    v.row("open", ui.Box { h: .Fixed(BAR_H), gap: 2.0, align: .Center, pad: ui.Insets { left: 12.0, right: 6.0 } }) { mut v =>
+        say(mut v, "n", if s.step_ix(all) is .Some(i) { "Conversation ${i + 1} of ${all.len()}" } else { plural(all.len(), "open conversation") }, 12.0, ui.FACE_MEDIUM, MUTED)
+        v.space()
+        symbol_button(mut v, "up", "chevron.up", "Previous open conversation", true, .StepThread { down: false })
+        symbol_button(mut v, "down", "chevron.down", "Next open conversation", true, .StepThread { down: true })
+    }
+    rule(mut v, "or")
+}

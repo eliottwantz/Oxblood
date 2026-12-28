@@ -55,7 +55,7 @@ pub fn upload_job(repo_id: u64, id: u64, f: Picked, name: str) -> Job {
 }
 
 /// The open box sits below the whole page, not below a diff.
-pub fn State.is_below(s: State) -> bool { s.target is .Some(.Talk) || s.target is .Some(.Body { .. }) }
+pub fn State.is_below(s: State) -> bool { s.target is .Some(.Talk) || s.target is .Some(.Body { .. }) || (s.target is .Some(.Fix { kind, .. }) && !(kind is .Line)) }
 
 /// GitHub takes files only from those who can push.
 pub fn State.can_attach(s: State) -> bool {

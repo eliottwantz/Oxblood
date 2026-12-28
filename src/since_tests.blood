@@ -79,3 +79,14 @@ test "a pull request's commits open, and going back returns to them" {
         seen.push(key_text(k))
     }
 }
+
+priv fn some_commits(oid: str, more: bool) -> str { "{\"data\":{\"repo\":{\"pr\":{\"commits\":{\"total\":2,\"page\":{\"more\":$more,\"end\":\"x\"},\"nodes\":[{\"commit\":{\"oid\":\"$oid\",\"headline\":\"$oid\"}}]}}}}}" }
+
+test "more than a hundred commits come in pages, oldest first" {
+    let s = opened("them")
+    go(mut s, [.Tab(2)])
+    reply(mut s, .PrCommits, some_commits("new", true))
+    assert asked(s, .PrCommits) == 2 && s.outbox[s.outbox.len() - 1].stdin.contains("\"after\":\"x\"")
+    reply(mut s, .PrCommits, some_commits("old", false))
+    assert [c.oid.clone() for c in s.pr_commits.list] == ["old", "new"] && asked(s, .PrCommits) == 2
+}
