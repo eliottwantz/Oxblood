@@ -35,6 +35,24 @@ test "two branches compare by their files and commits" {
     assert s.compared() == ("fix/one", "main") && s.files.is_empty()
 }
 
+test "closing a comparison skips the branches picked in it" {
+    let s = browsing()
+    let from = s.place.clone()
+    let trail = s.back.len()
+    send(mut s, [compare_at("o/r", "", ""), compare_at("o/r", "main", "fix/one"), compare_at("o/r", "v1", "fix/one")])
+    send(mut s, [find_cmd(s.commands(), "Close comparison")])
+    assert s.place == from && s.back.len() == trail
+    // Forward opens the last one again, and Back still goes one step at a time.
+    send(mut s, [.Forward])
+    assert s.compared() == ("v1", "fix/one")
+    send(mut s, [compare_at("o/r", "v1", "main"), .Back])
+    assert s.compared() == ("v1", "fix/one")
+    // One opened from a link has nowhere to go back to.
+    s.back = []
+    send(mut s, [.CloseCompare])
+    assert s.place is .Repo { tab: .Commits, .. } && s.back.is_empty()
+}
+
 const BLAME_OUT: str = "{\"data\":{\"repo\":{\"at\":{\"blame\":{\"ranges\":[{\"from\":1,\"to\":1,\"age\":9,\"commit\":{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"headline\":\"Start\",\"at\":\"\",\"author\":{\"name\":\"Ann\",\"user\":null}}},{\"from\":2,\"to\":3,\"age\":1,\"commit\":{\"oid\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"headline\":\"More\",\"at\":\"\",\"author\":null}}]}}}}}"
 
 test "blame names the commit of each line, and a click opens it" {

@@ -108,6 +108,7 @@ In a comparison:
 | `X` | Swap the two |
 | `N` | Show the commits or the changed files |
 | `J` / `K` | Next or previous file |
+| `Esc` | Close the comparison, back to the page you opened it from |
 
 In a pull request:
 

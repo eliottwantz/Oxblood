@@ -85,10 +85,25 @@ pub fn State.compare_picks(s: State, base: bool, q: str) -> Vec<Cmd> {
     out
 }
 
+/// Leaves for the page the comparison was opened from, past the ones made by picking other branches.
+pub fn State.close_compare(mut s: State) {
+    let .Compare { repo, .. } = s.place.clone() else { return }
+    let at = s.back.len()
+    while at > 0 && s.back[at - 1] is .Compare { .. } { at -= 1 }
+    let to = if at > 0 { s.back[at - 1].clone() } else { s.tab_place(repo, .Commits) }
+    if !s.visit(to, true) { return }
+    // The comparison is one step ahead, like after going back.
+    let left = s.back.pop() ?? return
+    while s.back.len() > at.saturating_sub(1) { let _ = s.back.pop() ?? return }
+    s.ahead = [move left]
+    // A pull request opens again on the tab it was left on.
+    if to is .Pr(pr) { if s.pr_tabs.lookup(pr.label()) is .Some(t) { s.tab = t; s.need_pr() } }
+}
+
 pub fn State.compare_cmds(s: State, repo: str) -> Vec<Cmd> {
     let (from, to) = s.compared()
     let out: Vec<Cmd> = [
-        Cmd { label: "Close comparison", key: .Some((.Escape, ui.Mods {})), msg: if s.back.is_empty() { .Go(s.tab_place(repo, .Commits)) } else { .Back } }
+        Cmd { label: "Close comparison", key: .Some((.Escape, ui.Mods {})), msg: .CloseCompare }
         Cmd { label: "Compare with another branch or tag", key: plain('b'), msg: .PickIn(.Base) }
         Cmd { label: "Compare another branch or tag", key: plain('c'), msg: .PickIn(.Head) }
         Cmd { label: "Swap the two", key: plain('x'), msg: compare_at(repo, to, from) }
