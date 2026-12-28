@@ -1,11 +1,6 @@
 [tools]
 "github:anomalyco/blood" = "0.0.25"
 
-[tasks.dev]
-description = "Build and open the app, on a page if you name one: mise run dev cli/cli#12"
-run = "blood run --"
-raw = true
-
 [tasks.check]
 description = "Check types and ownership"
 run = "blood check"
@@ -25,6 +20,16 @@ run = [{ task = "check" }, { task = "test" }, { task = "lint" }]
 [tasks.build]
 description = "Build only the binary, build/oxblood"
 run = "blood build -o build/oxblood"
+
+[tasks."app:dev"]
+description = "Build and open the app, on a page if you name one: mise run app:dev cli/cli#12"
+run = "blood run --"
+raw = true
+
+[tasks."app:package"]
+description = "Package and open the app, on a page if you name one: mise run app:package cli/cli#12"
+depends = ["package"]
+run = "open build/Oxblood.app"
 
 [tasks.shots]
 description = "Draw a page's screens to build/shots: mise run shots cli/cli#12"
