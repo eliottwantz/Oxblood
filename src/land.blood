@@ -1,0 +1,201 @@
+/// Around a merge: bringing a branch up to date with its base, the commit's message, and deleting the
+/// branch afterwards.
+namespace oxblood
+
+/// The message of the commit a merge makes, while you change it. Its body is in `State.summary`.
+pub struct Wording {
+    pub title: str = ""
+    /// What GitHub would write for each method. Empty until it's here.
+    pub usual: Vec<Usual> = []
+    /// The text that was put in, to tell whether you changed it.
+    pub put: str = ""
+}
+pub struct Usual { pub method: Method, pub title: str, pub body: str }
+
+@derive(std.Json) priv struct WordsPr { pub squash_title: str = "", pub squash_body: str = "", pub merge_title: str = "", pub merge_body: str = "" }
+@derive(std.Json) priv struct WordsNode { pub node: Option<WordsPr> = .None }
+@derive(std.Json) priv struct WordsReply { pub data: Option<WordsNode> = .None }
+
+priv const WORDS: str = "query($$id: ID!) { node(id: $$id) { ... on PullRequest { squash_title: viewerMergeHeadlineText(mergeType: SQUASH) squash_body: viewerMergeBodyText(mergeType: SQUASH) merge_title: viewerMergeHeadlineText(mergeType: MERGE) merge_body: viewerMergeBodyText(mergeType: MERGE) } } }"
+
+priv fn sync_job(d: Detail, seq: u64, rebase: bool) -> Job {
+    let how: str = if rebase { "REBASE" } else { "MERGE" }
+    graphql(.Sync, seq, "mutation($$id: ID!, $$rev: GitObjectID!) { updatePullRequestBranch(input: { pullRequestId: $$id, expectedHeadOid: $$rev, updateMethod: $how }) { clientMutationId } }", Vars { id: d.id.clone(), rev: d.head.clone() })
+}
+priv fn prune_job(id: str, seq: u64) -> Job { graphql(.Prune, seq, "mutation($$id: ID!) { deleteRef(input: { refId: $$id }) { clientMutationId } }", Vars { id: id.clone() }) }
+
+/// The summary's text box is what's typed in: a review's, a commit message's or a new pull request's.
+pub fn State.in_summary(s: State) -> bool { s.reviewing || (s.merge_open && s.wording is .Some(_)) }
+/// It's being sent, so it stays as it is.
+pub fn State.summary_locked(s: State) -> bool { s.submitting || (s.merge_open && s.merging is .Some(_)) }
+pub fn State.summary_rows(s: State) -> u64 { if s.reviewing { SUMMARY_ROWS } else { 6 } }
+
+// ---- The commit's message ----
+
+/// A queue, a rebase and a stack write their own messages.
+pub fn State.can_word(s: State) -> bool {
+    let .Some(d) = s.detail else { return false }
+    !d.has_queue && !(s.method is .Rebase) && s.merge_prs().len() == 1
+}
+
+pub fn State.start_words(mut s: State) {
+    let .Some(d) = s.detail.clone() else { return }
+    if !s.merge_open || s.wording is .Some(_) || !s.can_word() { return }
+    s.wording = .Some(Wording {})
+    s.summary = Edit {}
+    s.outbox.push(graphql(.Words, s.seq, WORDS.clone(), Vars { id: d.id.clone() }))
+}
+
+pub fn State.take_words(mut s: State, a: Answer, why: str, mut cmds: ui.Cmds<Msg>) {
+    if a.seq != s.seq || !s.merge_open || s.wording is .None { return }
+    let got = std.json.decode<WordsReply>(a.out) ?? WordsReply {}
+    let .Some(WordsNode { node: .Some(w) }) = got.data else {
+        s.wording = .None
+        s.merge_error = "Couldn't read the usual message: ${if why.is_empty() { UNREAD.clone() } else { why.clone() }}"
+        return
+    }
+    s.wording = .Some(Wording { usual: [
+        Usual { method: .Squash, title: w.squash_title.clone(), body: w.squash_body.replace("\r", "") }
+        Usual { method: .Merge, title: w.merge_title.clone(), body: w.merge_body.replace("\r", "") }
+    ] })
+    s.put_words()
+    cmds.focus(words_id())
+}
+
+/// Puts in what GitHub would write for the picked method, unless you've written your own.
+pub fn State.put_words(mut s: State) {
+    let .Some(w) = s.wording.clone() else { return }
+    if !w.put.is_empty() && "${w.title}\n${s.summary.text}" != w.put { return }
+    for u in w.usual {
+        if u.method != s.method { continue }
+        s.summary = Edit.of(u.body)
+        s.wording = .Some(Wording { title: u.title.clone(), put: "${u.title}\n${u.body}", ..w.clone() })
+    }
+}
+
+/// The merge to ask for.
+pub fn State.new_merge(s: State, d: Detail) -> NewMerge {
+    // A queue picks its own method.
+    let out = NewMerge { sha: d.head.clone(), merge_method: if d.has_queue { "" } else { s.method.wire() } }
+    if s.wording is .Some(w) && w.usual.len() > 0 && s.can_word() {
+        out.commit_title = .Some(w.title.replace("\n", " ").trim())
+        out.commit_message = .Some(s.summary.text.trim())
+    }
+    out
+}
+
+pub fn words_id() -> ui.Id { ui.key("root").child("merging").child("panel").child("words").child("q") }
+pub fn words_box_id() -> ui.Id { ui.key("root").child("merging").child("panel").child("words").child("box") }
+
+pub fn words_part(s: State, busy: bool, mut v: ui.View<Msg>) {
+    if !s.can_word() { return }
+    let .Some(w) = s.wording else {
+        v.row("edit", ui.Box {}) { mut v => push(mut v, "b", "Edit commit message", .Soft, !busy, .StartWords) }
+        return
+    }
+    if w.usual.is_empty() { say(mut v, "wait", "Reading the commit message…", 12.5, ui.FACE_REGULAR, MUTED); return }
+    v.col("words", ui.Box { gap: 8.0 }) { mut v =>
+        line_field(mut v, "q", "Commit title", w.title) { move q => .WordTitle(q) }
+        text_box(s, mut v, "box", "Commit description", "Description (optional)", s.summary, SUMMARY_COLS, s.summary_rows())
+    }
+}
+
+// ---- Bringing the branch up to date ----
+
+@derive(std.Json, Copy) priv struct Gap { pub behind: u64 = 0 }
+@derive(std.Json) priv struct GapRef { pub compare: Option<Gap> = .None }
+@derive(std.Json) priv struct GapRepo { pub base: Option<GapRef> = .None }
+@derive(std.Json) priv struct GapData { pub repo: Option<GapRepo> = .None }
+@derive(std.Json) priv struct GapReply { pub data: Option<GapData> = .None }
+
+/// Counts the commits of the base branch that the open pull request lacks. `key` is the head it's about.
+pub fn behind_job(pr: PrRef, d: Detail, seq: u64) -> Job {
+    Job { key: d.head.clone(), ..graphql(.Behind, seq, "query($$owner: String!, $$name: String!, $$path: String!, $$rev: String!) { repo: repository(owner: $$owner, name: $$name) { base: ref(qualifiedName: $$path) { compare(headRef: $$rev) { behind: behindBy } } } }", Vars { owner: pr.owner(), name: pr.name(), path: "refs/heads/${d.base_ref}", rev: d.head.clone() }) }
+}
+
+pub fn State.take_behind(mut s: State, a: Answer) {
+    if a.seq != s.seq { return }
+    let got = std.json.decode<GapReply>(a.out) ?? GapReply {}
+    if got.data is .Some(GapData { repo: .Some(GapRepo { base: .Some(GapRef { compare: .Some(g) }) }) }) { s.behind = .Some((a.key.clone(), g.behind)) }
+}
+
+/// How many commits of the base branch the head on screen lacks, as far as is known.
+priv fn State.lacks(s: State) -> u64 { if s.behind is .Some((of, n)) && s.detail is .Some(d) && d.head == of { n } else { 0 } }
+
+/// The base branch has commits this one lacks, and you may bring them in.
+pub fn State.can_sync(s: State) -> bool {
+    let .Some(d) = s.detail else { return false }
+    // A stack is brought up to date as a whole, and a conflict has to be resolved by hand.
+    if !s.is_open() || s.is_old() || !(s.merging is .None) || d.mergeable == "CONFLICTING" || s.stack() is .Some(_) { return false }
+    if d.can_sync { return true }
+    if s.lacks() == 0 { return false }
+    if d.is_fork { s.is_mine() || (d.can_edit && s.can_merge()) } else { s.can_merge() }
+}
+
+pub fn State.sync_branch(mut s: State, rebase: bool) {
+    let .Some(d) = s.detail.clone() else { return }
+    if !s.can_sync() || s.syncing { return }
+    s.syncing = true
+    s.merge_error = ""
+    s.outbox.push(sync_job(d, s.seq, rebase))
+}
+
+pub fn State.take_sync(mut s: State, a: Answer, why: str, mut cmds: ui.Cmds<Msg>) {
+    if a.seq != s.seq { return }
+    if !a.ok {
+        s.syncing = false
+        if s.merge_open { s.merge_error = "The branch wasn't updated: $why" } else { s.notice = "The branch wasn't updated: $why" }
+        return
+    }
+    // The new commit takes a moment to show up.
+    s.sync_left = 3
+    cmds.after(std.time.seconds(1), .Synced(s.seq))
+}
+
+/// Above the reviewers while the base branch has commits this one lacks.
+pub fn sync_card(s: State, d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
+    if !s.can_sync() { return }
+    v.row("sync", ui.Box { max_w: 860.0, gap: 8.0, align: .Center, style: card }) { mut v =>
+        icon(mut v, "i", "arrow.triangle.merge", 13.0, AMBER)
+        clipped(mut v, "t", if s.lacks() > 0 { "${plural(s.lacks(), "commit")} behind ${d.base_ref}" } else { "${d.base_ref} has commits this branch doesn't" }, 400.0, 13.0, ui.FACE_MEDIUM, TEXT)
+        v.space()
+        push(mut v, "re", "Rebase", .Quiet, !s.syncing, .Sync { rebase: true })
+        tip(mut v, "Replay this branch's commits on top of ${d.base_ref}, which rewrites them", "Rebase the branch on ${d.base_ref}")
+        push(mut v, "up", if s.syncing { "Updating…" } else { "Update branch" }, .Soft, !s.syncing, .Sync { rebase: false })
+        tip(mut v, "Merge ${d.base_ref} into this branch", "Update the branch with ${d.base_ref}")
+    }
+}
+
+// ---- The branch afterwards ----
+
+pub fn State.can_prune(s: State) -> bool { !s.is_old() && s.detail is .Some(d) && d.state == "MERGED" && d.can_prune && d.head_node is .Some(_) }
+
+pub fn State.prune(mut s: State) {
+    if !s.can_prune() || s.pruning { return }
+    let .Some(d) = s.detail.clone() else { return }
+    let .Some(r) = d.head_node else { return }
+    s.pruning = true
+    s.outbox.push(prune_job(r.id, s.seq))
+}
+
+pub fn State.take_prune(mut s: State, a: Answer, why: str, mut cmds: ui.Cmds<Msg>) {
+    if a.seq != s.seq { return }
+    s.pruning = false
+    if a.ok && s.detail is .Some(d) {
+        s.notice = "Deleted ${d.head_ref} on GitHub"
+        s.detail = .Some(Detail { head_node: .None, ..d.clone() })
+        cmds.after(std.time.seconds(4), .ClearNotice)
+    } else { s.notice = "Couldn't delete the branch: $why" }
+    s.reload_detail()
+}
+
+pub fn prune_card(s: State, d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
+    if !s.can_prune() { return }
+    v.row("prune", ui.Box { max_w: 860.0, gap: 8.0, align: .Center, style: card }) { mut v =>
+        icon(mut v, "i", "arrow.triangle.branch", 13.0, VIOLET)
+        clipped(mut v, "t", "Merged. The branch ${d.head_ref} is still on GitHub", 500.0, 13.0, ui.FACE_MEDIUM, TEXT)
+        v.space()
+        push(mut v, "go", if s.pruning { "Deleting…" } else { "Delete branch" }, .Soft, !s.pruning, .Prune)
+        tip(mut v, "Delete it on GitHub. Copies on your Mac stay.", "Delete the branch on GitHub")
+    }
+}

@@ -655,6 +655,7 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
         .PrCommits => if s.pr_commits.got.settle(a, why) || s.pr_commits.more.settle(a, why) { s.take_pr_commits(a) }
         .Since => if s.since.got.settle(a, why) { s.take_since(a) }
         .People => if s.people_got.settle(a, why) { s.take_people(a) }
+        .Labels => if s.labels_got.settle(a, why) { s.take_labels(a) }
         .Compare => if s.cmp.got.settle(a, why) { s.take_compare(a, same) }
         .Blame => if s.blame.got.settle(a, why) { s.take_blame(a) } else if s.blame.got.key == a.key && !why.is_empty() { s.notice = "Couldn't read who changed it: $why" }
         .Commits => if s.page.history_got.settle(a, why) { s.take_history(a, same) }

@@ -148,7 +148,21 @@ namespace oxblood
     pub requests: AskedList = AskedList {}
     pub stack: Option<Stack> = .None
     pub reactions: Vec<Reaction> = []
+    /// It comes from another repository, whose owner may let you push to it.
+    pub is_fork: bool = false
+    pub can_edit: bool = false
+    /// GitHub suggests updating it, which only some repositories have turned on.
+    pub can_sync: bool = false
+    /// You may delete its branch, which `head_node` is while it's there.
+    pub can_prune: bool = false
+    pub head_node: Option<RefId> = .None
+    pub can_label: bool = false
+    pub can_assign: bool = false
+    pub labels: LabelList = LabelList {}
+    pub assignees: ActorList = ActorList {}
+    pub issues: IssueList = IssueList {}
 }
+@derive(std.Json) pub struct RefId { pub id: str = "" }
 /// How a repository lets you merge. `default_method` is the one you used last.
 @derive(std.Json) pub struct DetailRepo {
     pub pr: Option<Detail> = .None
@@ -197,6 +211,8 @@ namespace oxblood
 @derive(std.Json) pub struct NewMerge {
     pub sha: str
     @std.Json(omit_empty: true) pub merge_method: str = ""
+    @std.Json(omit_empty: true) pub commit_title: Option<str> = .None
+    @std.Json(omit_empty: true) pub commit_message: Option<str> = .None
 }
 @derive(std.Json) pub struct MergeDetails { pub message: str = "", pub uuid: str = "" }
 /// `status` is pending, merged, enqueued or failed. Only a pending merge has a `uuid`.

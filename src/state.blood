@@ -231,6 +231,16 @@ pub enum Msg {
     CancelMerge
     PickMethod(Method)
     ConfirmMerge
+    /// Shows the merge's commit message, to change it.
+    StartWords
+    WordTitle(str)
+    /// Brings the branch up to date with its base.
+    Sync { rebase: bool }
+    Synced(u64)
+    /// Deletes the merged branch on GitHub.
+    Prune
+    SetLabel { label: Label, on: bool }
+    SetAssignee { who: str, on: bool }
     PollMerge
     /// Opens or closes the menu under the state pill.
     ToggleStatus
@@ -348,6 +358,16 @@ pub struct State {
     pub method: Method = .Squash
     pub merging: Option<Merging> = .None
     pub merge_error: str = ""
+    pub wording: Option<Wording> = .None
+    /// The branch is being updated, so new commits are no surprise.
+    pub syncing: bool = false
+    /// How many more times to look for the commit that updated it.
+    pub sync_left: u64 = 0
+    /// A head commit, and how many commits of the base branch it lacks.
+    pub behind: Option<(str, u64)> = .None
+    pub pruning: bool = false
+    pub labels_got: Fetch = Fetch {}
+    pub labels: Vec<Label> = []
 
     /// The comment you're asked about before it's deleted.
     pub dooming: Option<Said> = .None
@@ -478,6 +498,7 @@ pub fn State.want_new_face(mut s: State, login: str, url: str) {
 pub fn State.want_faces(mut s: State, d: Detail) {
     s.want_face(d.author)
     for r in d.reviews.nodes { s.want_face(r.author) }
+    for a in d.assignees.nodes { s.want_face(.Some(a.clone())) }
     for n in d.requests.nodes { if n.who is .Some(w) { s.want_face(.Some(Actor { login: w.login.clone(), avatar: w.avatar.clone() })) } }
     for c in d.comments.nodes { s.want_face(c.author) }
     for t in d.threads.nodes { for c in t.comments.nodes { s.want_face(c.author) } }
@@ -698,8 +719,8 @@ pub fn drop_tags(s: str) -> str {
 /// Where the caret of the focused text box is in the window, for the input method's popup.
 /// The review panel's height varies, so there it's a close guess.
 pub fn State.caret_at(s: State) -> Option<(f32, f32)> {
-    if !s.typing || (!s.reviewing && s.target is .None) { return .None }
-    let (e, cols, shown, x, y) = if s.reviewing { (s.summary.clone(), SUMMARY_COLS, SUMMARY_ROWS, s.w / 2.0 - 250.0, s.h / 2.0 - 130.0) } else {
+    if !s.typing || (!s.in_summary() && s.target is .None) { return .None }
+    let (e, cols, shown, x, y) = if s.in_summary() { (s.summary.clone(), SUMMARY_COLS, s.summary_rows(), s.w / 2.0 - 250.0, s.h / 2.0 - 130.0) } else {
         (s.box.clone(), s.box_cols(), DOCK_ROWS, s.side_w() + (if s.is_below() { 0.0 } else { FILES_W }) + 26.0, s.h - DOCK_H + 46.0)
     }
     let rows = e.rows(cols)
@@ -880,6 +901,9 @@ pub fn State.close_pr(mut s: State) {
     s.files_old = false
     s.error = ""
     s.merge_open = false
+    s.wording = .None
+    s.syncing = false
+    s.pruning = false
     s.status_open = false
     s.dooming = .None
     s.titling = .None
@@ -1010,7 +1034,7 @@ pub fn menu_id() -> ui.Id { ui.key("root").child("context").child("place").child
 
 /// Gives the keyboard back to the text box that's open, if any.
 priv fn State.refocus(s: State, mut cmds: ui.Cmds<Msg>) {
-    cmds.focus(if s.reviewing { summary_id() } else if s.is_below() { talk_id() } else if s.target is .Some(_) { box_id() } else { ui.Id.none() })
+    cmds.focus(if s.reviewing { summary_id() } else if s.in_summary() { words_box_id() } else if s.is_below() { talk_id() } else if s.target is .Some(_) { box_id() } else { ui.Id.none() })
 }
 
 pub fn summary_id() -> ui.Id { ui.key("root").child("review").child("panel").child("box") }
@@ -1167,7 +1191,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .StepThread { down } => s.step_thread(down)
         .ChooseFiles => {}
         .Attach(files) => s.attach(files, mut cmds)
-        .Unattach(c) => if !(if s.reviewing { s.submitting } else { s.sending }) { s.unattach(c) }
+        .Unattach(c) => if !(if s.in_summary() { s.summary_locked() } else { s.sending }) { s.unattach(c) }
         .SendNow => s.send_now()
         .Suggest => if !s.sending { s.suggest() }
         .PickFile(ix) => s.pick_file(ix)
@@ -1251,8 +1275,8 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Type(op) => {
             // Copied from here, maybe.
             let op: EditOp = if op is .Insert(t) { .Insert(s.fold_in(t)) } else { op.clone() }
-            if s.reviewing {
-                if !s.submitting { s.summary.apply(op, SUMMARY_COLS) }
+            if s.in_summary() {
+                if !s.summary_locked() { s.summary.apply(op, SUMMARY_COLS) }
             } else if !s.sending {
                 let cols = s.box_cols()
                 s.box.apply(op, cols)
@@ -1403,8 +1427,8 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let picks = s.picks()
             let at = row ?? p.at
             if at >= picks.len() { return }
-            s.picker = .None
-            s.refocus(mut cmds)
+            // Several labels or people are picked in a row.
+            if p.from.stays() { s.picker = .Some(Picker { at, ..p.clone() }) } else { s.picker = .None; s.refocus(mut cmds) }
             // Sent rather than run here, because copying needs the clipboard.
             cmds.send(picks[at].msg.clone())
         }
@@ -1461,6 +1485,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
             s.relist(false)
             s.merge_open = true
+            s.wording = .None
             s.merge_error = ""
             let own: Method = match s.rules.default_method { "MERGE" => .Merge, "REBASE" => .Rebase, _ => .Squash }
             let usual = Method.of(s.prefs.method) ?? own
@@ -1468,18 +1493,30 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.method = if allowed.contains(usual) || allowed.is_empty() { usual } else { allowed[0] }
         }
         .CancelMerge => s.merge_open = false
-        .PickMethod(m) => if s.merging is .None { s.method = m }
+        .PickMethod(m) => if s.merging is .None { s.method = m; s.put_words() }
         .ConfirmMerge => {
             if !s.merge_open || s.merging is .Some(_) || !s.merge_block().is_empty() { return }
             let .Some(pr) = s.pr else { return }
             let .Some(d) = s.detail else { return }
-            // A queue picks its own method.
-            let job = merge_job(pr, NewMerge { sha: d.head.clone(), merge_method: if d.has_queue { "" } else { s.method.wire() } })
+            let job = merge_job(pr, s.new_merge(d))
             s.merging = .Some(Merging { pr: pr.clone(), numbers: [p.number for p in s.merge_prs()] })
             s.merge_error = ""
             s.notice = ""
             s.outbox.push(move job)
         }
+        .StartWords => s.start_words()
+        .WordTitle(t) => if s.wording is .Some(w) && s.merging is .None { s.wording = .Some(Wording { title: t.clone(), ..w.clone() }) }
+        .Sync { rebase } => s.sync_branch(rebase)
+        .Synced(seq) => {
+            if seq != s.seq || !s.syncing { return }
+            if s.sync_left == 0 { s.syncing = false; return }
+            s.sync_left -= 1
+            s.reload_detail()
+            cmds.after(std.time.seconds(3), .Synced(seq))
+        }
+        .Prune => s.prune()
+        .SetLabel { label, on } => s.set_label(label, on)
+        .SetAssignee { who, on } => s.set_assignee(who, on)
         .PollMerge => {
             let .Some(m) = s.merging else { return }
             let job = merge_status_job(m.pr, m.uuid)
@@ -1595,8 +1632,10 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
                         s.outbox.push(move job)
                     }
                     // Coming back to it, new commits are no surprise.
-                    if !was_old { s.notice = if s.merge_open && !s.merge_error.is_empty() { "Not merged: new commits arrived. Look them over and try again." } else { "New commits arrived, so the files were loaded again" } }
-                    s.merge_open = false
+                    if !was_old && !s.syncing { s.notice = if s.merge_open && !s.merge_error.is_empty() { "Not merged: new commits arrived. Look them over and try again." } else { "New commits arrived, so the files were loaded again" } }
+                    // Updating it from there goes on to the merge.
+                    if !s.syncing { s.merge_open = false }
+                    s.syncing = false
                 }
                 s.mark_viewed()
                 s.relist(false)
@@ -1725,6 +1764,10 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
             if a.seq == s.seq { s.reload_detail() }
         }
         .Retitle => s.take_title(a, why)
+        .Behind => s.take_behind(a)
+        .Words => s.take_words(a, why, mut cmds)
+        .Sync => s.take_sync(a, why, mut cmds)
+        .Prune => s.take_prune(a, why, mut cmds)
         .Resolve | .Viewed => {
             if a.ok || a.seq != s.seq { return }
             // The change was shown before GitHub agreed to it; show what GitHub has instead.

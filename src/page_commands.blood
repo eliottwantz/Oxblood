@@ -134,6 +134,8 @@ pub fn State.picks_in(s: State, from: From, q: str) -> Vec<Cmd> {
     match from {
         .All => {}
         .People => return s.people_picks(q)
+        .Labels => return s.label_picks(q)
+        .Assignees => return s.assignee_picks(q)
         .Base | .Head => return s.compare_picks(from is .Base, q)
         .Revs => {
             let .Repo { name, tab, path, .. } = s.place else { return [] }

@@ -172,6 +172,9 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                 push(mut v, "see", "See what's new", .Soft, true, .Since(true))
             }
         }
+        sync_card(s, d, card, mut v)
+        prune_card(s, d, card, mut v)
+        meta_card(s, d, card, inner, mut v)
         reviewers_card(s, card, mut v)
         stack_card(s, d, card, mut v)
         checks(s, d, card, mut v)
@@ -337,7 +340,11 @@ priv fn merge_panel(s: State, d: Detail, mut v: ui.View<Msg>) {
                     }
                 }
             }
+            words_part(s, busy, mut v)
             let block = s.merge_block()
+            if d.merge_state == "BEHIND" && s.can_sync() {
+                v.row("sync", ui.Box {}) { mut v => push(mut v, "up", if s.syncing { "Updating…" } else { "Update with ${d.base_ref}" }, .Soft, !s.syncing, .Sync { rebase: false }) }
+            }
             if !busy && !block.is_empty() { para(mut v, "block", block, 12.5, ui.FACE_REGULAR, AMBER) }
             if block.is_empty() && d.merge_state == "UNSTABLE" { para(mut v, "checks", "Some checks failed or are still running.", 12.5, ui.FACE_REGULAR, AMBER) }
             if s.draft_count() > 0 { para(mut v, "unsent", "You have ${plural(s.draft_count(), "comment")} here that you haven't sent.", 12.5, ui.FACE_REGULAR, AMBER) }
@@ -389,7 +396,7 @@ pub fn keycap(c: Cmd, mut v: ui.View<Msg>) {
 }
 
 priv fn pick_hint(from: From) -> str {
-    match from { .All => "Command, pull request or file", .Revs => "Branch or tag", .Files => "File", .Flows => "Workflow", .People => "Who should review this", .Base => "Compare with which branch, tag or commit", .Head => "Compare which branch, tag or commit" }
+    match from { .All => "Command, pull request or file", .Revs => "Branch or tag", .Files => "File", .Flows => "Workflow", .People => "Who should review this", .Labels => "Labels", .Assignees => "Assign to", .Base => "Compare with which branch, tag or commit", .Head => "Compare which branch, tag or commit" }
 }
 
 priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
@@ -417,7 +424,7 @@ priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
                 rule(mut v, "r")
                 v.col("list", ui.Box { pad: ui.Insets.all(6.0) }) { mut v =>
                     let wait = s.wants_files() && !s.on_diff() && s.page.tree_got.error.is_empty() && (s.page.tree.is_empty() || s.page.tree_got.busy)
-                    if picks.is_empty() { v.row("no", ui.Box { h: .Fixed(PICK_ROW_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say(mut v, "t", if wait { "Loading the files…" } else if p.from is .People && s.people_got.busy { "Loading who can review…" } else if p.from is .People && p.query.is_empty() { "Nobody else here can be asked" } else { "Nothing matches" }, 13.0, ui.FACE_REGULAR, FAINT) } }
+                    if picks.is_empty() { v.row("no", ui.Box { h: .Fixed(PICK_ROW_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say(mut v, "t", if wait { "Loading the files…" } else if (p.from is .People || p.from is .Assignees) && s.people_got.busy { "Loading people…" } else if p.from is .Labels && s.labels_got.busy { "Loading the labels…" } else if p.from is .Labels && p.query.is_empty() { "This repository has no labels" } else if p.from is .People && p.query.is_empty() { "Nobody else here can be asked" } else { "Nothing matches" }, 13.0, ui.FACE_REGULAR, FAINT) } }
                     for i in first..std.num.min(first + PICK_ROWS, picks.len()) {
                         let on = i == p.at
                         let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(10.0, 0.0), bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.3) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.36) } else { rgb(v, RAISED) }) })
@@ -425,6 +432,7 @@ priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
                             v.on_click(.RunPick(.Some(i)))
                             v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
                             if picks[i].icon is .Some(k) { file_icon(s, mut v, "i", k, 16.0) }
+                            if picks[i].tint is .Some(c) { dot(mut v, "c", c) }
                             let font = ui.Font.sized(12.0, ui.FACE_REGULAR)
                             // A long folder is cut before the name is.
                             let named = std.num.min<f32>(v.measure_text(picks[i].label, ui.Font.sized(13.5, ui.FACE_REGULAR)), w * 0.6)

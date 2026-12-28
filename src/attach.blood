@@ -154,7 +154,7 @@ pub fn State.att_at(s: State, c: u32) -> Option<(Att, Pic)> {
 pub fn State.unattach(mut s: State, c: u32) {
     let ch = std.text.from_scalar(c)
     let cols = s.box_cols()
-    if s.reviewing { s.summary.cut(ch, SUMMARY_COLS) } else { s.box.cut(ch, cols) }
+    if s.in_summary() { s.summary.cut(ch, SUMMARY_COLS) } else { s.box.cut(ch, cols) }
 }
 
 /// The review has a file that isn't there yet, in its summary or a line comment.
@@ -183,6 +183,7 @@ pub fn State.attach(mut s: State, files: Vec<Picked>, mut cmds: ui.Cmds<Msg>) {
     if files.is_empty() { return }
     if s.detail is .None { s.notice = "Open a pull request to attach files to it"; return }
     if !s.can_attach() { s.notice = "GitHub takes files only from people with write access to the repository"; return }
+    if s.merge_open { s.notice = "A commit message can't have files"; return }
     if if s.reviewing { s.submitting } else { s.sending } { return }
     if !s.reviewing && s.target is .None { s.open_box(.Talk, Edit {}, mut cmds) }
     for f in files {

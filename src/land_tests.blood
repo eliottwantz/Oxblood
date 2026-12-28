@@ -1,0 +1,123 @@
+namespace oxblood
+
+priv fn ready() -> State {
+    let s = opened("me")
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { title: "T", base_ref: "main", head_ref: "fix", mergeable: "MERGEABLE", can_sync: true, can_label: true, can_assign: true, ..d.clone() })
+    s.rules = DetailRepo { permission: .Some("WRITE"), can_squash: true, can_merge: true, can_rebase: true, repo_id: 42 }
+    s
+}
+const WORDS_OUT: str = "{\"data\":{\"node\":{\"squash_title\":\"T (#7)\",\"squash_body\":\"* one\\r\\n* two\",\"merge_title\":\"Merge pull request #7\",\"merge_body\":\"T\"}}}"
+
+test "the commit message follows the method until you change it" {
+    let s = ready()
+    send(mut s, [.StartMerge, .StartWords])
+    assert asked(s, .Words) == 1
+    hear(mut s, .Words, true, WORDS_OUT)
+    assert s.wording is .Some(w) && w.title == "T (#7)" && s.summary.text == "* one\n* two"
+    send(mut s, [.PickMethod(.Merge)])
+    assert s.wording is .Some(w) && w.title == "Merge pull request #7" && s.summary.text == "T"
+    send(mut s, [.PickMethod(.Squash), .WordTitle("Mine"), .Type(.SelectAll), .Type(.Backspace), .PickMethod(.Merge)])
+    assert s.wording is .Some(w) && w.title == "Mine" && s.summary.text.is_empty()
+    // What's typed goes to the message and not to a comment.
+    send(mut s, [.ConfirmMerge])
+    assert last_job(s).stdin == "{\"sha\":\"abc\",\"merge_method\":\"merge\",\"commit_title\":\"Mine\",\"commit_message\":\"\"}"
+    // It stays as it was sent.
+    send(mut s, [.Type(.Insert("late"))])
+    assert s.summary.text.is_empty() && s.box.text.is_empty()
+}
+
+test "a message nobody touched isn't sent, nor one the method can't have" {
+    let s = ready()
+    send(mut s, [.StartMerge, .ConfirmMerge])
+    assert !last_job(s).stdin.contains("commit_title")
+    let t = ready()
+    send(mut t, [.StartMerge, .StartWords])
+    hear(mut t, .Words, true, WORDS_OUT)
+    send(mut t, [.PickMethod(.Rebase), .ConfirmMerge])
+    assert !last_job(t).stdin.contains("commit_title")
+}
+
+test "typing in the merge window reaches its fields" {
+    let s = ready()
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    send(mut s, [.StartMerge, .StartWords])
+    hear(mut s, .Words, true, WORDS_OUT)
+    show(mut w, s)
+    w.input_with(mut s, .Focus { id: words_id() }, draw, on)
+    w.input_with(mut s, .Commit { text: "x" }, draw, on)
+    assert s.wording is .Some(a) && a.title.contains("x")
+    show(mut w, s)
+    w.input_with(mut s, .Focus { id: words_box_id() }, draw, on)
+    w.input_with(mut s, .Commit { text: "y" }, draw, on)
+    assert s.summary.text.contains("y")
+}
+
+test "updating the branch keeps the merge window and raises no alarm" {
+    let s = ready()
+    send(mut s, [.StartMerge, .Sync { rebase: false }, .Sync { rebase: true }])
+    assert asked(s, .Sync) == 1 && last_job(s).stdin.contains("updateMethod: MERGE") && last_job(s).stdin.contains("\"rev\":\"abc\"")
+    hear(mut s, .Sync, true, "{}")
+    let d = s.detail.clone() ?? Detail {}
+    hear(mut s, .Detail, true, std.json.encode(DetailReply { data: .Some(DetailData { repo: .Some(DetailRepo { pr: .Some(Detail { head: "def", can_sync: false, ..d.clone() }) }) }) }))
+    assert s.merge_open && s.notice.is_empty() && !s.syncing && !s.can_sync()
+    // Someone else's push still says so.
+    s.files_busy = false
+    hear(mut s, .Detail, true, std.json.encode(DetailReply { data: .Some(DetailData { repo: .Some(DetailRepo { pr: .Some(Detail { head: "123", ..d.clone() }) }) }) }))
+    assert !s.merge_open
+}
+
+test "only a merged branch that's still there can be deleted" {
+    let s = ready()
+    assert !s.can_prune()
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { state: "MERGED", can_prune: true, head_node: .Some(RefId { id: "REF" }), ..d.clone() })
+    send(mut s, [.Prune])
+    assert last_job(s).stdin.contains("deleteRef") && last_job(s).stdin.contains("REF")
+    hear(mut s, .Prune, true, "{}")
+    assert !s.can_prune() && s.notice == "Deleted fix on GitHub"
+}
+
+test "labels are picked in a row, and show at once" {
+    let s = ready()
+    send(mut s, [.PickIn(.Labels)])
+    reply(mut s, .Labels, "{\"name\":\"ui\",\"color\":\"ff0000\",\"description\":null}\n{\"name\":\"Bug/one\",\"color\":\"00ff00\",\"description\":\"Broken\"}\n")
+    assert labels(s.picks()) == ["Bug/one", "ui"] && s.picks()[0].tint == .Some(0x00FF00)
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .RunPick(.Some(0)), mut cmds)
+    assert s.picker is .Some(_) && cmds.len() == 1
+    let bug = s.picks()[0].msg.clone()
+    send(mut s, [bug])
+    assert last_job(s).stdin == "{\"labels\":[\"Bug/one\"]}" && s.picks()[0].note == "✓" && s.detail is .Some(d) && d.labels.nodes.len() == 1
+    let off = s.picks()[0].msg.clone()
+    send(mut s, [off])
+    assert last_job(s).args[3] == "repos/o/r/issues/7/labels/Bug%2Fone" && last_job(s).args[2] == "DELETE" && s.detail is .Some(d) && d.labels.nodes.is_empty()
+}
+
+test "someone is assigned and taken off" {
+    let s = ready()
+    s.people = [Person { login: "eve" }]
+    send(mut s, [.PickIn(.Assignees), .SetAssignee { who: "eve", on: true }])
+    assert last_job(s).stdin == "{\"assignees\":[\"eve\"]}" && s.detail is .Some(d) && d.assignees.nodes[0].login == "eve"
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { can_assign: false, ..d.clone() })
+    let n = s.outbox.len()
+    send(mut s, [.SetAssignee { who: "eve", on: false }])
+    assert s.outbox.len() == n
+}
+
+test "how far behind a branch is comes from GitHub, and only for the head on screen" {
+    let s = ready()
+    let d = s.detail.clone() ?? Detail {}
+    s.detail = .Some(Detail { can_sync: false, ..d.clone() })
+    assert !s.can_sync()
+    let gap = "{\"data\":{\"repo\":{\"base\":{\"compare\":{\"behind\":3}}}}}"
+    s.take_behind(Answer { call: .Behind, seq: s.seq, key: "abc", ok: true, out: gap, err: "" })
+    assert s.can_sync()
+    // Without push access to a fork, there's nothing to offer.
+    s.detail = .Some(Detail { can_sync: false, is_fork: true, author: .Some(Actor { login: "them" }), ..d.clone() })
+    assert !s.can_sync()
+    s.detail = .Some(Detail { can_sync: false, head: "def", ..d.clone() })
+    assert !s.can_sync()
+}

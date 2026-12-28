@@ -1,0 +1,172 @@
+/// A pull request's labels, who it's assigned to, and the issues it closes.
+namespace oxblood
+
+@derive(std.Json, Eq) pub struct Label { pub name: str = "", pub color: str = "", pub description: Option<str> = .None }
+@derive(std.Json) pub struct LabelList { pub nodes: Vec<Label> = [] }
+@derive(std.Json) pub struct ActorList { pub nodes: Vec<Actor> = [] }
+@derive(std.Json) pub struct Issue { pub number: u64 = 0, pub title: str = "", pub url: str = "", pub state: str = "", pub repo: RepoRef = RepoRef {} }
+@derive(std.Json) pub struct IssueList { pub total: u64 = 0, pub nodes: Vec<Issue> = [] }
+
+@derive(std.Json) priv struct NewLabels { pub labels: Vec<str> }
+@derive(std.Json) priv struct NewAssignees { pub assignees: Vec<str> }
+
+/// Every label of a repository, one to a line however many pages they came in.
+pub fn labels_job(repo: str) -> Job { read(Job { call: .Labels, seq: 0, args: ["api", "--paginate", "-q", ".[] | {name, color, description}", "repos/$repo/labels?per_page=100"] }) }
+
+// A refusal reads the page again, like for `Resolve`.
+priv fn label_job(pr: PrRef, seq: u64, name: str, on: bool) -> Job {
+    let base = "repos/${pr.repo}/issues/${pr.number}/labels"
+    if !on { return Job { call: .Resolve, seq, args: ["api", "--method", "DELETE", "$base/${enc_name(name)}"] } }
+    Job { call: .Resolve, seq, args: ["api", "--method", "POST", base, "--input", "-"], stdin: std.json.encode<NewLabels>(NewLabels { labels: [name.clone()] }) }
+}
+priv fn assign_job(pr: PrRef, seq: u64, who: str, on: bool) -> Job {
+    Job { call: .Resolve, seq, args: ["api", "--method", if on { "POST" } else { "DELETE" }, "repos/${pr.repo}/issues/${pr.number}/assignees", "--input", "-"], stdin: std.json.encode<NewAssignees>(NewAssignees { assignees: [who.clone()] }) }
+}
+/// One part of an address: a slash in a label's name isn't a new part.
+priv fn enc_name(s: str) -> str { enc_path(s).replace("/", "%2F") }
+
+pub fn State.take_labels(mut s: State, a: Answer) {
+    let all: Vec<Label> = []
+    for l in a.out.lines() { if !l.trim().is_empty() { all.push((std.json.decode<Label>(l) ?? { s.labels_got.error = UNREAD.clone(); return }).clone()) } }
+    all.sort_by { a, b => a.name.lower().cmp(b.name.lower()) }
+    s.labels = move all
+}
+
+priv fn put_label(mut d: Detail, l: Label, on: bool) {
+    d.labels.nodes.retain { x => x.name != l.name }
+    if on { d.labels.nodes.push(l.clone()); d.labels.nodes.sort_by { a, b => a.name.lower().cmp(b.name.lower()) } }
+}
+priv fn put_assignee(mut d: Detail, a: Actor, on: bool) {
+    d.assignees.nodes.retain { x => x.login != a.login }
+    if on { d.assignees.nodes.push(a.clone()) }
+}
+
+pub fn State.set_label(mut s: State, l: Label, on: bool) {
+    let .Some(pr) = s.pr.clone() else { return }
+    let .Some(d) = s.detail.clone() else { return }
+    if !d.can_label { return }
+    let next = d.clone()
+    put_label(mut next, l, on)
+    s.detail = .Some(move next)
+    put_label(mut s.whole, l, on)
+    s.outbox.push(label_job(pr, s.seq, l.name, on))
+}
+
+pub fn State.set_assignee(mut s: State, who: str, on: bool) {
+    let .Some(pr) = s.pr.clone() else { return }
+    let .Some(d) = s.detail.clone() else { return }
+    if !d.can_assign { return }
+    let a = Actor { login: who.clone() }
+    let next = d.clone()
+    put_assignee(mut next, a, on)
+    s.detail = .Some(move next)
+    put_assignee(mut s.whole, a, on)
+    s.outbox.push(assign_job(pr, s.seq, who, on))
+}
+
+pub fn State.label_picks(s: State, q: str) -> Vec<Cmd> {
+    let .Some(d) = s.detail else { return [] }
+    let all: Vec<Cmd> = []
+    for l in s.labels {
+        let on = false
+        for x in d.labels.nodes { if x.name == l.name { on = true } }
+        all.push(Cmd { label: l.name.clone(), note: if on { "✓" } else { (l.description ?? "").clone() }, tint: .Some(hex_color("#${l.color}")), msg: .SetLabel { label: l.clone(), on: !on } })
+    }
+    if q.is_empty() { all } else { ranked_picks(all, q) }
+}
+
+pub fn State.assignee_picks(s: State, q: str) -> Vec<Cmd> {
+    let .Some(d) = s.detail else { return [] }
+    let on: Vec<str> = [a.login.clone() for a in d.assignees.nodes]
+    let all: Vec<Cmd> = []
+    for x in on { if !([p.login.clone() for p in s.people]).contains(x) { all.push(Cmd { label: x.clone(), note: "✓", msg: .SetAssignee { who: x.clone(), on: false } }) } }
+    for p in s.people { all.push(Cmd { label: p.login.clone(), note: if on.contains(p.login) { "✓" } else { (p.name ?? "").clone() }, msg: .SetAssignee { who: p.login.clone(), on: !on.contains(p.login) } }) }
+    if q.is_empty() { return all }
+    let out = ranked_picks(all, q)
+    // Only the first 100 are listed.
+    if out.is_empty() && s.people.len() >= 100 && !q.contains(" ") { out.push(Cmd { label: "Assign $q", msg: .SetAssignee { who: q.clone(), on: true } }) }
+    out
+}
+
+priv fn label_chip(mut v: ui.View<Msg>, l: Label) {
+    let c = rgb(v, hex_color("#${l.color}"))
+    v.row(l.name, ui.Box { w: .Hug, gap: 6.0, align: .Center, style: v.style(ui.Style { bg: .Some(c.with_alpha(0.16)), border_w: 1.0, border: .Some(c.with_alpha(0.55)), pad: ui.Insets.xy(9.0, 3.0), corners: .Capsule }) }) { mut v =>
+        dot(mut v, "d", hex_color("#${l.color}"))
+        say(mut v, "t", l.name, 11.5, ui.FACE_MEDIUM, TEXT)
+    }
+}
+
+priv const HEAD_W: f32 = 84.0
+
+priv fn meta_row(mut v: ui.View<Msg>, key: str, title: str, edit: Option<(Msg, str)>, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { gap: 10.0, align: .Start }) { mut v =>
+        v.row("h", ui.Box { w: .Fixed(HEAD_W), h: .Fixed(24.0), align: .Center }) { mut v => say(mut v, "t", title, 12.5, ui.FACE_MEDIUM, MUTED) }
+        v.col("b", ui.Box { gap: 5.0 }) { mut v => body(mut v) }
+        if edit is .Some((msg, what)) {
+            symbol_button(mut v, "e", "pencil", what, true, msg.clone())
+        }
+    }
+}
+
+priv fn nothing(mut v: ui.View<Msg>) { v.row("no", ui.Box { h: .Fixed(24.0), align: .Center }) { mut v => say(mut v, "t", "None", 12.5, ui.FACE_REGULAR, FAINT) } }
+
+/// `inner` is the width inside the card.
+pub fn meta_card(s: State, d: Detail, card: ui.StyleId, inner: f32, mut v: ui.View<Msg>) {
+    let (ls, who, issues) = (d.labels.nodes.clone(), d.assignees.nodes.clone(), d.issues.nodes.clone())
+    if ls.is_empty() && who.is_empty() && issues.is_empty() && !d.can_label && !d.can_assign { return }
+    v.col("meta", ui.Box { max_w: 860.0, gap: 8.0, style: card }) { mut v =>
+        if ls.len() > 0 || d.can_label {
+            meta_row(mut v, "labels", "Labels", if d.can_label { .Some((Msg.PickIn(.Labels), "Edit labels")) } else { .None }) { mut v =>
+                if ls.is_empty() { nothing(mut v) }
+                for r in in_rows(mut v, [l.name.clone() for l in ls], inner - HEAD_W - 50.0) {
+                    v.row(ls[r[0]].name, ui.Box { gap: 6.0, h: .Fixed(24.0), align: .Center }) { mut v => for i in r { label_chip(mut v, ls[i]) } }
+                }
+            }
+        }
+        if who.len() > 0 || d.can_assign {
+            meta_row(mut v, "who", "Assignees", if d.can_assign { .Some((Msg.PickIn(.Assignees), "Assign someone")) } else { .None }) { mut v =>
+                if who.is_empty() { nothing(mut v) }
+                for r in in_rows(mut v, [a.login.clone() for a in who], inner - HEAD_W - 50.0) {
+                    v.row(who[r[0]].login, ui.Box { gap: 14.0, h: .Fixed(24.0), align: .Center }) { mut v =>
+                        for i in r {
+                            v.row(who[i].login, ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                                face(s, mut v, "f", who[i].login, 18.0)
+                                say(mut v, "n", who[i].login, 12.5, ui.FACE_MEDIUM, TEXT)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if issues.len() > 0 {
+            meta_row(mut v, "issues", if d.state == "MERGED" { "Closed" } else { "Closes" }, .None) { mut v =>
+                for i in 0..issues.len() {
+                    let x = issues[i]
+                    v.row_ix(i, ui.Box { h: .Fixed(24.0), gap: 7.0, align: .Center, style: v.style(ui.Style { radius: 6.0, pad: ui.Insets.xy(5.0, 0.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)) }) }) { mut v =>
+                        v.on_click(.OpenUrl(x.url.clone()))
+                        icon(mut v, "i", if x.state == "CLOSED" { "checkmark.circle" } else { "circle.dotted" }, 12.0, if x.state == "CLOSED" { VIOLET } else { GREEN })
+                        say(mut v, "n", if x.repo.name == s.pr_repo() { "#${x.number}" } else { "${x.repo.name}#${x.number}" }, 12.0, ui.FACE_REGULAR, MUTED)
+                        clipped(mut v, "t", x.title, std.num.max<f32>(inner - HEAD_W - 200.0, 80.0), 12.5, ui.FACE_REGULAR, LINK)
+                    }
+                    tip(mut v, "Open the issue on GitHub", "")
+                }
+                if d.issues.total > issues.len() { say(mut v, "more", "and ${d.issues.total - issues.len()} more", 12.0, ui.FACE_REGULAR, FAINT) }
+            }
+        }
+    }
+}
+
+/// Which names go on each line of `w` points.
+priv fn in_rows(mut v: ui.View<Msg>, names: Vec<str>, w: f32) -> Vec<Vec<u64>> {
+    let rows: Vec<Vec<u64>> = []
+    let line: Vec<u64> = []
+    let used: f32 = 0.0
+    for i in 0..names.len() {
+        let need = v.measure_text(names[i], ui.Font.sized(12.5, ui.FACE_MEDIUM)) + 40.0
+        if used + need > w && line.len() > 0 { rows.push(move line); line = []; used = 0.0 }
+        line.push(i)
+        used += need
+    }
+    if line.len() > 0 { rows.push(move line) }
+    rows
+}

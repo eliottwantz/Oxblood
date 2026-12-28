@@ -119,7 +119,7 @@ priv fn step(
             if oxblood.Mac.paste() == 1 { oxblood.update(mut s, .Attach(picked_files()), mut cmds) } else if ui.engine.host_clipboard_read(host) is .Some(t) { oxblood.update(mut s, .Type(.Insert(t.replace("\r\n", "\n"))), mut cmds) }
         }
         .Copy { cut } => {
-            let picked = s.written(if s.reviewing { s.summary.selected() } else { s.box.selected() })
+            let picked = s.written(if s.in_summary() { s.summary.selected() } else { s.box.selected() })
             // The box can have the keyboard while the selection is in the code.
             if picked.is_empty() && !cut { step(mut s, .CopyPicked, mut cmds, host, jobs, answers, path, prefs, cache); return }
             if !picked.is_empty() && ui.engine.host_clipboard_write(host, picked) && cut { oxblood.update(mut s, .Type(.Insert("")), mut cmds) }

@@ -13,6 +13,8 @@ pub struct Cmd {
     pub gap: bool = false
     /// A file's icon, from `icon_of`.
     pub icon: Option<u64> = .None
+    /// A dot of this color.
+    pub tint: Option<u32> = .None
 }
 
 /// The command picker: what's typed, the picked row, and how far the list has scrolled in points.
@@ -27,7 +29,9 @@ pub struct Picker {
 
 /// What the picker looks through.
 @derive(Copy, Eq, Show)
-pub enum From { All, Revs, Files, Flows, People, Base, Head }
+pub enum From { All, Revs, Files, Flows, People, Base, Head, Labels, Assignees }
+/// Picking one leaves the picker open for more.
+pub fn From.stays(f: From) -> bool { f is .Labels || f is .Assignees }
 
 pub struct Menu { pub x: f32, pub y: f32, pub items: Vec<Cmd>, pub at: Option<u64> = .None }
 
@@ -160,6 +164,10 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
                 out.push(Cmd { label: "Previous open conversation", key: shift('u'), msg: .StepThread { down: false } })
             }
             if s.can_ask() { out.push(Cmd { label: "Ask someone to review", key: plain('a'), msg: .PickIn(.People) }) }
+            if d.can_label { out.push(Cmd { label: "Edit labels", key: plain('l'), msg: .PickIn(.Labels) }) }
+            if d.can_assign { out.push(Cmd { label: "Assign someone", key: shift('a'), msg: .PickIn(.Assignees) }) }
+            if s.can_sync() { out.push(Cmd { label: "Update the branch with ${d.base_ref}", msg: .Sync { rebase: false } }) }
+            if s.can_prune() { out.push(Cmd { label: "Delete the branch on GitHub", msg: .Prune }) }
             if s.reviewed_at() is .Some(_) { out.push(Cmd { label: if s.since.on { "Show all changes" } else { "Show only what's new since your review" }, key: plain('n'), msg: .Since(!s.since.on) }) }
             out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
             out.push(Cmd { label: "Next file", key: plain('j'), msg: .StepFile { down: true } })
@@ -390,7 +398,7 @@ pub fn State.menu_items(s: State, on: Spot) -> Vec<Cmd> {
         .Said(c) => out = s.said_items(c)
         .Smile(c) => out = smile_items(c)
         .TextBox => {
-            let picked = if s.reviewing { s.summary.selected() } else { s.box.selected() }
+            let picked = if s.in_summary() { s.summary.selected() } else { s.box.selected() }
             if !picked.is_empty() {
                 out.push(Cmd { label: "Cut", key: cmd('x'), msg: .Copy { cut: true } })
                 out.push(Cmd { label: "Copy", key: cmd('c'), msg: .Copy { cut: false } })

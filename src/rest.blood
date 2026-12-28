@@ -46,6 +46,7 @@ pub fn State.take_detail(mut s: State, d: Detail, kept: bool) {
     s.rest = []
     s.rest_error = ""
     s.whole = d.clone()
+    if d.state == "OPEN" && s.pr is .Some(pr) { s.outbox.push(behind_job(pr, d, s.seq)) }
     s.want_more(.Threads, "", d.threads.page)
     s.want_more(.Comments, "", d.comments.page)
     s.want_more(.Reviews, "", d.reviews.page)

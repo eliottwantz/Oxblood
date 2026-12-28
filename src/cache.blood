@@ -11,7 +11,7 @@ const CACHE_SIZE: u64 = 300_000_000
 /// Answers worth finding again after a restart. Files, logs and runs aren't among them: they're
 /// many, and quick to fetch.
 pub fn Call.is_saved(c: Call) -> bool {
-    c is .Inbox || c is .Detail || c is .Files || c is .Diff || c is .Pulls || c is .Repos || c is .Info || c is .Folk || c is .News || c is .Commits || c is .CommitInfo || c is .CommitFiles || c is .PrCommits || c is .People || c is .Compare || c is .Blame
+    c is .Inbox || c is .Detail || c is .Files || c is .Diff || c is .Pulls || c is .Repos || c is .Info || c is .Folk || c is .News || c is .Commits || c is .CommitInfo || c is .CommitFiles || c is .PrCommits || c is .People || c is .Labels || c is .Compare || c is .Blame
 }
 
 priv fn name_for(key: str) -> str { std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(key))) }
