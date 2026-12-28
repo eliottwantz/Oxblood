@@ -330,6 +330,7 @@ priv fn State.row_items(s: State, r: u64) -> Vec<Cmd> {
                 for x in s.said_items(said_line(c)) { out.push(x.clone()) }
             }
         }
+        .Hint(h) => out = s.hint_items(h)
         .Draft(k) => {
             let .Some(i) = s.draft_set() else { return [] }
             if k >= s.book.sets[i].comments.len() { return [] }

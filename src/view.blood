@@ -287,6 +287,7 @@ priv fn checks(s: State, d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
                 v.space()
                 if !note.is_empty() { say(mut v, "n", note, 11.5, ui.FACE_REGULAR, color) }
             }
+            if o.0 == 0 { hint_list(s, c.name, std.num.min<f32>(s.w - s.side_w() - 72.0, 828.0), mut v) }
         }
     }
 }

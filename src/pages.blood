@@ -655,6 +655,7 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
         .PrCommits => if s.pr_commits.got.settle(a, why) || s.pr_commits.more.settle(a, why) { s.take_pr_commits(a) }
         .Since => if s.since.got.settle(a, why) { s.take_since(a) }
         .People => if s.people_got.settle(a, why) { s.take_people(a) }
+        .Root => if s.root_got.settle(a, why) { s.take_root(a) }
         .Plan => if s.cmp.plan_got.settle(a, why) { s.take_plan(a) }
         .Labels => if s.labels_got.settle(a, why) { s.take_labels(a) }
         .Compare => if s.cmp.got.settle(a, why) { s.take_compare(a, same) }

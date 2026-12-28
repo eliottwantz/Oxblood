@@ -67,6 +67,8 @@ pub enum Row {
     Pair { left: u64, lf: u64, lt: u64, right: u64, rf: u64, rt: u64, first: bool }
     Thread(u64)
     Draft(u64)
+    /// What a check says, by its place in `State.hints`.
+    Hint(u64)
 }
 
 /// What the comment box is for.
@@ -185,6 +187,7 @@ pub enum Msg {
     ReplyTo(str)
     Resolve { thread: str, resolved: bool }
     ToggleThread(str)
+    GoToHint(u64)
     GoToThread(u64)
     StartReview
     CancelReview
@@ -357,6 +360,14 @@ pub struct State {
     pub verdict: Verdict = .Comment
     pub submitting: bool = false
     pub review_error: str = ""
+
+    /// What the checks say about lines, and the head and checks it was asked for.
+    pub hints: Vec<Hint> = []
+    pub hints_of: str = ""
+    /// The commit the pull request's changes start from, asked for with the head `root_of`.
+    pub root: str = ""
+    pub root_of: str = ""
+    pub root_got: Fetch = Fetch {}
 
     /// How the repository merges, from the same answer as `detail`.
     pub rules: DetailRepo = DetailRepo {}
@@ -811,6 +822,13 @@ pub fn State.relist(mut s: State, top: bool) {
                 placed[t] = true
             }
         }
+        let told: Vec<bool> = Vec.filled(s.hints.len(), false)
+        for h in 0..s.hints.len() {
+            if s.hints[h].path != path { told[h] = true; continue }
+            let here = false
+            for l in s.files[s.file].lines { if l.holds(.Right, s.hints[h].line) { here = true } }
+            if !here { rows.push(.Hint(h)); heights.push(s.hint_h(s.hints[h])); told[h] = true }
+        }
         let drafts: Vec<Draft> = if s.draft_set() is .Some(i) { s.book.sets[i].comments.clone() } else { [] }
         let split = s.is_split()
         let plan: Vec<(u64, u64)> = if split { pair_lines(s.files[s.file].lines) } else { [(i, NO_LINE) for i in 0..s.files[s.file].lines.len()] }
@@ -837,6 +855,13 @@ pub fn State.relist(mut s: State, top: bool) {
                 }
             }
             let other = if right == NO_LINE { l.clone() } else { s.files[s.file].lines[right].clone() }
+            for h in 0..s.hints.len() {
+                let n = s.hints[h].line
+                if told[h] || !(l.holds(.Right, n) || other.holds(.Right, n)) { continue }
+                rows.push(.Hint(h))
+                heights.push(s.hint_h(s.hints[h]))
+                told[h] = true
+            }
             for t in 0..threads.len() {
                 let side = Side.from_wire(threads[t].side)
                 let n = threads[t].line ?? 0
@@ -862,6 +887,7 @@ pub fn State.relist(mut s: State, top: bool) {
     s.heights = move heights
     s.hover = .None
     let _ = s.list.scroll_to(keep)
+    if s.pic_pair() is .Some(_) { s.need_root(); s.sync_pics() }
 }
 
 /// Scrolls so that `row` is on screen.
@@ -916,6 +942,9 @@ pub fn State.close_pr(mut s: State) {
     s.titling = .None
     s.title_busy = false
     s.step_at = .None
+    s.hints = []
+    s.hints_of = ""
+    s.root_of = ""
     s.rest = []
     s.rest_error = ""
     s.all_checks = false
@@ -1342,6 +1371,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if s.open_threads.contains(id) { s.open_threads.retain { x => x != id } } else { s.open_threads.push(id.clone()) }
             s.relist(false)
         }
+        .GoToHint(ix) => s.go_to_hint(ix, mut cmds)
         .GoToThread(ix) => {
             let .Some(d) = s.detail else { return }
             if ix >= d.threads.nodes.len() { return }
@@ -1584,7 +1614,7 @@ pub fn answer(mut s: State, a: Answer, mut cmds: ui.Cmds<Msg>) {
 /// `same` means it says what an earlier answer already did.
 pub fn State.take(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
     s.take_in(a, same, mut cmds)
-    if a.call is .Detail || a.call is .More || a.call is .Blob || a.call is .Releases || a.call is .Tags { s.sync_pics() }
+    if a.call is .Detail || a.call is .More || a.call is .Blob || a.call is .Releases || a.call is .Tags || a.call is .Info || a.call is .Tree || a.call is .Level || a.call is .Compare || a.call is .CommitInfo { s.sync_pics() }
 }
 
 priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
@@ -1777,6 +1807,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
         }
         .Retitle => s.take_title(a, why)
         .Create => s.take_made(a, why, mut cmds)
+        .Hints => s.take_hints(a)
         .Behind => s.take_behind(a)
         .Words => s.take_words(a, why, mut cmds)
         .Sync => s.take_sync(a, why, mut cmds)

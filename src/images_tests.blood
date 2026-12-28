@@ -1,0 +1,53 @@
+namespace oxblood
+
+const HINTS_OUT: str = "{\"data\":{\"node\":{\"commits\":{\"nodes\":[{\"commit\":{\"rollup\":{\"contexts\":{\"nodes\":[{},{\"name\":\"test\",\"url\":\"https://github.com/o/r/actions/runs/1/job/2\",\"notes\":{\"nodes\":[{\"path\":\"a.txt\",\"level\":\"FAILURE\",\"title\":null,\"message\":\"boom\\nat x\",\"at\":{\"end\":{\"line\":2}}},{\"path\":\"a.txt\",\"level\":\"WARNING\",\"message\":\"far\",\"at\":{\"end\":{\"line\":90}}},{\"path\":\".github\",\"level\":\"FAILURE\",\"message\":\"Process completed with exit code 1.\",\"at\":{\"end\":{\"line\":1}}}]}},{\"name\":\"test 2\",\"notes\":{\"nodes\":[{\"path\":\"a.txt\",\"level\":\"FAILURE\",\"message\":\"boom\\nat x\",\"at\":{\"end\":{\"line\":2}}}]}}]}}}}]}}}}"
+
+priv fn failing() -> State {
+    let s = opened("them")
+    let d = s.detail.clone() ?? Detail {}
+    let c = Check { id: "C", name: "test", status: "COMPLETED", conclusion: .Some("FAILURE") }
+    let next = Detail { commits: HeadCommits { nodes: [HeadCommitNode { commit: HeadCommit { rollup: .Some(HeadRollup { state: "FAILURE", contexts: Checks { total: 1, nodes: [c] } }) } }] }, ..d.clone() }
+    s.take_detail(next, false)
+    s
+}
+
+test "what a check says sits under its line, once" {
+    let s = failing()
+    assert asked(s, .Hints) == 1
+    let of = s.hints_of.clone()
+    s.take_hints(Answer { call: .Hints, seq: s.seq, key: move of, ok: true, out: HINTS_OUT.clone(), err: "" })
+    send(mut s, [.PickFile(0)])
+    // One for a line the diff doesn't have comes first.
+    assert s.hints.len() == 3 && s.rows[0] == Row.Hint(1) && s.hint_mark("a.txt") == .Some(RED) && s.hint_mark("b.txt") is .None
+    let at: u64 = 0
+    for r in 0..s.rows.len() { if s.rows[r] == Row.Hint(0) { at = r } }
+    assert s.rows[at - 1] is .Code { line: 3, .. } && copied(s.menu_items(.Row(at)), "Copy message") == "boom\nat x"
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    // The same checks aren't asked about again.
+    let d = s.detail.clone() ?? Detail {}
+    s.take_detail(d, false)
+    assert asked(s, .Hints) == 1
+    send(mut s, [.PickFile(1), .GoToHint(0)])
+    assert s.file == 0
+}
+
+test "a changed image is read on both sides of the change" {
+    let s = opened("them")
+    let d = s.detail.clone() ?? Detail {}
+    s.detail = .Some(Detail { base_ref: "main", ..d.clone() })
+    s.files = [File { path: "new/a b.PNG", old_path: "old.png", status: "renamed" }, File { path: "x.png", status: "added" }, File { path: "x.bin", status: "added" }]
+    send(mut s, [.PickFile(0)])
+    assert asked(s, .Root) == 1 && last_job(s).call is .Picture && last_job(s).key == "repos/o/r/contents/new/a%20b.PNG?ref=abc"
+    reply(mut s, .Root, "{\"sha\":\"ba5e\"}")
+    assert last_job(s).key == "repos/o/r/contents/old.png?ref=ba5e" && s.pic_pair() is .Some((.Some(_), .Some(_)))
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    send(mut s, [.PickFile(1)])
+    assert s.pic_pair() is .Some((.None, .Some(_))) && asked(s, .Root) == 1
+    show(mut w, s)
+    send(mut s, [.PickFile(2)])
+    assert s.pic_pair() is .None
+}

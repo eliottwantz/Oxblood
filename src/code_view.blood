@@ -157,6 +157,7 @@ priv fn content(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
     let p = s.page
     if !p.got.error.is_empty() { blank(p.got, "", mut v); return }
     if p.commit is .None || p.tree_of.is_empty() { blank(if p.tree_got.key.is_empty() { p.got } else { p.tree_got }, "", mut v); return }
+    if s.page_pic() is .Some(k) { one_image(s, k, s.code_w(), s.file_h(), mut v); return }
     if !p.no_text.is_empty() {
         v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
             say(mut v, "t", p.no_text, 13.0, ui.FACE_REGULAR, MUTED)

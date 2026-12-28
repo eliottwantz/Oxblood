@@ -18,6 +18,8 @@ pub struct ComparePage {
     pub total: u64 = 0
     pub ahead: u64 = 0
     pub behind: u64 = 0
+    /// The commit both have, which the changes start from.
+    pub root: str = ""
     /// The oldest commit's whole message.
     pub message: str = ""
     /// The open pull request these two have, and what a new one's description starts from.
@@ -60,6 +62,7 @@ pub fn State.take_compare(mut s: State, a: Answer, same: bool) {
     s.cmp.total = got.total_commits
     s.cmp.ahead = got.ahead_by
     s.cmp.behind = got.behind_by
+    s.cmp.root = got.merge_base_commit.sha.clone()
     s.cmp.list = []
     s.cmp.message = if got.commits.is_empty() { "" } else { got.commits[0].commit.message.clone() }
     for c in got.commits {

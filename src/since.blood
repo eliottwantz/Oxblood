@@ -14,7 +14,7 @@ namespace oxblood
 /// `more` fetches the commits before the ones in `list`.
 pub struct PrCommits { pub got: Fetch = Fetch {}, pub more: Fetch = Fetch {}, pub list: Vec<Commit> = [], pub total: u64 = 0 }
 
-@derive(std.Json) pub struct CompareReply { pub status: str = "", pub total_commits: u64 = 0, pub ahead_by: u64 = 0, pub behind_by: u64 = 0, pub files: Vec<FileWire> = [], pub commits: Vec<RestCommit> = [] }
+@derive(std.Json) pub struct CompareReply { pub status: str = "", pub total_commits: u64 = 0, pub ahead_by: u64 = 0, pub behind_by: u64 = 0, pub files: Vec<FileWire> = [], pub commits: Vec<RestCommit> = [], pub merge_base_commit: RestCommit = RestCommit {} }
 
 /// What's new since your review. While it's on, `State.files` holds only that, and `full` the rest.
 pub struct Since {

@@ -47,10 +47,13 @@ priv fn file_list(s: State, mut v: ui.View<Msg>) {
                     v.on_click(.PickFile(i))
                     if s.files[i].viewed { say(mut v, "m", "✓", 12.0, ui.FACE_BOLD, FAINT) } else { say(mut v, "m", mark, 11.0, ui.FACE_BOLD, color) }
                     file_icon(s, mut v, "i", icon_of(name), 16.0)
+                    let hint = s.hint_mark(s.files[i].path)
+                    let room = FILES_W - (if hint is .None { 105.0 } else { 128.0 })
                     v.col("p", ui.Box { gap: 1.0 }) { mut v =>
-                        clipped(mut v, "name", name, FILES_W - 105.0, 12.5, ui.FACE_MEDIUM, if s.files[i].viewed { FAINT } else { TEXT })
-                        if !dir.is_empty() { clipped(mut v, "dir", dir, FILES_W - 105.0, 11.0, ui.FACE_REGULAR, FAINT) }
+                        clipped(mut v, "name", name, room, 12.5, ui.FACE_MEDIUM, if s.files[i].viewed { FAINT } else { TEXT })
+                        if !dir.is_empty() { clipped(mut v, "dir", dir, room, 11.0, ui.FACE_REGULAR, FAINT) }
                     }
+                    if hint is .Some(c) { icon(mut v, "hint", "exclamationmark.triangle.fill", 11.0, c) }
                     if notes > 0 { pill(mut v, "notes", "$notes", RED) }
                 }
                 menu_on(mut v, .File(i))
@@ -222,6 +225,7 @@ priv fn diff_list(s: State, mut v: ui.View<Msg>) {
                     .Code { line, from, to, first } => code_row(s, r, line, from, to, first, g, mut v)
                     .Pair { .. } => pair_row(s, r, s.rows[r], g, mut v)
                     .Thread(t) => if s.detail is .Some(d) { if t < d.threads.nodes.len() { thread_row(s, r, d.threads.nodes[t], mut v) } }
+                    .Hint(h) => if h < s.hints.len() { hint_row(s, r, s.hints[h], mut v) }
                     .Draft(k) => if s.draft_set() is .Some(i) { if k < s.book.sets[i].comments.len() { draft_row(s, r, k, s.book.sets[i].comments[k], mut v) } }
                 }
             }
@@ -327,7 +331,7 @@ pub fn files_tab(s: State, mut v: ui.View<Msg>) {
                 }
                 push(mut v, "seen", if f.viewed { "✓ Viewed" } else { "Mark viewed" }, if f.viewed { .Quiet } else { .Soft }, s.detail is .Some(_), .ToggleViewed)
             }
-            if f.patch is .None && s.rows.is_empty() {
+            if s.rows.is_empty() && s.pic_pair() is .Some((was, now)) { image_diff(s, was, now, mut v) } else if f.patch is .None && s.rows.is_empty() {
                 v.col("nopatch", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
                     if f.is_left_out() && s.since.on {
                         say(mut v, "t", "This change is too large to show by itself", 13.0, ui.FACE_REGULAR, MUTED)

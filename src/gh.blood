@@ -7,7 +7,7 @@ namespace oxblood
 pub enum Call {
     Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open, Diff, Merge, Status
     Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar, Picture, Folk, News, Commits, CommitInfo, CommitFiles, Update
-    PrCommits, Since, People, Talk, Ask, Compare, Blame, Watch, Upload, More, Drop, Retitle, Words, Sync, Prune, Labels, Behind, Plan, Create
+    PrCommits, Since, People, Talk, Ask, Compare, Blame, Watch, Upload, More, Drop, Retitle, Words, Sync, Prune, Labels, Behind, Plan, Create, Hints, Root
 }
 
 /// One command for a worker. `seq` names the pull request view it belongs to, so an answer that

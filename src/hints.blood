@@ -1,0 +1,148 @@
+/// What the checks have to say about lines of the open pull request, which GitHub calls annotations.
+namespace oxblood
+
+@derive(std.Json, Copy) priv struct HintEnd { pub line: u64 = 0 }
+@derive(std.Json, Copy) priv struct HintSpan { pub end: HintEnd = HintEnd {} }
+@derive(std.Json) priv struct HintWire { pub path: str = "", pub level: str = "", pub title: Option<str> = .None, pub message: str = "", pub at: HintSpan = HintSpan {} }
+@derive(std.Json) priv struct HintList { pub nodes: Vec<HintWire> = [] }
+/// An old-style status has none of these.
+@derive(std.Json) priv struct HintCheck { pub name: str = "", pub url: Option<str> = .None, pub notes: Option<HintList> = .None }
+@derive(std.Json) priv struct HintChecks { pub nodes: Vec<HintCheck> = [] }
+@derive(std.Json) priv struct HintRollup { pub contexts: HintChecks = HintChecks {} }
+@derive(std.Json) priv struct HintCommit { pub rollup: Option<HintRollup> = .None }
+@derive(std.Json) priv struct HintCommitNode { pub commit: HintCommit = HintCommit {} }
+@derive(std.Json) priv struct HintCommits { pub nodes: Vec<HintCommitNode> = [] }
+@derive(std.Json) priv struct HintPr { pub commits: HintCommits = HintCommits {} }
+@derive(std.Json) priv struct HintNode { pub node: Option<HintPr> = .None }
+@derive(std.Json) priv struct HintReply { pub data: Option<HintNode> = .None }
+
+/// One message about a line of the head commit. `check` is the first check that said it.
+pub struct Hint { pub path: str, pub line: u64, pub level: str, pub title: str, pub text: str, pub check: str, pub url: str }
+
+const HINT_ROWS: u64 = 12
+const HINT_LINE_H: f32 = 17.0
+
+priv const HINTS: str = "query($$id: ID!) { node(id: $$id) { ... on PullRequest { commits(last: 1) { nodes { commit { rollup: statusCheckRollup { contexts(first: 100) { nodes { ... on CheckRun { name url: detailsUrl notes: annotations(first: 50) { nodes { path level: annotationLevel title message at: location { end { line } } } } } } } } } } } } } }"
+
+/// Asks again only when the head commit or how its checks went has changed.
+pub fn State.need_hints(mut s: State, d: Detail) {
+    let of = d.head.clone()
+    let done = false
+    for c in d.commits.checks().nodes { if c.conclusion is .Some(x) { of.push(" ${c.id}$x"); done = true } }
+    if of == s.hints_of { return }
+    if !s.hints_of.starts_with(d.head) { s.hints = [] }
+    s.hints_of = of.clone()
+    if done { s.outbox.push(Job { key: move of, ..graphql(.Hints, s.seq, HINTS.clone(), Vars { id: d.id.clone() }) }) }
+}
+
+pub fn State.take_hints(mut s: State, a: Answer) {
+    if a.seq != s.seq || a.key != s.hints_of { return }
+    let got = std.json.decode<HintReply>(a.out) ?? HintReply {}
+    let .Some(HintNode { node: .Some(p) }) = got.data else {
+        // The next reload tries again.
+        s.hints_of = ""
+        return
+    }
+    let out: Vec<Hint> = []
+    let seen: Map<str, bool> = Map.new()
+    for n in p.commits.nodes {
+        let .Some(r) = n.commit.rollup else { continue }
+        for c in r.contexts.nodes {
+            let .Some(l) = c.notes else { continue }
+            for h in l.nodes {
+                let text = h.message.replace("\r", "").trim()
+                // The same test often fails on several systems.
+                let key = "${h.path}:${h.at.end.line} $text"
+                if text.is_empty() || seen.lookup(key) is .Some(_) { continue }
+                seen.insert(key, true)
+                out.push(Hint { path: h.path.clone(), line: h.at.end.line, level: h.level.clone(), title: (h.title ?? "").clone(), text: move text, check: c.name.clone(), url: (c.url ?? "").clone() })
+            }
+        }
+    }
+    s.hints = move out
+    s.relist(false)
+}
+
+pub fn Hint.color(h: Hint) -> u32 { match h.level { "FAILURE" => RED, "WARNING" => AMBER, _ => LINK } }
+
+/// The worst that's said about a file.
+pub fn State.hint_mark(s: State, path: str) -> Option<u32> {
+    let out: Option<u32> = .None
+    for h in s.hints { if h.path == path { if h.level == "FAILURE" { return .Some(RED) }; if h.level == "WARNING" { out = .Some(AMBER) } else if out is .None { out = .Some(h.color()) } } }
+    out
+}
+
+/// The message as it's drawn: cut into lines, and not too many.
+priv fn State.hint_lines(s: State, h: Hint) -> Vec<str> {
+    let cols = std.num.max<u64>(((s.note_w() - 34.0) / MONO_W).to_u64(), 10)
+    let out: Vec<str> = []
+    for l in h.text.lines() {
+        let t = l.replace("\t", "    ")
+        for (a, b) in wrap_cols(t, 0, t.len(), cols) {
+            if out.len() == HINT_ROWS { out.push("…"); return out }
+            out.push(t[a..b].clone())
+        }
+    }
+    out
+}
+
+pub fn State.hint_h(s: State, h: Hint) -> f32 { 8.0 + 16.0 + 24.0 + s.hint_lines(h).len().to_f32() * HINT_LINE_H }
+
+pub fn hint_row(s: State, r: u64, h: Hint, mut v: ui.View<Msg>) {
+    let all = s.hint_h(h)
+    v.col_ix(r, ui.Box { h: .Fixed(all), pad: ui.Insets { left: 56.0, top: 4.0, right: 16.0, bottom: 4.0 } }) { mut v =>
+        let c = rgb(v, h.color())
+        let st = v.style(ui.Style { bg: .Some(ui.Color.over_srgb(rgb(v, RAISED), c, 0.08)), border_w: 1.0, border: .Some(c.with_alpha(0.55)), radius: 9.0, pad: ui.Insets.xy(12.0, 8.0), clip_children: true })
+        v.col("card", ui.Box { w: .Fixed(s.note_w()), h: .Fixed(all - 8.0), style: st }) { mut v =>
+            v.row("h", ui.Box { h: .Fixed(24.0), gap: 7.0, align: .Center }) { mut v =>
+                icon(mut v, "i", if h.level == "FAILURE" { "xmark.circle.fill" } else if h.level == "WARNING" { "exclamationmark.triangle.fill" } else { "info.circle.fill" }, 12.0, h.color())
+                clipped(mut v, "n", if h.title.is_empty() { h.check } else { h.title }, s.note_w() * 0.55, 12.0, ui.FACE_SEMIBOLD, TEXT)
+                if !h.title.is_empty() { clipped(mut v, "c", h.check, s.note_w() * 0.25, 11.0, ui.FACE_REGULAR, FAINT) }
+                v.space()
+                if !h.url.is_empty() { push(mut v, "go", "See check", .Quiet, true, link_msg(h.url, .None) ?? .OpenUrl(h.url.clone())) }
+            }
+            let mono = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MONO), color: .Some(rgb(v, 0xD9CFE0)), skip_text_measure: true })
+            let lines = s.hint_lines(h)
+            for i in 0..lines.len() { v.row_ix(i, ui.Box { h: .Fixed(HINT_LINE_H) }) { mut v => v.text_box("t", lines[i], .Fill, .Fixed(HINT_LINE_H), mono) } }
+        }
+    }
+}
+
+/// The first messages of a failed check, under it on Overview.
+pub fn hint_list(s: State, check: str, w: f32, mut v: ui.View<Msg>) {
+    let n: u64 = 0
+    for i in 0..s.hints.len() {
+        let h = s.hints[i]
+        // Every failed job says that it failed.
+        if h.check != check || h.level != "FAILURE" || (h.path == ".github" && h.text.starts_with("Process completed")) { continue }
+        n += 1
+        if n > 3 { continue }
+        let place: str = if h.path == ".github" { "" } else if h.line > 0 { "${split_path(h.path).0}:${h.line}  " } else { "${split_path(h.path).0}  " }
+        v.row("hint$i", ui.Box { h: .Fixed(24.0), align: .Center, style: v.style(ui.Style { radius: 6.0, pad: ui.Insets { left: 31.0, right: 8.0 }, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)) }) }) { mut v =>
+            v.on_click(.GoToHint(i))
+            clipped(mut v, "t", "$place${first_line(h.text)}", w - 50.0, 11.5, ui.FACE_MONO, MUTED)
+        }
+    }
+    if n > 3 { v.row("more", ui.Box { pad: ui.Insets { left: 31.0 } }) { mut v => say(mut v, "t", "and ${n - 3} more", 11.5, ui.FACE_REGULAR, FAINT) } }
+}
+
+/// Opens the line a message is about, or its check when that file isn't in the pull request.
+pub fn State.go_to_hint(mut s: State, ix: u64, mut cmds: ui.Cmds<Msg>) {
+    if ix >= s.hints.len() { return }
+    let h = s.hints[ix].clone()
+    for i in 0..s.files.len() {
+        if s.files[i].path != h.path { continue }
+        s.pick_file(i)
+        for r in 0..s.rows.len() { if s.rows[r] == Row.Hint(ix) { s.reveal(r) } }
+        return
+    }
+    if !h.url.is_empty() { cmds.send(link_msg(h.url, .None) ?? .OpenUrl(h.url.clone())) }
+}
+
+pub fn State.hint_items(s: State, ix: u64) -> Vec<Cmd> {
+    if ix >= s.hints.len() { return [] }
+    let h = s.hints[ix]
+    let out: Vec<Cmd> = [copy("Copy message", "the message", h.text.clone())]
+    if !h.url.is_empty() { out.push(Cmd { label: "See check", msg: link_msg(h.url, .None) ?? .OpenUrl(h.url.clone()) }) }
+    out
+}

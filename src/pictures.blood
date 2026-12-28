@@ -43,7 +43,7 @@ pub fn pic_key(url: str, base: Option<LinkBase>) -> Option<str> {
     if parts[2] == "blob" || parts[2] == "raw" { .Some(contents(repo, parts[3], join_from(parts, 4))) } else { .None }
 }
 
-priv fn contents(repo: str, rev: str, path: str) -> str { "repos/$repo/contents/${enc_path(path)}${if rev.is_empty() { "" } else { "?ref=${enc_path(rev)}" }}" }
+pub fn contents(repo: str, rev: str, path: str) -> str { "repos/$repo/contents/${enc_path(path)}${if rev.is_empty() { "" } else { "?ref=${enc_path(rev)}" }}" }
 
 pub fn pic_job(key: str) -> Job { Job { call: .Picture, seq: 0, args: ["api", "-H", "Accept: application/vnd.github.raw", key.clone()], key: key.clone() } }
 
@@ -64,6 +64,8 @@ pub fn pics_in(text: str, base: Option<LinkBase>, mut to: Vec<str>) {
 /// The pictures of the open page.
 priv fn State.wanted_pics(s: State) -> Vec<str> {
     let out: Vec<str> = []
+    if s.pic_pair() is .Some((was, now)) { for k in [was, now] { if k is .Some(x) { out.push(x.clone()) } } }
+    if s.page_pic() is .Some(k) { out.push(k.clone()) }
     if s.detail is .Some(d) {
         pics_in(plain_body(d.body), .None, mut out)
         for r in d.reviews.nodes { pics_in(plain_body(r.body), .None, mut out) }
