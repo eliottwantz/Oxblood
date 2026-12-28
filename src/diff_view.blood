@@ -31,7 +31,7 @@ priv fn file_list(s: State, mut v: ui.View<Msg>) {
         v.row("sum", ui.Box { h: .Fixed(BAR_H), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
             say(mut v, "n", plural(s.files.len(), "file"), 12.0, ui.FACE_MEDIUM, MUTED)
             v.space()
-            if !s.in_commit() { say(mut v, "seen", "${s.viewed_count()} viewed", 12.0, ui.FACE_REGULAR, FAINT) }
+            if !s.only_reads() { say(mut v, "seen", "${s.viewed_count()} viewed", 12.0, ui.FACE_REGULAR, FAINT) }
         }
         rule(mut v, "r")
         since_bar(s, mut v)
@@ -308,10 +308,10 @@ pub fn files_tab(s: State, mut v: ui.View<Msg>) {
                 v.space()
                 lit_button(mut v, "ws", "paragraphsign", if s.prefs.calm { "Show whitespace changes" } else { "Hide whitespace changes" }, s.prefs.calm, .Pref(.Calm(!s.prefs.calm)))
                 lit_button(mut v, "split", "rectangle.split.2x1", if s.prefs.split { "Show diffs in one column" } else { "Show diffs side by side" }, s.prefs.split, .Pref(.Split(!s.prefs.split)))
-                if s.in_commit() {
+                if s.only_reads() {
                     if f.status != "removed" {
-                        push(mut v, "view", "View file", .Soft, true, code_at(s.commit.repo, s.commit.oid, f.path))
-                        tip(mut v, "See the whole file at this commit", "View file at this commit")
+                        push(mut v, "view", "View file", .Soft, true, code_at(s.place.repo(), s.diff_rev(), f.path))
+                        tip(mut v, if s.in_compare() { "See the whole file" } else { "See the whole file at this commit" }, if s.in_compare() { "View file" } else { "View file at this commit" })
                     }
                     return
                 }

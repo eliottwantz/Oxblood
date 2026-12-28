@@ -27,7 +27,7 @@ pub struct Picker {
 
 /// What the picker looks through.
 @derive(Copy, Eq, Show)
-pub enum From { All, Revs, Files, Flows, People }
+pub enum From { All, Revs, Files, Flows, People, Base, Head }
 
 pub struct Menu { pub x: f32, pub y: f32, pub items: Vec<Cmd>, pub at: Option<u64> = .None }
 
@@ -346,10 +346,11 @@ pub fn State.file_items(s: State, i: u64) -> Vec<Cmd> {
     let here = s.tab == 1 && i == s.file
     let seen = viewed_cmd(f, .SetViewed { path: f.path.clone(), viewed: !f.viewed })
     let link = file_url(page, f.path, .Right, 0)
-    if s.in_commit() {
+    if s.only_reads() {
+        let (repo, rev) = (s.place.repo(), s.diff_rev())
         let out: Vec<Cmd> = []
-        if f.status != "removed" { out.push(Cmd { label: "View file at this commit", msg: code_at(s.commit.repo, s.commit.oid, f.path) }) }
-        out.push(Cmd { label: "Show its history", msg: history_at(s.commit.repo, s.commit.oid, f.path) })
+        if f.status != "removed" { out.push(Cmd { label: if s.in_compare() { "View file" } else { "View file at this commit" }, msg: code_at(repo, rev, f.path) }) }
+        out.push(Cmd { label: "Show its history", msg: history_at(repo, rev, f.path) })
         out.push(Cmd { gap: true, key: if here { cmd_shift('p') } else { .None }, ..copy("Copy file path", "the path", f.path.clone()) })
         out.push(copy("Copy link to file", "the link", link.clone()))
         out.push(Cmd { label: "Open file on GitHub", msg: .OpenUrl(link.clone()) })

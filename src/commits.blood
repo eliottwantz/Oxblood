@@ -86,12 +86,12 @@ pub fn zone_now() -> i64 needs { std.sys.Clock } {
 
 pub fn State.in_commit(s: State) -> bool { s.pr is .None && s.place is .Commit { .. } }
 /// The page shows changed files: a pull request's or a commit's.
-pub fn State.on_diff(s: State) -> bool { s.pr is .Some(_) || s.in_commit() }
+pub fn State.on_diff(s: State) -> bool { s.pr is .Some(_) || s.only_reads() }
 
 /// Where GitHub shows the open diff.
 pub fn State.diff_page(s: State) -> Option<str> {
     if s.pr is .Some(p) { return .Some("${p.url()}/files") }
-    if s.in_commit() { .Some(s.place.url()) } else { .None }
+    if s.only_reads() { .Some(s.place.url()) } else { .None }
 }
 
 pub fn commit_at(repo: str, oid: str) -> Msg { .Go(.Commit { repo: repo.clone(), oid: oid.clone() }) }
@@ -99,7 +99,7 @@ pub fn history_at(repo: str, rev: str, path: str) -> Msg { .Go(.Repo { name: rep
 
 /// A repository's tab. Code and Commits stay on the branch the other one shows.
 pub fn State.tab_place(s: State, name: str, tab: RepoTab) -> Place {
-    let keep = (tab is .Code || tab is .Commits) && s.page.name == name && (s.in_commit() || (s.place is .Repo { tab: from, .. } && (from is .Code || from is .Commits)))
+    let keep = (tab is .Code || tab is .Commits) && s.page.name == name && (s.only_reads() || (s.place is .Repo { tab: from, .. } && (from is .Code || from is .Commits)))
     .Repo { name: name.clone(), tab, rev: if keep { s.page.rev.clone() } else { "" }, path: "" }
 }
 

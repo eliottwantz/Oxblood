@@ -54,6 +54,7 @@ pub fn page(s: State, mut v: ui.View<Msg>) {
         .Repo { name, tab, rev, path } => repo_page(s, name, tab, rev, path, mut v)
         .Run { repo, .. } => run_page(s, repo, mut v)
         .Commit { repo, .. } => commit_page(s, repo, mut v)
+        .Compare { repo, .. } => compare_page(s, repo, mut v)
         .Settings => settings_page(s, mut v)
     }
 }
@@ -126,6 +127,8 @@ priv fn ink_color(k: Ink) -> u32 { match k { .Error => RED, .Warning => AMBER, .
 pub fn doc_view(s: State, d: Doc, h: f32, log: bool, mut v: ui.View<Msg>) {
     let g = grid(s, mut v)
     let at = d.list.shown()
+    // The first row that's mostly in view.
+    let top = d.row_at(d.row_h * 0.4) ?? 0
     v.col("doc", ui.Box { h: .Fixed(h), style: v.style(ui.Style { bg: .Some(rgb(BG)), clip_children: true }) }) { mut v =>
         v.list("rows", ui.Box { h: .Fill }, at) { mut v =>
             for r in at.first..std.num.min(at.end, d.rows.len()) {
@@ -134,6 +137,7 @@ pub fn doc_view(s: State, d: Doc, h: f32, log: bool, mut v: ui.View<Msg>) {
                 let head = l.ink is .Group
                 let bg = if d.mark == .Some(row.line) { ui.Color.over_srgb(rgb(BG), rgb(AMBER), 0.14) } else if l.ink is .Error { rgb(0x33161C) } else if head { rgb(PANEL) } else { rgb(BG) }
                 v.row_ix(r, ui.Box { h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(bg), hover_bg: if head { .Some(rgb(RAISED)) } else { .None }, clip_children: true }) }) { mut v =>
+                    if d.pad > 0.0 { blame_cell(s, l.line.new, if r == top { .Top } else if row.from == 0 { .First } else { .Rest }, g.h, mut v) }
                     let num = v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Right), color: .Some(rgb(0x625A65)) })
                     v.text_box("n", if row.from == 0 { "${l.line.new}" } else { "" }, .Fixed(50.0), .Fixed(g.h), num)
                     let mark: str = if head && row.from == 0 { if d.open.contains(row.line) { "▾" } else { "▸" } } else { "" }
@@ -148,7 +152,8 @@ pub fn doc_view(s: State, d: Doc, h: f32, log: bool, mut v: ui.View<Msg>) {
             .Wheel { dy, .. } => .Send(.OnPage(.Scroll(dy)))
             .Down { .. } if asks_menu(ev) => if d.row_at(ev.y) is .Some(r) { .Send(menu_msg(ev, .DocLine_(d.rows[r].line))) } else { .Pass }
             .Down { button: .Left, clicks } => {
-                if d.row_at(ev.y) is .Some(r) { if d.is_head(d.rows[r].line) { return .Send(.OnPage(.ToggleGroup(d.rows[r].line))) } }
+                if d.row_at(ev.y) is .Some(r) { if d.is_head(d.rows[r].line) { return .Send(.OnPage(.ToggleGroup(d.rows[r].line))) }
+                    if ev.x < d.pad { return if s.blame.at(d.rows[r].line + 1) is .Some(b) { .Send(commit_at(s.page.name, b.commit.oid)) } else { .Pass } } }
                 if s.grab_msg(ev, clicks, g.cw) is .Some(m) { .Send(m.clone()) } else { .Pass }
             }
             .Move => if s.grab is .Some(_) && s.stretch_msg(ev, g.cw) is .Some(m) { .Send(m.clone()) } else { .Pass }
@@ -316,9 +321,13 @@ priv fn tag_pane(s: State, name: str, t: Tag, mut v: ui.View<Msg>) {
     let c = t.commit()
     middle(mut v, "one:${t.name}", inner, 12.0) { mut v =>
         v.row("t", ui.Box { gap: 9.0, align: .Center }) { mut v =>
-            clipped(mut v, "t", t.name, inner - 200.0, 20.0, ui.FACE_SEMIBOLD, TEXT)
+            clipped(mut v, "t", t.name, inner - 280.0, 20.0, ui.FACE_SEMIBOLD, TEXT)
             pill(mut v, "x", "Tag", MUTED)
             v.space()
+            if s.page.before(t.name) is .Some(p) {
+                push(mut v, "since", "Changes", .Quiet, true, compare_at(name, p, t.name))
+                tip(mut v, "See the commits and files since $p", "")
+            }
             push(mut v, "code", "Browse the code", .Soft, true, code_at(name, t.name, ""))
         }
         if !c.oid.is_empty() {
@@ -343,10 +352,14 @@ priv fn release_pane(s: State, name: str, r: Release, latest: bool, mut v: ui.Vi
     let inner = s.ship_w()
     middle(mut v, "one:${r.tag_name}", inner, 12.0) { mut v =>
         v.row("t", ui.Box { gap: 9.0, align: .Center }) { mut v =>
-            clipped(mut v, "t", r.title(), inner - 230.0, 20.0, ui.FACE_SEMIBOLD, TEXT)
+            clipped(mut v, "t", r.title(), inner - 310.0, 20.0, ui.FACE_SEMIBOLD, TEXT)
             if r.draft { pill(mut v, "x", "Draft", MUTED) } else if r.prerelease { pill(mut v, "x", "Pre-release", AMBER) } else if latest { pill(mut v, "x", "Latest", GREEN) }
             v.space()
             // A draft's tag needn't exist yet.
+            if !r.draft && s.page.before(r.tag_name) is .Some(p) {
+                push(mut v, "since", "Changes", .Quiet, true, compare_at(name, p, r.tag_name))
+                tip(mut v, "See the commits and files since $p", "")
+            }
             if !r.draft { push(mut v, "code", "Browse the code", .Soft, true, code_at(name, r.tag_name, "")) }
         }
         v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>

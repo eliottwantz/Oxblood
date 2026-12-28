@@ -1,0 +1,74 @@
+/// Which commit last changed each line of the open file, in a column at its left.
+namespace oxblood
+
+pub const BLAME_W: f32 = 270.0
+
+/// Lines `from` to `to`, last changed by one commit. `age` is 1 for the newest of the file, up to 10.
+@derive(std.Json) pub struct BlameRange { pub from: u64 = 0, pub to: u64 = 0, pub age: u64 = 10, pub commit: Commit = Commit {} }
+@derive(std.Json) priv struct BlameList { pub ranges: Vec<BlameRange> = [] }
+@derive(std.Json) priv struct BlameAt { pub blame: Option<BlameList> = .None }
+@derive(std.Json) priv struct BlameRepo { pub at: Option<BlameAt> = .None }
+@derive(std.Json) priv struct BlameData { pub repo: Option<BlameRepo> = .None }
+@derive(std.Json) priv struct BlameReply { pub data: Option<BlameData> = .None }
+
+pub struct Blame { pub on: bool = false, pub got: Fetch = Fetch {}, pub ranges: Vec<BlameRange> = [] }
+
+priv const BLAME: str = "query($$owner: String!, $$name: String!, $$rev: String!, $$path: String!) { repo: repository(owner: $$owner, name: $$name) { at: object(expression: $$rev) { ... on Commit { blame(path: $$path) { ranges { from: startingLine to: endingLine age commit { oid headline: messageHeadline at: committedDate author { name user { login avatar: avatarUrl(size: 48) } } } } } } } } }"
+
+pub fn blame_job(repo: str, oid: str, path: str) -> Job {
+    let at = PrRef { repo: repo.clone(), number: 0 }
+    read(graphql(.Blame, 0, BLAME.clone(), Vars { owner: at.owner(), name: at.name(), rev: oid.clone(), path: path.clone() }))
+}
+
+/// The room it takes from the file.
+pub fn State.blame_w(s: State) -> f32 { if s.blame.on { BLAME_W } else { 0.0 } }
+
+pub fn State.need_blame(mut s: State, repo: str, oid: str, path: str) {
+    if !s.blame.on { return }
+    let j = blame_job(repo, oid, path)
+    if s.blame.got.key == j.key { return }
+    s.blame = Blame { on: true, got: Fetch { key: j.key.clone(), busy: true } }
+    s.ask(move j)
+}
+
+pub fn State.show_blame(mut s: State, on: bool) {
+    s.blame.on = on
+    // It goes beside the lines as they're written.
+    if on { s.page.raw = true }
+    s.lay_docs(false)
+}
+
+pub fn State.take_blame(mut s: State, a: Answer) {
+    let got = std.json.decode<BlameReply>(a.out) ?? BlameReply {}
+    let .Some(BlameData { repo: .Some(r) }) = got.data else { s.blame.got.error = "GitHub sent an answer this app can't read"; return }
+    s.blame.ranges = if r.at is .Some(x) && x.blame is .Some(l) { l.ranges.clone() } else { [] }
+    for x in s.blame.ranges.clone() { if x.commit.author is .Some(p) { s.want_face(p.user) } }
+}
+
+/// The range that has a line, counted from 1.
+pub fn Blame.at(b: Blame, line: u64) -> Option<BlameRange> {
+    let (lo, hi): (u64, u64) = (0, b.ranges.len())
+    while lo < hi { let m = (lo + hi) / 2; if b.ranges[m].to < line { lo = m + 1 } else { hi = m } }
+    if lo < b.ranges.len() && b.ranges[lo].from <= line { .Some(b.ranges[lo].clone()) } else { .None }
+}
+
+/// Which row of a line it is. The top one on screen says who, as the range can start out of sight.
+@derive(Copy) pub enum RowPart { First, Rest, Top }
+
+/// The column's part of one row. The first row of a range names its commit.
+pub fn blame_cell(s: State, line: u64, part: RowPart, h: f32, mut v: ui.View<Msg>) {
+    let r = s.blame.at(line)
+    v.row("bl", ui.Box { w: .Fixed(BLAME_W), h: .Fixed(h), gap: 6.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), clip_children: true }) }) { mut v =>
+        let .Some(x) = r else { return }
+        // The newer, the redder.
+        let heat = (11 - std.num.min<u64>(std.num.max<u64>(x.age, 1), 10)).to_f32() / 10.0
+        v.rect("age", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.over_srgb(rgb(PANEL), rgb(BLOOD), heat)) }) })
+        if !(part is .Top) && !(part is .First && x.from == line) { return }
+        let c = x.commit
+        face(s, mut v, "f", c.who(), std.num.min<f32>(h - 5.0, 15.0))
+        clipped(mut v, "t", c.headline, BLAME_W - 110.0, 11.5, ui.FACE_REGULAR, MUTED)
+        v.space()
+        say(mut v, "a", ago(s.now, c.at), 10.5, ui.FACE_REGULAR, FAINT)
+        v.row("e", ui.Box { w: .Fixed(4.0) }) { _v => }
+    }
+}

@@ -285,7 +285,7 @@ test "releases and the other tags are one list, newest first" {
     reply(mut s, .Tags, "{\"data\":{\"repo\":{\"tags\":{\"page\":{},\"nodes\":[{\"name\":\"gone-2\",\"target\":{}},{\"name\":\"gone\",\"target\":{\"oid\":\"ddd\"}}]}}}}")
     assert s.page.tag_found is .Some(t) && t.commit().oid == "ddd" && s.page.tags.len() == all && !s.page_busy()
     let items = s.page_items(.Tag_ { name: "nightly", oid: "bbb" })
-    assert items[0].msg is .Go(p) && p == Place.Repo { name: "o/r", tab: .Code, rev: "nightly", path: "" } && items[2].msg is .CopyText { text: "bbb", .. }
+    assert items[0].msg is .Go(p) && p == Place.Repo { name: "o/r", tab: .Code, rev: "nightly", path: "" } && copied(items, "Copy commit hash") == "bbb"
     assert parse_place("https://github.com/o/r/tags") == .Some(repo_place("o/r", .Releases))
 }
 

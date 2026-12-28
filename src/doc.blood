@@ -28,6 +28,8 @@ pub struct Doc {
     pub cols: u64 = 0
     pub h: f32 = 0.0
     pub row_h: f32 = ROW_H
+    /// Room at the left of the numbers, for who changed each line.
+    pub pad: f32 = 0.0
     /// The line to stand out, after a jump to it.
     pub mark: Option<u64> = .None
 }
@@ -97,7 +99,7 @@ pub const DOC_GUTTER: f32 = 72.0
 pub fn Doc.pos_at(d: Doc, x: f32, y: f32, cw: f32, held: bool) -> Option<(u64, TextPos)> {
     let r = d.row_at(y) ?? { if held && d.rows.len() > 0 { d.rows.len() - 1 } else { return .None } }
     let row = d.rows[r]
-    .Some((r, TextPos { line: row.line, at: byte_at(d.lines[row.line].line.text, row.from, row.to, x - DOC_GUTTER, cw) }))
+    .Some((r, TextPos { line: row.line, at: byte_at(d.lines[row.line].line.text, row.from, row.to, x - d.pad - DOC_GUTTER, cw) }))
 }
 
 /// The whole text again, as it can be copied.

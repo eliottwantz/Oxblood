@@ -136,6 +136,7 @@ pub enum PageOp {
     MoreShipped
     OnlyReleases(bool)
     Raw(bool)
+    ShowBlame(bool)
     PickJob(u64)
     /// Goes to a step's lines in the log.
     GoStep { job: u64, step: u64 }
@@ -163,6 +164,7 @@ pub fn State.title(s: State) -> str {
         .Repo { name, path, .. } => if path.is_empty() { "$name — Oxblood" } else { "${name_of(path)} · $name — Oxblood" }
         .Run { repo, .. } => if s.run.run is .Some(r) { "${r.display_title} · $repo — Oxblood" } else { "$repo — Oxblood" }
         .Commit { repo, oid } => if s.commit.info is .Some(c) { "${c.title()} · $repo — Oxblood" } else { "${short_oid(oid)} · $repo — Oxblood" }
+        .Compare { repo, .. } => { let (a, b) = s.compared(); "$a…$b · $repo — Oxblood" }
         .Settings => "Settings — Oxblood"
     }
 }
@@ -171,7 +173,7 @@ pub fn State.title(s: State) -> str {
 pub fn State.tree_w(s: State) -> f32 { if s.prefs.tree { TREE_W + 1.0 } else { 0.0 } }
 /// The room Code has beside the tree.
 pub fn State.code_w(s: State) -> f32 { s.w - s.side_w() - s.tree_w() }
-pub fn State.file_cols(s: State) -> u64 { std.num.max<u64>(((s.code_w() - 90.0) / s.mono_w()).to_u64(), 20) }
+pub fn State.file_cols(s: State) -> u64 { std.num.max<u64>(((s.code_w() - 90.0 - s.blame_w()) / s.mono_w()).to_u64(), 20) }
 /// A file is open, so the tree is beside it. Otherwise the tree has all of Code.
 pub fn State.beside(s: State) -> bool {
     let .Repo { tab: .Code, path, .. } = s.place else { return false }
@@ -235,6 +237,16 @@ pub fn RepoPage.shipped(p: RepoPage, open: str) -> Vec<Shipped> {
 
 /// More of the list is still on GitHub.
 pub fn RepoPage.ships_more(p: RepoPage) -> bool { p.rel_more || (!p.rel_only && !p.tags_next.is_empty()) }
+
+/// The release before `tag`, or the tag before it when it isn't a release.
+pub fn RepoPage.before(p: RepoPage, tag: str) -> Option<str> {
+    for i in 0..p.releases.len() {
+        if p.releases[i].tag_name != tag { continue }
+        for k in i + 1..p.releases.len() { if !p.releases[k].draft { return .Some(p.releases[k].tag_name.clone()) } }
+    }
+    for i in 0..p.tags.len() { if p.tags[i].name == tag && i + 1 < p.tags.len() { return .Some(p.tags[i + 1].name.clone()) } }
+    .None
+}
 
 /// The release or tag that's open: the one the place names, or the latest release, or the newest.
 pub fn RepoPage.open_tag(p: RepoPage, path: str) -> str {
@@ -420,6 +432,7 @@ pub fn State.need(mut s: State) {
             }
         }
         .Commit { repo, oid } => s.need_commit(repo, oid)
+        .Compare { repo, .. } => s.need_compare(repo)
         .Run { repo, id, .. } => {
             let i = info_job(repo, "")
             if s.page.got.key.is_empty() { s.page.got = begun(i); s.ask(move i) }
@@ -495,6 +508,7 @@ priv fn State.need_code(mut s: State, name: str, path: str, overview: bool) {
     if want.is_empty() || !why.is_empty() { s.page.blob_got = Fetch {} } else {
         let b = blob_job(name, oid, want)
         if fresh(s.page.blob_got, b) { s.page.blob_got = begun(b); s.ask(move b) }
+        if s.on_file() { s.need_blame(name, oid, want) }
     }
     s.need_news()
     // Folders you opened in the tree come last, one at a time.
@@ -537,6 +551,7 @@ pub fn State.lay_docs(mut s: State, top: bool) {
     let (fc, fh, lc, rh) = (s.file_cols(), s.file_h(), s.log_cols(), s.row_h())
     s.page.doc.row_h = rh
     s.run.log.row_h = rh
+    s.page.doc.pad = s.blame_w()
     if s.page.doc.lines.len() > 0 { s.page.doc.lay(fc, fh, top) }
     if s.run.log.lines.len() > 0 { s.run.log.lay(lc, fh, top) }
     s.lay_tree()
@@ -634,11 +649,14 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
             s.page.doc = file_doc(a.out, s.page.blob_path, a.key)
             let (c, h) = (s.file_cols(), s.file_h())
             s.page.doc.row_h = s.row_h()
+            s.page.doc.pad = s.blame_w()
             s.page.doc.lay(c, h, true)
         }
         .PrCommits => if s.pr_commits.got.settle(a, why) { s.take_pr_commits(a) }
         .Since => if s.since.got.settle(a, why) { s.take_since(a) }
         .People => if s.people_got.settle(a, why) { s.take_people(a) }
+        .Compare => if s.cmp.got.settle(a, why) { s.take_compare(a, same) }
+        .Blame => if s.blame.got.settle(a, why) { s.take_blame(a) } else if s.blame.got.key == a.key && !why.is_empty() { s.notice = "Couldn't read who changed it: $why" }
         .Commits => if s.page.history_got.settle(a, why) { s.take_history(a, same) }
         .CommitInfo => if s.commit.got.settle(a, why) { s.take_commit(a) }
         .CommitFiles => if s.commit.files_got.settle(a, why) { s.take_commit_files(a, same) }
@@ -782,6 +800,7 @@ pub fn State.visit(mut s: State, to: Place, record: bool) -> bool {
         .Run { repo, id, job } => if s.run.id != id || s.run.repo != repo { s.run = RunPage { repo: repo.clone(), id, job } } else if job > 0 { s.pick_job(job) }
         // Its files went away with the last page, so it's read again. What's kept shows at once.
         .Commit { repo, oid } => { s.commit = CommitPage { repo: repo.clone(), oid: oid.clone() }; s.tab = 1; s.files_old = false }
+        .Compare { repo, .. } => { s.cmp = ComparePage { repo: repo.clone() }; s.tab = 1; s.files_old = false }
         .Home | .Settings => {}
     }
     s.cache_size = .None
@@ -819,6 +838,7 @@ pub fn State.reload_page(mut s: State) {
             }
         }
         .Commit { .. } => { s.commit.got = Fetch {}; if !s.commit.files_got.error.is_empty() { s.commit.files_got = Fetch {} } }
+        .Compare { .. } => { s.page.got = Fetch {}; s.cmp.got = Fetch {} }
         .Run { .. } => { s.run.got = Fetch {}; s.run.jobs_got = Fetch {}; if !s.run.log_got.error.is_empty() { s.run.log_got = Fetch {} } }
     }
     s.need()
@@ -895,7 +915,8 @@ pub fn State.page_op(mut s: State, op: PageOp) {
             }
         }
         .OnlyReleases(on) => s.page.rel_only = on
-        .Raw(on) => s.page.raw = on
+        .Raw(on) => { s.page.raw = on; if !on && s.blame.on && is_markdown(s.page.blob_path) { s.show_blame(false) } }
+        .ShowBlame(on) => { s.show_blame(on); s.need() }
         .Fold(path) => { s.fold(path); s.need() }
         .CloseFolders => { s.page.files.open = []; s.lay_tree(); s.need_news() }
         .ScrollTree(dy) => { let _ = s.page.files.list.scroll_by(dy); s.need_news() }

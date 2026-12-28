@@ -1,0 +1,143 @@
+/// What one branch, tag or commit has that another doesn't: its commits and changed files. The files
+/// go where a pull request's do, so they're drawn and searched the same way.
+namespace oxblood
+
+@derive(std.Json) priv struct RestUser { pub login: str = "", pub avatar_url: str = "" }
+@derive(std.Json) priv struct RestPerson { pub name: str = "", pub date: str = "" }
+@derive(std.Json) priv struct RestBody { pub message: str = "", pub author: Option<RestPerson> = .None, pub committer: Option<RestPerson> = .None }
+@derive(std.Json) pub struct RestCommit { pub sha: str = "", pub commit: RestBody = RestBody {}, pub author: Option<RestUser> = .None }
+
+/// `from` and `to` are what's compared, by name.
+pub struct ComparePage {
+    pub repo: str = ""
+    pub from: str = ""
+    pub to: str = ""
+    pub got: Fetch = Fetch {}
+    /// Oldest first, and only the first 100 of `total`.
+    pub list: Vec<Commit> = []
+    pub total: u64 = 0
+    pub ahead: u64 = 0
+    pub behind: u64 = 0
+}
+
+pub fn State.in_compare(s: State) -> bool { s.pr is .None && s.place is .Compare { .. } }
+/// The page shows changes that aren't a pull request's, so there's nothing to review.
+pub fn State.only_reads(s: State) -> bool { s.in_commit() || s.in_compare() }
+/// The commit whose files that page's diff leads to.
+pub fn State.diff_rev(s: State) -> str { if s.in_compare() { s.cmp.to.clone() } else { s.commit.oid.clone() } }
+
+pub fn compare_at(repo: str, from: str, to: str) -> Msg { .Go(.Compare { repo: repo.clone(), from: from.clone(), to: to.clone() }) }
+
+/// The default branch, once it's known.
+pub fn State.usual_ref(s: State) -> str { if s.page.info is .Some(i) && i.default_ref is .Some(d) { d.name.clone() } else { "" } }
+
+/// Both names of a comparison, with the default branch for one that isn't given.
+pub fn State.compared(s: State) -> (str, str) {
+    let .Compare { from, to, .. } = s.place else { return ("", "") }
+    (if from.is_empty() { s.usual_ref() } else { from.clone() }, if to.is_empty() { s.usual_ref() } else { to.clone() })
+}
+
+pub fn State.need_compare(mut s: State, repo: str) {
+    let i = info_job(repo, s.page.rev)
+    if s.page.got.key.is_empty() { s.page.got = Fetch { key: i.key.clone(), busy: true }; s.ask(move i) }
+    let (from, to) = s.compared()
+    if from.is_empty() || to.is_empty() || from == to { return }
+    let j = compare_job(.Compare, repo, from, to)
+    if s.cmp.got.key == j.key { return }
+    s.cmp = ComparePage { repo: repo.clone(), from: move from, to: move to, got: Fetch { key: j.key.clone(), busy: true } }
+    s.ask(move j)
+}
+
+pub fn State.take_compare(mut s: State, a: Answer, same: bool) {
+    if same && s.files.len() > 0 { return }
+    let got = std.json.decode<CompareReply>(a.out) ?? { s.cmp.got.error = "GitHub sent an answer this app can't read"; return }
+    s.cmp.total = got.total_commits
+    s.cmp.ahead = got.ahead_by
+    s.cmp.behind = got.behind_by
+    s.cmp.list = []
+    for c in got.commits {
+        let who: Option<Actor> = if c.author is .Some(u) && !u.login.is_empty() { .Some(Actor { login: u.login.clone(), avatar: u.avatar_url.clone() }) } else { .None }
+        if who is .Some(w) { s.want_new_face(w.login, "${w.avatar}&s=64") }
+        let name: Option<str> = if c.commit.author is .Some(p) { .Some(p.name.clone()) } else { .None }
+        let at: str = if c.commit.committer is .Some(p) { p.date.clone() } else { "" }
+        s.cmp.list.push(Commit { oid: c.sha.clone(), headline: first_line(c.commit.message), at: move at, author: .Some(GitPerson { name: move name, user: move who }) })
+    }
+    s.set_files(got.files)
+}
+
+priv fn with_side(repo: str, base: bool, name: str, other: str) -> Msg { if base { compare_at(repo, name, other) } else { compare_at(repo, other, name) } }
+
+/// The branches, tags and commits to compare. `base` picks the side that's compared with.
+pub fn State.compare_picks(s: State, base: bool, q: str) -> Vec<Cmd> {
+    let .Compare { repo, .. } = s.place else { return [] }
+    let .Some(i) = s.page.info else { return [] }
+    let (from, to) = s.compared()
+    let all: Vec<Cmd> = []
+    let usual = s.usual_ref()
+    if !usual.is_empty() { all.push(Cmd { label: usual.clone(), note: "Default branch", msg: with_side(repo, base, usual, if base { to } else { from }) }) }
+    for b in i.heads.nodes { if b.name != usual { all.push(Cmd { label: b.name.clone(), note: "Branch", msg: with_side(repo, base, b.name, if base { to } else { from }) }) } }
+    for t in i.tags.nodes { all.push(Cmd { label: t.name.clone(), note: "Tag", msg: with_side(repo, base, t.name, if base { to } else { from }) }) }
+    if q.is_empty() { return all }
+    let out = ranked_picks(all, q)
+    for c in out { if c.label == q { return out } }
+    // Only the first 100 of each are listed. A branch of a fork is written `owner:branch`.
+    out.push(Cmd { label: "Compare “$q”", note: "Branch, tag or commit", msg: with_side(repo, base, q, if base { to } else { from }) })
+    out
+}
+
+pub fn State.compare_cmds(s: State, repo: str) -> Vec<Cmd> {
+    let (from, to) = s.compared()
+    let out: Vec<Cmd> = [
+        Cmd { label: "Close comparison", key: .Some((.Escape, ui.Mods {})), msg: if s.back.is_empty() { .Go(s.tab_place(repo, .Commits)) } else { .Back } }
+        Cmd { label: "Compare with another branch or tag", key: plain('b'), msg: .PickIn(.Base) }
+        Cmd { label: "Compare another branch or tag", key: plain('c'), msg: .PickIn(.Head) }
+        Cmd { label: "Swap the two", key: plain('x'), msg: compare_at(repo, to, from) }
+    ]
+    if s.files.len() > 0 {
+        out.push(Cmd { label: if s.tab == 2 { "Show the changed files" } else { "Show the commits" }, key: plain('n'), msg: .Tab(if s.tab == 2 { 1 } else { 2 }) })
+        out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
+        out.push(Cmd { label: "Next file", key: plain('j'), msg: .StepFile { down: true } })
+        out.push(Cmd { label: "Previous file", key: plain('k'), msg: .StepFile { down: false } })
+        for c in s.diff_cmds() { out.push(c.clone()) }
+        for c in s.file_items(s.file) { out.push(Cmd { gap: false, ..c.clone() }) }
+    }
+    out
+}
+
+// ---- Drawing it ----
+
+pub fn compare_page(s: State, repo: str, mut v: ui.View<Msg>) {
+    let (from, to) = s.compared()
+    let c = s.cmp
+    v.col("commit", ui.Box { h: .Fill }) { mut v =>
+        repo_tabs(s, repo, .Commits, mut v)
+        bar(mut v) { mut v =>
+            let room = std.num.max<f32>((s.w - s.side_w() - 560.0) / 2.0, 90.0)
+            say(mut v, "w1", "Changes from", 12.0, ui.FACE_REGULAR, FAINT)
+            chooser(mut v, "from", "arrow.triangle.branch", if from.is_empty() { "…" } else { rev_label(from) }, room, .PickIn(.Base))
+            say(mut v, "w2", "to", 12.0, ui.FACE_REGULAR, FAINT)
+            chooser(mut v, "to", "arrow.triangle.branch", if to.is_empty() { "…" } else { rev_label(to) }, room, .PickIn(.Head))
+            symbol_button(mut v, "swap", "arrow.left.arrow.right", "Swap the two", from != to, compare_at(repo, to, from))
+            v.space()
+            if c.got.done && from != to {
+                if c.behind > 0 {
+                    say(mut v, "behind", "${grouped(c.behind)} behind", 12.0, ui.FACE_REGULAR, FAINT)
+                    tip(mut v, "${plural(c.behind, "commit")} of ${rev_label(from)} aren't in ${rev_label(to)}", "")
+                }
+                segment(mut v, "files", plural(s.files.len(), "file"), s.tab != 2, .Tab(1))
+                segment(mut v, "commits", plural(c.total, "commit"), s.tab == 2, .Tab(2))
+            }
+        }
+        if from == to && !from.is_empty() { center("same", "Pick another branch or tag to compare", "Press B or C, or use the two buttons above", mut v); return }
+        if !c.got.done || !c.got.error.is_empty() { blank(if s.page.got.error.is_empty() { c.got } else { s.page.got }, "", mut v); return }
+        if c.total == 0 && s.files.is_empty() { center("none", "Nothing in ${rev_label(to)} is missing from ${rev_label(from)}", if c.behind > 0 { "Swap them to see what it lacks" } else { "They're the same" }, mut v); return }
+        if s.tab == 2 {
+            v.scroll("commits", ui.Box { h: .Fill }) { mut v =>
+                commit_rows(s, repo, "", c.list, mut v)
+                v.row("end", ui.Box { h: .Fixed(44.0), align: .Center, justify: .Center }) { mut v => if c.total > c.list.len() { say(mut v, "t", "The first ${c.list.len()} of ${grouped(c.total)}", 12.0, ui.FACE_REGULAR, FAINT) } }
+            }
+            return
+        }
+        if s.files.is_empty() { center("none", "The commits change no files", "", mut v) } else { files_tab(s, mut v) }
+    }
+}

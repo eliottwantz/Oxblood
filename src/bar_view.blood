@@ -30,7 +30,7 @@ pub fn title_bar(s: State, mut v: ui.View<Msg>) {
             match s.here() {
                 .Home => home_title(s, mut v)
                 .Pr(pr) => pr_title(s, pr, mut v)
-                .Repo { name, .. } | .Commit { repo: name, .. } => repo_title(s, name, mut v)
+                .Repo { name, .. } | .Commit { repo: name, .. } | .Compare { repo: name, .. } => repo_title(s, name, mut v)
                 .Run { repo, .. } => run_title(s, repo, mut v)
                 .Settings => name_text(mut v, "Settings", s.head_w())
             }

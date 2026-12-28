@@ -1,0 +1,62 @@
+namespace oxblood
+
+const COMPARE_OUT: str = "{\"status\":\"diverged\",\"total_commits\":2,\"ahead_by\":2,\"behind_by\":1,\"commits\":[{\"sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"commit\":{\"message\":\"One\\n\\nmore\",\"author\":{\"name\":\"Ann\",\"date\":\"2026-12-28T23:30:00Z\"},\"committer\":{\"name\":\"Ann\",\"date\":\"2026-12-28T23:30:00Z\"}},\"author\":null}],\"files\":[{\"filename\":\"a.go\",\"status\":\"modified\",\"additions\":1,\"deletions\":1,\"patch\":\"@@ -1 +1 @@\\n-x\\n+y\"}]}"
+
+test "a comparison link leads to its page and back" {
+    assert parse_place("https://github.com/o/r/compare/v1...fix/one?expand=1") == .Some(.Compare { repo: "o/r", from: "v1", to: "fix/one" })
+    assert parse_place("https://github.com/o/r/compare/fix/one") == .Some(.Compare { repo: "o/r", from: "", to: "fix/one" })
+    assert parse_place("https://github.com/o/r/compare/a..b") is .None
+    for p in [Place.Compare { repo: "o/r", from: "", to: "" }, Place.Compare { repo: "o/r", from: "", to: "a b/ü" }, Place.Compare { repo: "o/r", from: "v1", to: "" }] { assert parse_place(p.url()) == .Some(p.clone()) }
+}
+
+test "two branches compare by their files and commits" {
+    let s = browsing()
+    s.w = 1360.0
+    s.h = 860.0
+    send(mut s, [compare_at("o/r", "", "")])
+    // Nothing to ask while both are the default branch.
+    assert asked(s, .Compare) == 0 && s.compared() == ("main", "main")
+    let to = Msg.Tick
+    for c in s.picks_in(.Head, "") { if c.label == "fix/one" { to = c.msg.clone() } }
+    send(mut s, [move to])
+    assert s.place == Place.Compare { repo: "o/r", from: "main", to: "fix/one" } && asked(s, .Compare) == 1
+    reply(mut s, .Compare, COMPARE_OUT)
+    assert s.files.len() == 1 && s.rows.len() == 3 && s.cmp.behind == 1 && s.cmp.list[0].headline == "One" && s.cmp.list[0].who() == "Ann"
+    assert find_cmd(s.file_items(0), "View file") is .Go(.Repo { tab: .Code, rev: "fix/one", path: "a.go", .. })
+    assert s.pane() is .Diff
+    send(mut s, [.Tab(2)])
+    assert s.pane() is .None
+    // Nobody can comment here.
+    send(mut s, [.Tab(1), .Grab { row: 1, at: TextPos { line: 1, at: 0 }, clicks: 1, extend: false }, .Release])
+    assert s.target is .None
+    let seen: Vec<str> = []
+    for c in s.commands() { if c.key is .Some(k) { assert !seen.contains(key_text(k)); seen.push(key_text(k)) } }
+    send(mut s, [find_cmd(s.commands(), "Swap the two")])
+    assert s.compared() == ("fix/one", "main") && s.files.is_empty()
+}
+
+const BLAME_OUT: str = "{\"data\":{\"repo\":{\"at\":{\"blame\":{\"ranges\":[{\"from\":1,\"to\":1,\"age\":9,\"commit\":{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"headline\":\"Start\",\"at\":\"\",\"author\":{\"name\":\"Ann\",\"user\":null}}},{\"from\":2,\"to\":3,\"age\":1,\"commit\":{\"oid\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"headline\":\"More\",\"at\":\"\",\"author\":null}}]}}}}}"
+
+test "blame names the commit of each line, and a click opens it" {
+    let s = browsing()
+    s.w = 1360.0
+    s.h = 860.0
+    send(mut s, [code_at("o/r", "", "zeta.rs")])
+    reply(mut s, .Blob, "one\ntwo\nthree\n")
+    let cols = s.page.doc.cols
+    assert asked(s, .Blame) == 0
+    send(mut s, [find_cmd(s.commands(), "Show who last changed each line")])
+    assert asked(s, .Blame) == 1 && s.page.doc.cols < cols && s.page.doc.pad == BLAME_W
+    reply(mut s, .Blame, BLAME_OUT)
+    assert s.blame.at(3) is .Some(b) && b.commit.headline == "More" && s.blame.at(4) is .None
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    // The second line's cell, right of the sidebar and the tree.
+    let (x, y) = (SIDE_W + s.tree_w() + 100.0, TOP_H + TABS_H + BAR_H + 2.0 + s.row_h() * 1.5)
+    click(mut w, mut s, x, y)
+    assert s.place == Place.Commit { repo: "o/r", oid: OID_B }
+    // It stays on for the next file, which has its own.
+    send(mut s, [.Back, code_at("o/r", "", "src/a b.go")])
+    assert asked(s, .Blame) == 2 && s.blame.ranges.is_empty()
+}

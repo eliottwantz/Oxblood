@@ -381,7 +381,7 @@ pub fn keycap(c: Cmd, mut v: ui.View<Msg>) {
 }
 
 priv fn pick_hint(from: From) -> str {
-    match from { .All => "Command, pull request or file", .Revs => "Branch or tag", .Files => "File", .Flows => "Workflow", .People => "Who should review this" }
+    match from { .All => "Command, pull request or file", .Revs => "Branch or tag", .Files => "File", .Flows => "Workflow", .People => "Who should review this", .Base => "Compare with which branch, tag or commit", .Head => "Compare which branch, tag or commit" }
 }
 
 priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {

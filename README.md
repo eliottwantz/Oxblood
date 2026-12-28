@@ -17,6 +17,8 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
   one file tree, on any branch or tag, with the last commit of each file. Folders open in place, and the
   tree moves to the side when you open a file. Commits is the history of a branch or tag, or of one file.
   A commit has its message, authors, checks, pull request and diff, and opens the code as it was then.
+  Blame shows who last changed each line of a file. Compare shows what one branch, tag or commit has that
+  another doesn't, and a release leads to its changes since the one before.
   Markdown is rendered, and its links to other files open in the app. So do GitHub links to pages the app
   has, and numbers like `owner/repo#12` or `#12`; an issue's number opens on GitHub. Pictures that GitHub
   hosts are shown, also from private repositories. Others stay links, so that no other server learns what
@@ -78,6 +80,8 @@ In a repository or a run:
 | `T` | Go to a file, like `⌘P` |
 | `⇧⌘E` | Show or hide the file tree beside a file |
 | `H` | Show the open file's history |
+| `A` | Show or hide who last changed each line of the file |
+| `X` | Compare branches or tags, from Code or Commits |
 | `Esc` | Close the file or commit |
 | `B` | Switch branch or tag |
 | `⇧⌘P` | Copy the path |
@@ -91,6 +95,15 @@ In a commit:
 | `J` / `K` | Next or previous file |
 | `C` | Browse the code at this commit |
 | `[` | Go to the parent commit |
+
+In a comparison:
+
+| Key | Does |
+|---|---|
+| `B` / `C` | Pick the branch, tag or commit on the left or right |
+| `X` | Swap the two |
+| `N` | Show the commits or the changed files |
+| `J` / `K` | Next or previous file |
 
 In a pull request:
 
@@ -143,6 +156,7 @@ logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code 
 `overview.blood` the Overview. `commits.blood` holds the history and the commit page, and `commit_view.blood` draws them. `bar_view.blood` draws the title bar,
 `since.blood` holds a pull request's commits and what's new since your review, and `people.blood` its reviewers.
 `find.blood` finds and selects text in diffs, files and logs.
+`compare.blood` compares two branches or tags, and `blame.blood` shows who last changed each line.
 `split.blood` holds side-by-side diffs, hidden whitespace and suggested changes.
 `tip.blood` the labels on buttons, `side_view.blood` the sidebar and `settings_view.blood` the settings, which
 `settings.blood` holds.

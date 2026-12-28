@@ -20,6 +20,8 @@ pub enum Place {
     /// file on Code, the one whose history Commits shows, and a tag on Releases.
     Repo { name: str, tab: RepoTab, rev: str, path: str }
     Commit { repo: str, oid: str }
+    /// What `to` has that `from` doesn't. An empty one is the default branch.
+    Compare { repo: str, from: str, to: str }
     /// One run of a workflow. `job` is the one a link points at, or 0.
     Run { repo: str, id: u64, job: u64 }
     Settings
@@ -29,7 +31,7 @@ pub fn repo_place(name: str, tab: RepoTab) -> Place { .Repo { name: name.clone()
 
 /// The repository a place belongs to, or "".
 pub fn Place.repo(p: Place) -> str {
-    match p { .Home | .Settings => "", .Pr(pr) => pr.repo.clone(), .Repo { name, .. } => name.clone(), .Run { repo, .. } | .Commit { repo, .. } => repo.clone() }
+    match p { .Home | .Settings => "", .Pr(pr) => pr.repo.clone(), .Repo { name, .. } => name.clone(), .Run { repo, .. } | .Commit { repo, .. } | .Compare { repo, .. } => repo.clone() }
 }
 
 /// `path` as part of a URL, keeping its slashes.
@@ -52,6 +54,7 @@ pub fn Place.url(p: Place) -> str {
         .Pr(pr) => pr.url()
         .Run { repo, id, job } => if job > 0 { "https://github.com/$repo/actions/runs/$id/job/$job" } else { "https://github.com/$repo/actions/runs/$id" }
         .Commit { repo, oid } => "https://github.com/$repo/commit/$oid"
+        .Compare { repo, from, to } => if from.is_empty() && to.is_empty() { "https://github.com/$repo/compare" } else { "https://github.com/$repo/compare/${enc_path(if from.is_empty() { "HEAD" } else { from })}...${enc_path(if to.is_empty() { "HEAD" } else { to })}" }
         .Repo { name, tab, rev, path } => {
             let base = "https://github.com/$name"
             match tab {
@@ -82,6 +85,9 @@ pub fn join_from(parts: Vec<str>, from: u64) -> str {
     for i in from..parts.len() { if i > from { out.push("/") }; out.push(parts[i]) }
     out
 }
+
+/// A branch from a link, where HEAD is the default one.
+priv fn or_usual(move rev: str) -> str { if rev == "HEAD" { "" } else { rev } }
 
 /// Reads a github.com link, `owner/repo` or `owner/repo#12`. A link to anything the app has no page
 /// for is `None`, so that it can open in the browser. In a link to code, the branch is taken to be
@@ -118,6 +124,12 @@ pub fn parse_place(text: str) -> Option<Place> {
             .None
         }
         "commit" if parts.len() == 4 && is_oid(parts[3]) => .Some(.Commit { repo: name.clone(), oid: parts[3].clone() })
+        "compare" => {
+            let both = join_from(parts, 3)
+            if both.contains("...") { let at = both.find("...") ?? 0; return .Some(.Compare { repo: name.clone(), from: or_usual(both[0..at].clone()), to: or_usual(both[at + 3..].clone()) }) }
+            // Two dots compare in a way GitHub's API has no answer for.
+            if both.contains("..") { .None } else { .Some(.Compare { repo: name.clone(), from: "", to: or_usual(both) }) }
+        }
         "commits" => .Some(.Repo { name: name.clone(), tab: .Commits, rev: if parts.len() == 3 || parts[3] == "HEAD" { "" } else { parts[3].clone() }, path: join_from(parts, 4) })
         "tree" | "blob" if parts.len() > 3 => {
             .Some(.Repo { name: name.clone(), tab: .Code, rev: if parts[3] == "HEAD" { "" } else { parts[3].clone() }, path: join_from(parts, 4) })

@@ -54,6 +54,8 @@ pub fn State.page_cmds(s: State) -> Vec<Cmd> {
                 if s.on_file() && !s.page.text.is_empty() { out.push(copy("Copy the whole file", "the file", s.page.text.clone())) }
             }
             if tab is .Commits { out.push(Cmd { label: "Switch branch or tag", key: plain('b'), msg: .PickIn(.Revs) }) }
+            if s.shows_doc() || (s.on_file() && is_markdown(path)) { out.push(Cmd { label: if s.blame.on { "Hide blame" } else { "Show who last changed each line" }, key: plain('a'), msg: .OnPage(.ShowBlame(!s.blame.on)) }) }
+            out.push(Cmd { label: "Compare branches or tags", key: if tab is .Code || tab is .Commits { plain('x') } else { .None }, msg: compare_at(name, "", if tab is .Code || tab is .Commits { s.page.rev } else { "" }) })
             if s.beside() { out.push(Cmd { label: "Show its history", key: plain('h'), msg: history_at(name, s.page.rev, path) }) }
             if tab is .Actions { out.push(Cmd { label: "Show one workflow", key: plain('w'), msg: .PickIn(.Flows) }) }
             out.push(Cmd { key: cmd_shift('c'), ..copy("Copy link", "the link", url.clone()) })
@@ -62,7 +64,7 @@ pub fn State.page_cmds(s: State) -> Vec<Cmd> {
         }
         .Commit { repo, oid } => {
             // The list you came from, where you left it.
-            let listed = s.back.len() > 0 && (s.back[s.back.len() - 1] is .Repo { tab: .Commits, .. } || s.back[s.back.len() - 1] is .Pr(_))
+            let listed = s.back.len() > 0 && (s.back[s.back.len() - 1] is .Repo { tab: .Commits, .. } || s.back[s.back.len() - 1] is .Pr(_) || s.back[s.back.len() - 1] is .Compare { .. })
             out.push(Cmd { label: "Close commit", key: .Some((.Escape, ui.Mods {})), msg: if listed { .Back } else { .Go(s.tab_place(repo, .Commits)) } })
             out.push(Cmd { label: "Browse the code at this commit", key: plain('c'), msg: code_at(repo, s.commit.full(), "") })
             if s.commit.info is .Some(c) {
@@ -75,6 +77,15 @@ pub fn State.page_cmds(s: State) -> Vec<Cmd> {
             out.push(Cmd { label: "Previous file", key: plain('k'), msg: .StepFile { down: false } })
             for c in s.diff_cmds() { out.push(c.clone()) }
             for c in s.file_items(s.file) { out.push(Cmd { gap: false, ..c.clone() }) }
+            let missing = false
+            for f in s.files { if f.is_left_out() { missing = true } }
+            if missing && !s.diff_busy { out.push(Cmd { label: "Load large diffs", msg: .LoadDiff }) }
+            out.push(Cmd { key: cmd_shift('c'), ..copy("Copy link", "the link", url.clone()) })
+            for c in s.tab_cmds(repo) { out.push(c.clone()) }
+            out.push(Cmd { key: cmd('d'), ..s.pin_cmd(repo) })
+        }
+        .Compare { repo, .. } => {
+            for c in s.compare_cmds(repo) { out.push(c.clone()) }
             let missing = false
             for f in s.files { if f.is_left_out() { missing = true } }
             if missing && !s.diff_busy { out.push(Cmd { label: "Load large diffs", msg: .LoadDiff }) }
@@ -119,6 +130,7 @@ pub fn State.picks_in(s: State, from: From, q: str) -> Vec<Cmd> {
     match from {
         .All => {}
         .People => return s.people_picks(q)
+        .Base | .Head => return s.compare_picks(from is .Base, q)
         .Revs => {
             let .Repo { name, tab, path, .. } = s.place else { return [] }
             let .Some(i) = s.page.info else { return [] }
@@ -237,6 +249,7 @@ pub fn State.page_items(s: State, on: Spot) -> Vec<Cmd> {
                 out.push(copy("Copy log", "the log", s.run.log.text()))
             } else {
                 if i >= s.page.doc.lines.len() { return [] }
+                if s.blame.on && s.blame.at(i + 1) is .Some(b) { out.push(Cmd { label: "Open the commit that last changed it", msg: commit_at(s.page.name, b.commit.oid) }) }
                 // The drawn line has its tabs expanded, so the copy comes from the file itself.
                 let n: u64 = 0
                 for l in s.page.text.lines() { if n == i { out.push(copy("Copy line", "1 line", l.replace("\r", ""))) }; n += 1 }
@@ -264,12 +277,14 @@ pub fn State.page_items(s: State, on: Spot) -> Vec<Cmd> {
             let url = Place.Repo { name: s.page.name.clone(), tab: .Releases, rev: "", path: tag.clone() }.url()
             out.push(copy("Copy link", "the link", url.clone()))
             out.push(copy("Copy tag", "the tag", tag.clone()))
+            if s.page.before(tag) is .Some(p) { out.push(Cmd { label: "Changes since $p", msg: compare_at(s.page.name, p, tag), gap: true }) }
             out.push(Cmd { label: "Browse files at $tag", msg: .Go(.Repo { name: s.page.name.clone(), tab: .Code, rev: tag.clone(), path: "" }), gap: true })
             out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(url.clone()) })
         }
         .Tag_ { name, oid } => {
             let base = "https://github.com/${s.page.name}"
             out.push(Cmd { label: "Browse files at $name", msg: code_at(s.page.name, name, "") })
+            if s.page.before(name) is .Some(p) { out.push(Cmd { label: "Changes since $p", msg: compare_at(s.page.name, p, name) }) }
             out.push(Cmd { gap: true, ..copy("Copy tag", "the tag", name.clone()) })
             if !oid.is_empty() { out.push(copy("Copy commit hash", "the commit hash", oid.clone())) }
             out.push(copy("Copy link", "the link", "$base/releases/tag/${enc_path(name)}"))

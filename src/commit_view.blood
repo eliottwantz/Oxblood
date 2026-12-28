@@ -13,6 +13,8 @@ pub fn commits_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>
             symbol_button(mut v, "all", "xmark", "Show every commit", true, history_at(name, rev, ""))
         }
         v.space()
+        push(mut v, "cmp", "Compare", .Quiet, true, compare_at(name, "", rev))
+        tip(mut v, "See what a branch or tag has that another doesn't", "Compare branches or tags")
         if p.history_total > 0 { say(mut v, "n", if p.history_total == 1 { "1 commit" } else { "${grouped(p.history_total)} commits" }, 12.0, ui.FACE_REGULAR, FAINT) }
     }
     if p.history.is_empty() { blank(p.history_got, if path.is_empty() { "No commits yet" } else { "No commits changed this" }, mut v); return }

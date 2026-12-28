@@ -71,6 +71,11 @@ priv fn page_tour(step: u64, name: str, s: oxblood.State) -> Option<(Vec<oxblood
         14 => .Some(([.Point { text: "All repositories", cmd: "All repositories", rect: ui.Rect.new(112.0, 12.0, 28.0, 28.0), at: 0 }, .ShowTip(1)], "label"))
         15 => .Some(([.Go(oxblood.repo_place(name, .Code)), .PickIn(.Files), .PickQuery("main"), .RunPick(.Some(0))], "again"))
         16 => .Some(([.Pref(.Tree), .FindText, .FindQuery("main"), .FindStep { down: true }], "look"))
+        17 => .Some(([.CloseFind, .Pref(.Tree), .OnPage(.ShowBlame(true))], "blame"))
+        18 => .Some(([.Go(oxblood.repo_place(name, .Commits))], "back"))
+        19 => .Some((if s.page.history.len() > 3 { [oxblood.compare_at(name, s.page.history[3].oid, "")] } else { [] }, "compare"))
+        20 => .Some(([.Tab(2)], "ahead"))
+        21 => .Some(([.PickIn(.Base)], "base"))
         _ => .None
     }
 }

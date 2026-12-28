@@ -333,6 +333,8 @@ pub struct State {
     pub page: RepoPage = RepoPage {}
     pub run: RunPage = RunPage {}
     pub commit: CommitPage = CommitPage {}
+    pub cmp: ComparePage = ComparePage {}
+    pub blame: Blame = Blame {}
     pub kept: Vec<Kept> = []
     pub faces: Vec<Face> = []
     pub pics: Vec<Pic> = []
@@ -539,7 +541,7 @@ pub fn State.diff_w(s: State) -> f32 { std.num.max<f32>(s.w - s.side_w() - FILES
 
 pub fn State.diff_h(s: State) -> f32 {
     let dock = if s.target is .Some(_) { DOCK_H } else { 0.0 }
-    let head = if s.in_commit() { TABS_H + 2.0 + s.commit_h() } else { HEAD_H }
+    let head = if s.in_commit() { TABS_H + 2.0 + s.commit_h() } else if s.in_compare() { TABS_H + 2.0 + BAR_H } else { HEAD_H }
     std.num.max<f32>(s.h - TOP_H - head - BAR_H - dock - s.find_h(), 60.0)
 }
 
@@ -827,7 +829,7 @@ pub fn State.close_pr(mut s: State) {
 }
 
 /// The repository of the open pull request or commit, or "". A bare `#12` is one of it.
-pub fn State.pr_repo(s: State) -> str { if s.pr is .Some(pr) { pr.repo.clone() } else if s.in_commit() { s.place.repo() } else { "" } }
+pub fn State.pr_repo(s: State) -> str { if s.pr is .Some(pr) { pr.repo.clone() } else if s.only_reads() { s.place.repo() } else { "" } }
 
 pub fn State.open_pr(mut s: State, pr: PrRef) {
     s.pr = .Some(pr.clone())
@@ -854,7 +856,7 @@ priv fn State.load_inbox(mut s: State) {
 
 priv fn State.load_diff(mut s: State) {
     if s.diff_busy || !s.on_diff() || s.since.on { return }
-    let job = if s.pr is .Some(pr) { diff_job(pr, s.seq, if s.detail is .Some(d) { d.head } else { "" }) } else { commit_diff_job(s.commit.repo, s.commit.oid, s.seq) }
+    let job = if s.pr is .Some(pr) { diff_job(pr, s.seq, if s.detail is .Some(d) { d.head } else { "" }) } else if s.in_compare() { compare_diff_job(s.cmp.repo, s.cmp.from, s.cmp.to, s.seq) } else { commit_diff_job(s.commit.repo, s.commit.oid, s.seq) }
     s.diff_wanted = true
     s.diff_busy = true
     s.diff_error = ""

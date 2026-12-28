@@ -7,7 +7,7 @@ namespace oxblood
 pub enum Call {
     Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open, Diff, Merge, Status
     Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar, Picture, Folk, News, Commits, CommitInfo, CommitFiles, Update
-    PrCommits, Since, People, Talk, Ask
+    PrCommits, Since, People, Talk, Ask, Compare, Blame
 }
 
 /// One command for a worker. `seq` names the pull request view it belongs to, so an answer that
@@ -36,7 +36,7 @@ pub struct Answer {
 }
 
 /// Marks a job as a read, named by all it sends.
-priv fn read(move j: Job) -> Job {
+pub fn read(move j: Job) -> Job {
     let key = "${j.call} "
     for a in j.args { key.push(a); key.push(" ") }
     key.push(j.stdin)
@@ -58,7 +58,7 @@ priv const UNRESOLVE: str = "mutation($$id: ID!) { unresolveReviewThread(input: 
 priv const VIEW: str = "mutation($$id: ID!, $$path: String!) { markFileAsViewed(input: { pullRequestId: $$id, path: $$path }) { clientMutationId } }"
 priv const UNVIEW: str = "mutation($$id: ID!, $$path: String!) { unmarkFileAsViewed(input: { pullRequestId: $$id, path: $$path }) { clientMutationId } }"
 
-priv fn graphql(call: Call, seq: u64, move query: str, move variables: Vars) -> Job {
+pub fn graphql(call: Call, seq: u64, move query: str, move variables: Vars) -> Job {
     let body = std.json.encode<GqlRequest>(GqlRequest { query: move query, variables: move variables })
     Job { call, seq, args: ["api", "graphql", "--input", "-"], stdin: move body }
 }
@@ -89,6 +89,11 @@ pub fn diff_job(pr: PrRef, seq: u64, head: str) -> Job {
 /// The same for a commit.
 pub fn commit_diff_job(repo: str, oid: str, seq: u64) -> Job {
     Job { call: .Diff, seq, key: "Diff $repo commit $oid", args: ["api", "-H", "Accept: application/vnd.github.diff", "repos/$repo/commits/$oid"] }
+}
+
+/// And for a comparison.
+pub fn compare_diff_job(repo: str, from: str, to: str, seq: u64) -> Job {
+    Job { call: .Diff, seq, args: ["api", "-H", "Accept: application/vnd.github.diff", "repos/$repo/compare/${enc_path(from)}...${enc_path(to)}"] }
 }
 
 /// Starts a merge. This is the only merge request that works for stacks, where it takes the open
