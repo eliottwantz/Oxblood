@@ -1,0 +1,109 @@
+namespace oxblood
+
+const TABBED: str = "@@ -1,3 +1,4 @@\n func one\n-\told two\n+\tnew two\n+\n end"
+
+priv fn coded() -> State {
+    let s = opened("them")
+    s.files = [File { path: "a.go", patch: .Some(TABBED.clone()) }, File { path: "b.go", patch: .Some(TWO_LINES.clone()) }, File { path: "c.go", patch: .Some("@@ -1 +1 @@ two\n-One\n+Three") }]
+    go(mut s, [.PickFile(0)])
+    s
+}
+
+priv fn drag(mut s: State, from: TextPos, to: TextPos) { go(mut s, [.Grab { row: from.line, at: from, clicks: 1, extend: false }, .Stretch { to, by: 0.0 }, .Release]) }
+
+test "dragging over code selects it as it is in the file" {
+    let s = coded()
+    // From inside the first line to inside the new one: its tab is four columns on the page.
+    drag(mut s, TextPos { line: 1, at: 5 }, TextPos { line: 3, at: 7 })
+    assert s.target is .None && s.has_picked()
+    assert s.picked_text() == "one\n\told two\n\tnew"
+    // Backwards, and over an empty line.
+    drag(mut s, TextPos { line: 5, at: 2 }, TextPos { line: 3, at: 4 })
+    assert s.picked_text() == "new two\n\nen"
+    assert labels(s.menu_items(.Row(2)))[0] == "Copy"
+    // A click only lets go of it, and the next one comments.
+    go(mut s, [.Grab { row: 3, at: TextPos { line: 3, at: 5 }, clicks: 1, extend: false }, .Release])
+    assert !s.has_picked() && s.target is .None
+    go(mut s, [.Grab { row: 3, at: TextPos { line: 3, at: 5 }, clicks: 1, extend: false }, .Release])
+    assert s.target is .Some(.New { line: 2, .. })
+    go(mut s, [.CancelComment, .Grab { row: 3, at: TextPos { line: 3, at: 5 }, clicks: 2, extend: false }, .Release])
+    assert s.picked_text() == "new"
+    go(mut s, [.SelectAll])
+    assert s.picked_text() == "func one\n\told two\n\tnew two\n\nend"
+    // Another file has nothing selected.
+    go(mut s, [.PickFile(1)])
+    assert !s.has_picked() && s.sel is .None
+}
+
+test "in two columns a selection stays on its side" {
+    let s = coded()
+    go(mut s, [.Pref(.Split(true))])
+    assert s.is_split()
+    // Rows: 0 hunk, 1 func one, 2 old and new, 3 only an added line, 4 end.
+    go(mut s, [.Grab { row: 1, at: TextPos { line: 1, at: 0 }, clicks: 1, extend: false }, .Stretch { to: TextPos { line: 5, at: 3 }, by: 0.0 }, .Release])
+    assert s.picked_text() == "func one\n\told two\nend"
+    go(mut s, [.Grab { row: 1 + RIGHT_HALF, at: TextPos { line: 1, at: 0 }, clicks: 1, extend: false }, .Stretch { to: TextPos { line: 5, at: 3 }, by: 0.0 }, .Release])
+    assert s.picked_text() == "func one\n\tnew two\n\nend"
+}
+
+test "a point is the nearest byte, and wide letters take two columns" {
+    assert byte_at("abc", 0, 3, 0.0 - 9.0, 7.0) == 0 && byte_at("abc", 0, 3, 10.0, 7.0) == 1 && byte_at("abc", 0, 3, 99.0, 7.0) == 3
+    assert byte_at("日本", 0, 6, 14.0, 7.0) == 3
+    assert raw_at("\tab", 4) == 1 && raw_at("a\tb", 4) == 2 && raw_at("ab", 9) == 2
+    assert word_at("let foo_1 = x", 5) == (4, 9) && word_at("a b", 1) == (0, 1)
+}
+
+test "finding goes through the file and on to the next ones that have it" {
+    let s = coded()
+    go(mut s, [.FindText, .FindQuery("TWO")])
+    assert s.find is .Some(f) && f.said() == "1 of 2, and in 1 other file"
+    go(mut s, [.FindStep { down: true }, .FindStep { down: true }])
+    // The third file only has it in a hunk's header, which doesn't count.
+    assert s.file == 1 && s.find is .Some(g) && g.said() == "1 of 2, and in 1 other file"
+    go(mut s, [.FindStep { down: false }])
+    assert s.file == 0 && s.find is .Some(h) && h.at == 1
+    go(mut s, [.FindQuery("nowhere")])
+    assert s.find is .Some(i) && i.said() == "Not found"
+    let h = s.diff_h()
+    go(mut s, [.CloseFind])
+    assert s.find is .None && s.diff_h() == h + FIND_H
+}
+
+test "find starts from what's selected and goes away with the page" {
+    let s = coded()
+    drag(mut s, TextPos { line: 2, at: 8 }, TextPos { line: 2, at: 11 })
+    go(mut s, [.FindText])
+    assert s.find is .Some(f) && f.q == "two" && f.at == 0
+    let seen: Vec<str> = []
+    for c in s.commands() { if c.key is .Some(k) { assert !seen.contains(key_text(k)); seen.push(key_text(k)) } }
+    go(mut s, [.Tab(0)])
+    assert s.find is .None
+}
+
+test "a log opens the closed group that has what you look for" {
+    let s = State { place: .Run { repo: "o/r", id: 1, job: 2 } }
+    s.run.log = log_doc("start\n##[group]Build\ncompiling thing\n##[endgroup]\nend", "k")
+    s.lay_docs(true)
+    assert s.run.log.rows.len() == 3
+    go(mut s, [.SelectAll])
+    assert s.picked_text() == "start\nBuild\nend"
+    go(mut s, [.FindText, .FindQuery("thing")])
+    assert s.run.log.rows.len() == 4 && s.find is .Some(f) && f.said() == "1 of 1"
+}
+
+test "the mouse selects code in the window, and the numbers still pick lines" {
+    let s = coded()
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    let (x, y) = (SIDE_W + FILES_W + GUTTER_W, TOP_H + HEAD_H + 1.0 + BAR_H + 28.0 + ROW_H / 2.0)
+    w.input_with(mut s, .Down { x: x + 1.0, y }, draw, on)
+    w.input_with(mut s, .Move { x: x + 300.0, y: y + ROW_H }, draw, on)
+    w.input_with(mut s, .Up { x: x + 300.0, y: y + ROW_H }, draw, on)
+    assert s.grab is .None && s.picked_text() == "func one\n\told two"
+    show(mut w, s)
+    key(mut w, mut s, .Char { ch: 'f' }, ui.Mods { cmd: true })
+    assert s.find is .Some(_)
+    click(mut w, mut s, x - 20.0, y)
+    assert s.target is .Some(.New { line: 1, .. })
+}

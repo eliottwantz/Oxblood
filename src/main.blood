@@ -45,6 +45,7 @@ priv fn tour(step: u64) -> Option<(Vec<oxblood.Msg>, str)> {
         16 => .Some(([.CancelComment, .PickIn(.People)], "people"))
         // Draws what's new only when you've reviewed an earlier commit.
         17 => .Some(([.ClosePicker, .Since(true)], "since"))
+        18 => .Some(([.Since(false), .Tab(1), .SelectAll, .FindText, .FindQuery("e")], "select"))
         _ => .None
     }
 }
@@ -68,6 +69,8 @@ priv fn page_tour(step: u64, name: str, s: oxblood.State) -> Option<(Vec<oxblood
         12 => .Some(([.Go(oxblood.repo_place(name, .Commits))], "commits"))
         13 => .Some((if s.page.history.len() > 0 { [oxblood.commit_at(name, s.page.history[0].oid)] } else { [] }, "commit"))
         14 => .Some(([.Point { text: "All repositories", cmd: "All repositories", rect: ui.Rect.new(112.0, 12.0, 28.0, 28.0), at: 0 }, .ShowTip(1)], "label"))
+        15 => .Some(([.Go(oxblood.repo_place(name, .Code)), .PickIn(.Files), .PickQuery("main"), .RunPick(.Some(0))], "again"))
+        16 => .Some(([.Pref(.Tree), .FindText, .FindQuery("main"), .FindStep { down: true }], "look"))
         _ => .None
     }
 }
@@ -94,11 +97,19 @@ priv fn step(
         }
         .Copy { cut } => {
             let picked = if s.reviewing { s.summary.selected() } else { s.box.selected() }
+            // The box can have the keyboard while the selection is in the code.
+            if picked.is_empty() && !cut { step(mut s, .CopyPicked, mut cmds, host, jobs, answers, path, prefs, cache); return }
             if !picked.is_empty() && ui.engine.host_clipboard_write(host, picked) && cut { oxblood.update(mut s, .Type(.Insert("")), mut cmds) }
         }
         .CopyText { text, what } => {
             let ok = ui.engine.host_clipboard_write(host, text)
             s.notice = if ok { "Copied $what" } else { "Couldn't reach the clipboard" }
+            cmds.after(std.time.seconds(3), .ClearNotice)
+        }
+        .CopyPicked => {
+            let text = s.picked_text()
+            if text.is_empty() { return }
+            s.notice = if ui.engine.host_clipboard_write(host, text) { "Copied the selected text" } else { "Couldn't reach the clipboard" }
             cmds.after(std.time.seconds(3), .ClearNotice)
         }
         .ClearCache => {

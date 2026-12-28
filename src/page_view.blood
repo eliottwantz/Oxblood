@@ -137,10 +137,8 @@ pub fn doc_view(s: State, d: Doc, h: f32, log: bool, mut v: ui.View<Msg>) {
                     let num = v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Right), color: .Some(rgb(0x625A65)) })
                     v.text_box("n", if row.from == 0 { "${l.line.new}" } else { "" }, .Fixed(50.0), .Fixed(g.h), num)
                     let mark: str = if head && row.from == 0 { if d.open.contains(row.line) { "▾" } else { "▸" } } else { "" }
-                    v.text_box("g", mark, .Fixed(22.0), .Fixed(g.h), v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Center), color: .Some(rgb(MUTED)) }))
-                    if log {
-                        v.text_box("t", l.line.text[row.from..row.to], .Fill, .Fixed(g.h), v.style(ui.Style { font: ui.Font.sized(g.size, ui.FACE_MONO), color: .Some(rgb(if head { MUTED } else { ink_color(l.ink) })), skip_text_measure: true, text_trim: .Cap }))
-                    } else { code_text(l.line, row.from, row.to, g, BG, mut v) }
+                    v.text_box("g", mark, .Fixed(DOC_GUTTER - 50.0), .Fixed(g.h), v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Center), color: .Some(rgb(MUTED)) }))
+                    code_text(l.line, row.from, row.to, g, Paint { ink: if log { if head { MUTED } else { ink_color(l.ink) } } else { TEXT }, lits: s.lits(row.line, l.line.text, .None) }, mut v)
                 }
             }
         }
@@ -149,7 +147,12 @@ pub fn doc_view(s: State, d: Doc, h: f32, log: bool, mut v: ui.View<Msg>) {
         match ev.kind {
             .Wheel { dy, .. } => .Send(.OnPage(.Scroll(dy)))
             .Down { .. } if asks_menu(ev) => if d.row_at(ev.y) is .Some(r) { .Send(menu_msg(ev, .DocLine_(d.rows[r].line))) } else { .Pass }
-            .Down { button: .Left, .. } => if d.row_at(ev.y) is .Some(r) { if d.is_head(d.rows[r].line) { .Send(.OnPage(.ToggleGroup(d.rows[r].line))) } else { .Pass } } else { .Pass }
+            .Down { button: .Left, clicks } => {
+                if d.row_at(ev.y) is .Some(r) { if d.is_head(d.rows[r].line) { return .Send(.OnPage(.ToggleGroup(d.rows[r].line))) } }
+                if s.grab_msg(ev, clicks, g.cw) is .Some(m) { .Send(m.clone()) } else { .Pass }
+            }
+            .Move => if s.grab is .Some(_) && s.stretch_msg(ev, g.cw) is .Some(m) { .Send(m.clone()) } else { .Pass }
+            .Up { .. } | .Cancel => if s.grab is .Some(_) { .Send(.Release) } else { .Pass }
             _ => .Pass
         }
     }

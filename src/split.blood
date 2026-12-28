@@ -241,7 +241,7 @@ priv fn half(s: State, h: Half, hot: bool, g: Grid, mut v: ui.View<Msg>) {
         let n = if h.right { l.new } else { l.old }
         v.text_box("n", if h.first && n > 0 { "$n" } else { "" }, .Fixed(42.0), .Fixed(g.h), num)
         v.text_box("g", if h.first { look.sign } else { "" }, .Fixed(18.0), .Fixed(g.h), v.style(ui.Style { font: ui.Font.aligned(g.size, ui.FACE_MONO, .Center), color: .Some(rgb(look.ink)) }))
-        code_text(l, h.from, h.to, g, look.mark, mut v)
+        code_text(l, h.from, h.to, g, Paint { mark: look.mark, lits: s.lits(h.line, l.text, .Some(if h.right { .Right } else { .Left })) }, mut v)
     }
 }
 

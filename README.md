@@ -55,7 +55,10 @@ Everywhere:
 |---|---|
 | `⌘K` | Find a command, pull request or file |
 | `⌘P` | Go to a file of the repository or pull request |
-| `⌘F` | Search |
+| `⌘F` | Find text in the open diff, file or log. Anywhere else, search pull requests. |
+| `⌘G` / `⇧⌘G` | Next or previous one found. In a diff it goes on in the other files. |
+| `⇧⌘F` | Search pull requests while a diff, file or log is open |
+| Drag over code or a log | Select text. `⌘C` copies it and `⌘A` selects all. Double-click picks a word. |
 | `⌘[` / `⌘]` | Back or forward |
 | `⌘0` | All repositories, like the house button in the title bar |
 | `⌘B` | Show or hide the sidebar |
@@ -93,7 +96,7 @@ In a pull request:
 
 | Key | Does |
 |---|---|
-| Click or drag over lines | Comment on them. Shift-click extends the range. |
+| Click a line, or drag over line numbers | Comment on them. Shift-click extends the range. |
 | `J` / `K` | Next or previous file |
 | `V` | Mark the file viewed and go to the next one |
 | `[` / `]` | The pull request below or above in the stack |
@@ -139,6 +142,7 @@ and `look.blood` draw it; `prose.blood` wraps text that has inline code;
 logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code tab,
 `overview.blood` the Overview. `commits.blood` holds the history and the commit page, and `commit_view.blood` draws them. `bar_view.blood` draws the title bar,
 `since.blood` holds a pull request's commits and what's new since your review, and `people.blood` its reviewers.
+`find.blood` finds and selects text in diffs, files and logs.
 `split.blood` holds side-by-side diffs, hidden whitespace and suggested changes.
 `tip.blood` the labels on buttons, `side_view.blood` the sidebar and `settings_view.blood` the settings, which
 `settings.blood` holds.
@@ -183,7 +187,8 @@ People who use the app need `gh`, signed in.
 - GitHub sends no full diff past 20,000 lines or 300 files, so a large file in a pull request that size
   can't be loaded.
 - Merging can't bypass branch rules or edit the commit message.
-- Diff text can't be selected. The right-click menu copies whole lines. Images aren't shown.
+- Text can be selected in diffs, files and logs, but not in descriptions and comments. The right-click menu
+  copies a whole comment. Diffs don't show images.
 - VoiceOver doesn't see the comment boxes as text fields. Blood's UI package has no way to say so yet.
 
 ## Credits

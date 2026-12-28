@@ -1,0 +1,450 @@
+/// Finding text in the open diff, file or log, and selecting it with the mouse. Both name places by
+/// line and byte, so they stay right when the lines wrap differently.
+namespace oxblood
+
+pub const FIND_H: f32 = 41.0
+const HITS_MAX: u64 = 5000
+
+/// Behind selected text, what was found, and the found one you're at.
+const SELECTED: u32 = 0x35507A
+const FOUND: u32 = 0x5C4718
+const FOUND_AT: u32 = 0xA06A10
+
+/// A place in the text as it's drawn: a line, and a byte of it.
+@derive(Copy, Eq, Show) pub struct TextPos { pub line: u64, pub at: u64 }
+pub fn TextPos.before(a: TextPos, b: TextPos) -> bool { a.line < b.line || (a.line == b.line && a.at < b.at) }
+
+/// Selected text. In two columns it's all on one side.
+pub struct Sel { pub of: str, pub from: TextPos, pub to: TextPos, pub side: Option<Side> = .None }
+
+/// The mouse went down on text. Without moving, it was only a click.
+@derive(Copy) pub struct Grab { pub row: u64, pub moved: bool, pub had: bool }
+
+@derive(Copy, Eq, Show) pub struct Hit { pub line: u64, pub from: u64, pub to: u64 }
+
+pub struct Find {
+    pub q: str = ""
+    /// What `hits` were found in, from `pane_key`.
+    pub of: str = ""
+    pub hits: Vec<Hit> = []
+    pub at: u64 = 0
+    /// Where to look from, so typing more stays near what's found.
+    pub start: TextPos = TextPos { line: 0, at: 0 }
+    /// Other files of the diff that have it too.
+    pub others: u64 = 0
+}
+
+/// A colored piece of a line's background.
+@derive(Copy) pub struct Lit { pub from: u64, pub to: u64, pub color: u32 }
+
+// ---- The text on the page ----
+
+@derive(Copy, Eq, Show) pub enum Pane { None, Diff, File, Log }
+
+pub fn State.pane(s: State) -> Pane {
+    if s.on_diff() { return if (s.in_commit() || s.tab == 1) && s.file < s.files.len() { .Diff } else { .None } }
+    if !s.shows_doc() { .None } else if s.place is .Run { .. } { .Log } else { .File }
+}
+
+/// Changes whenever the text does.
+priv fn State.pane_key(s: State) -> str {
+    match s.pane() {
+        .None => ""
+        .Diff => "${s.seq} ${s.prefs.calm} ${s.since.on} ${s.files[s.file].lines.len()} ${s.files[s.file].path}"
+        .File => "${s.page.doc.lines.len()} ${s.page.doc.of}"
+        .Log => "${s.run.log.lines.len()} ${s.run.log.of}"
+    }
+}
+
+/// How many lines it has, and one of them as it's drawn.
+priv fn State.pane_len(s: State) -> u64 { match s.pane() { .None => 0, .Diff => s.files[s.file].lines.len(), .File => s.page.doc.lines.len(), .Log => s.run.log.lines.len() } }
+priv fn State.pane_text(s: State, line: u64) -> str {
+    match s.pane() { .None => "", .Diff => s.files[s.file].lines[line].text.clone(), .File => s.page.doc.lines[line].line.text.clone(), .Log => s.run.log.lines[line].line.text.clone() }
+}
+priv fn State.pane_h(s: State) -> f32 { if s.pane() is .Diff { s.diff_h() } else { s.file_h() } }
+
+/// The line isn't code: a hunk's header, or a note about the end of the file.
+priv fn State.is_note(s: State, line: u64) -> bool {
+    if !(s.pane() is .Diff) { return false }
+    let k = s.files[s.file].lines[line].kind
+    k is .Hunk || k is .Meta
+}
+
+pub fn State.find_h(s: State) -> f32 { if s.find is .Some(_) { FIND_H } else { 0.0 } }
+
+/// Drops what no longer fits the text on the page. Runs after every change.
+pub fn State.sync_text(mut s: State) {
+    if s.sel is .None && s.find is .None { return }
+    let key = s.pane_key()
+    if s.sel is .Some(x) { if x.of != key { s.sel = .None; s.grab = .None } }
+    let .Some(f) = s.find else { return }
+    if s.pane() is .None { s.close_find() } else if f.of != key { s.look() }
+}
+
+// ---- Finding ----
+
+priv fn low(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+
+/// Where `q` is in `text`, whatever the case of its letters.
+pub fn places(text: str, q: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let n = q.len()
+    if n == 0 || text.len() < n { return out }
+    let first = low(q.byte(0))
+    let i: u64 = 0
+    while i + n <= text.len() {
+        if low(text.byte(i)) != first { i += 1; continue }
+        let k: u64 = 1
+        while k < n && low(text.byte(i + k)) == low(q.byte(k)) { k += 1 }
+        if k == n { out.push((i, i + n)); i += n } else { i += 1 }
+    }
+    out
+}
+
+/// A changed file you aren't on has it. Its lines aren't read yet, so this looks in the patch.
+priv fn file_has(f: File, q: str) -> bool {
+    let .Some(p) = f.patch else { return false }
+    let at: u64 = 0
+    while at < p.len() {
+        let end = p.find_from("\n", at) ?? p.len()
+        if end > at && p.byte(at) != '@' && p.byte(at) != '\\' { if places(p[at + 1..end], q).len() > 0 { return true } }
+        at = end + 1
+    }
+    false
+}
+
+/// Looks through the page's text again.
+priv fn State.look(mut s: State) {
+    let .Some(f) = s.find.clone() else { return }
+    let hits: Vec<Hit> = []
+    if !f.q.is_empty() {
+        for i in 0..s.pane_len() {
+            if s.is_note(i) || hits.len() >= HITS_MAX { continue }
+            for p in places(s.pane_text(i), f.q) { hits.push(Hit { line: i, from: p.0, to: p.1 }) }
+        }
+    }
+    let at: u64 = 0
+    for i in 0..hits.len() { if !(TextPos { line: hits[i].line, at: hits[i].from }).before(f.start) { at = i; break } }
+    let others: u64 = 0
+    if s.pane() is .Diff && !f.q.is_empty() { for i in 0..s.files.len() { if i != s.file && file_has(s.files[i], f.q) { others += 1 } } }
+    s.find = .Some(Find { q: f.q.clone(), of: s.pane_key(), hits: move hits, at, start: f.start, others })
+}
+
+pub fn State.open_find(mut s: State) {
+    if s.pane() is .None { return }
+    if s.find is .Some(_) { return }
+    // Selected text on one line is likely what you're after.
+    let picked = s.picked_text()
+    let q: str = if picked.contains("\n") || picked.len() > 200 { "" } else { picked.clone() }
+    let start = if s.sel is .Some(x) && !q.is_empty() { if x.to.before(x.from) { x.to } else { x.from } } else { TextPos { line: s.top_line(), at: 0 } }
+    s.find = .Some(Find { q: move q, start })
+    s.relist(false)
+    s.lay_docs(false)
+    s.look()
+    s.show_hit()
+}
+
+pub fn State.close_find(mut s: State) {
+    s.find = .None
+    s.relist(false)
+    s.lay_docs(false)
+}
+
+pub fn State.find_query(mut s: State, q: str) {
+    let .Some(f) = s.find else { return }
+    s.find = .Some(Find { q: q.clone(), start: f.start })
+    s.look()
+    s.show_hit()
+}
+
+/// The first line on screen.
+priv fn State.top_line(s: State) -> u64 {
+    match s.pane() {
+        .None => 0
+        .Diff => {
+            let top = s.row_at(0.0) ?? 0
+            for r in top..s.rows.len() {
+                if s.line_of(r) is .Some(l) { return l }
+                if s.line_of(r + RIGHT_HALF) is .Some(l) { return l }
+            }
+            0
+        }
+        .File => if s.page.doc.row_at(0.0) is .Some(r) { s.page.doc.rows[r].line } else { 0 }
+        .Log => if s.run.log.row_at(0.0) is .Some(r) { s.run.log.rows[r].line } else { 0 }
+    }
+}
+
+/// Goes to the next one, or the one before. In a diff, past the last it goes on in the next file that has it.
+pub fn State.find_step(mut s: State, down: bool) {
+    let .Some(f) = s.find.clone() else { return }
+    if f.q.is_empty() { return }
+    let n = f.hits.len()
+    if n > 0 && (if down { f.at + 1 < n } else { f.at > 0 }) { s.at_hit(if down { f.at + 1 } else { f.at - 1 }); return }
+    if f.others > 0 {
+        let m = s.files.len()
+        for k in 1..m {
+            let i = if down { (s.file + k) % m } else { (s.file + m - k) % m }
+            if !file_has(s.files[i], f.q) { continue }
+            s.pick_file(i)
+            // An unsent reply can hold the page.
+            if s.file != i { return }
+            s.find = .Some(Find { q: f.q.clone() })
+            s.look()
+            let got = if s.find is .Some(x) { x.hits.len() } else { 0 }
+            if got > 0 { s.at_hit(if down { 0 } else { got - 1 }) }
+            return
+        }
+    }
+    if n > 0 { s.at_hit(if down { 0 } else { n - 1 }) }
+}
+
+priv fn State.at_hit(mut s: State, i: u64) {
+    let .Some(f) = s.find.clone() else { return }
+    let h = f.hits[i]
+    s.find = .Some(Find { at: i, start: TextPos { line: h.line, at: h.from }, ..f.clone() })
+    s.show_hit()
+}
+
+/// Scrolls so that the one you're at is on screen.
+priv fn State.show_hit(mut s: State) {
+    let .Some(f) = s.find else { return }
+    if f.at >= f.hits.len() { return }
+    let h = f.hits[f.at]
+    match s.pane() {
+        .None => {}
+        .Diff => for r in 0..s.rows.len() {
+            for half in 0..2u64 {
+                let side = half * RIGHT_HALF
+                if s.line_of(r + side) != .Some(h.line) { continue }
+                let (from, to) = s.row_bytes(r + side)
+                if h.from >= from && h.from < to { s.reveal(r); return }
+            }
+        }
+        .File => s.page.doc.show(h.line, h.from)
+        .Log => s.run.log.show(h.line, h.from)
+    }
+}
+
+/// How the search went, in a few words.
+pub fn Find.said(f: Find) -> str {
+    if f.q.is_empty() { return "" }
+    let more: str = if f.others == 0 { "" } else { plural(f.others, "other file") }
+    if f.hits.is_empty() { return if more.is_empty() { "Not found" } else { "Not here, but in $more" } }
+    let n: str = if f.hits.len() >= HITS_MAX { "${HITS_MAX}+" } else { "${f.hits.len()}" }
+    "${f.at + 1} of $n${if more.is_empty() { "" } else { ", and in $more" }}"
+}
+
+pub fn find_id() -> ui.Id { ui.key("root").child("app").child("main").child("find").child("q") }
+
+pub fn find_bar(f: Find, mut v: ui.View<Msg>) {
+    rule(mut v, "fr")
+    v.row("find", ui.Box { h: .Fixed(FIND_H - 1.0), gap: 8.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets { left: 16.0, right: 12.0 } }) }) { mut v =>
+        let fs = v.style(ui.Style { bg: .Some(rgb(BG)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 7.0, color: .Some(rgb(TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
+        v.field("q", "Find in this file", f.q, ui.FieldSpec { w: .Fixed(300.0), h: .Fixed(26.0), style: fs }) { move q => .FindQuery(move q) }
+        v.on_key(.Escape, ui.Mods {}, .CloseFind)
+        v.on_key(.Enter, ui.Mods {}, .FindStep { down: true })
+        v.on_key(.Enter, ui.Mods { shift: true }, .FindStep { down: false })
+        let any = f.hits.len() + f.others > 0
+        symbol_button(mut v, "up", "chevron.up", "Find previous", any, .FindStep { down: false })
+        symbol_button(mut v, "down", "chevron.down", "Find next", any, .FindStep { down: true })
+        say(mut v, "n", f.said(), 12.0, ui.FACE_REGULAR, MUTED)
+        v.space()
+        symbol_button(mut v, "x", "xmark", "Close find", true, .CloseFind)
+    }
+}
+
+// ---- Selecting ----
+
+/// The bytes of its line that a diff's row shows, in the half it names.
+priv fn State.row_bytes(s: State, row: u64) -> (u64, u64) {
+    match s.rows[row % RIGHT_HALF] {
+        .Code { from, to, .. } => (from, to)
+        .Pair { lf, lt, rf, rt, .. } => if row >= RIGHT_HALF { (rf, rt) } else { (lf, lt) }
+        _ => (0, 0)
+    }
+}
+
+/// The byte of `text` nearest to `x` points from its start, on a grid `cw` wide.
+pub fn byte_at(text: str, from: u64, to: u64, x: f32, cw: f32) -> u64 {
+    let col = std.num.max<f32>(x / cw + 0.5, 0.0).to_u64()
+    let used: u64 = 0
+    let at = from
+    while at < to {
+        let d = std.text.decode_char(text, at)
+        let w = char_cols(d.c)
+        if used + w > col { break }
+        used += w
+        at += d.len
+    }
+    at
+}
+
+/// Where the text of a diff's row starts. Left of it are the numbers, which pick lines to comment on.
+priv fn State.text_x(s: State, row: u64) -> f32 {
+    if s.rows[row % RIGHT_HALF] is .Pair { .. } { HALF_GUTTER + (if row >= RIGHT_HALF { s.half_w() + 1.0 } else { 0.0 }) } else { GUTTER_W }
+}
+
+/// The text at a point of the page, and its row. While dragging it's the nearest, on the side the drag began.
+pub fn State.pos_at(s: State, x: f32, y: f32, cw: f32) -> Option<(u64, TextPos)> {
+    let held = s.grab is .Some(_)
+    let y2 = if held { std.num.max<f32>(std.num.min<f32>(y, s.pane_h() - 1.0), 0.0) } else { y }
+    match s.pane() {
+        .None => .None
+        .Diff => {
+            let r = s.spot_at(x, y2) ?? { if held && s.rows.len() > 0 { s.rows.len() - 1 } else { return .None } }
+            if held && s.sel is .Some(k) && s.rows[r % RIGHT_HALF] is .Pair { .. } { r = r % RIGHT_HALF + (if k.side == .Some(Side.Right) { RIGHT_HALF } else { 0 }) }
+            let line = s.line_of(r) ?? return .None
+            if !held && (x < s.text_x(r) || s.is_note(line)) { return .None }
+            let (from, to) = s.row_bytes(r)
+            .Some((r, TextPos { line, at: byte_at(s.files[s.file].lines[line].text, from, to, x - s.text_x(r), cw) }))
+        }
+        .File => s.page.doc.pos_at(x, y2, cw, held)
+        .Log => s.run.log.pos_at(x, y2, cw, held)
+    }
+}
+
+/// The message for the mouse going down on text, and for it moving while it's down.
+pub fn State.grab_msg(s: State, ev: ui.InputEvent, clicks: u32, cw: f32) -> Option<Msg> {
+    let p = s.pos_at(ev.x, ev.y, cw) ?? return .None
+    .Some(.Grab { row: p.0, at: p.1, clicks, extend: ev.mods.shift })
+}
+pub fn State.stretch_msg(s: State, ev: ui.InputEvent, cw: f32) -> Option<Msg> {
+    let p = s.pos_at(ev.x, ev.y, cw) ?? return .None
+    // Past an edge, the text scrolls the faster the further out you are.
+    let by = if ev.y < 0.0 { std.num.max<f32>(ev.y, -60.0) } else if ev.y > s.pane_h() { std.num.min<f32>(ev.y - s.pane_h(), 60.0) } else { 0.0 }
+    .Some(.Stretch { to: p.1, by })
+}
+
+priv fn is_word(c: u32) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c >= 128 }
+
+/// The word around a byte, or the one character that isn't part of any.
+pub fn word_at(text: str, at: u64) -> (u64, u64) {
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        let d = std.text.decode_char(text, i)
+        if !is_word(d.c) {
+            if i >= at { return if i > from { (from, i) } else { (i, i + d.len) } }
+            from = i + d.len
+        }
+        i += d.len
+    }
+    (from, text.len())
+}
+
+pub fn State.grab_text(mut s: State, row: u64, at: TextPos, clicks: u32, extend: bool) {
+    let had = !s.picked().is_empty()
+    let key = s.pane_key()
+    if extend && had {
+        if s.sel is .Some(x) { s.sel = .Some(Sel { of: key.clone(), from: x.from, to: at, side: x.side }) }
+        s.grab = .Some(Grab { row, moved: true, had })
+        return
+    }
+    let side: Option<Side> = if s.pane() is .Diff && s.rows[row % RIGHT_HALF] is .Pair { .. } { .Some(if row >= RIGHT_HALF { .Right } else { .Left }) } else { .None }
+    let text = s.pane_text(at.line)
+    let (from, to): (u64, u64) = if clicks == 2 { word_at(text, at.at) } else if clicks > 2 { (0, text.len()) } else { (at.at, at.at) }
+    s.sel = .Some(Sel { of: move key, from: TextPos { line: at.line, at: from }, to: TextPos { line: at.line, at: to }, side })
+    s.grab = .Some(Grab { row, moved: clicks > 1, had })
+}
+
+pub fn State.stretch(mut s: State, to: TextPos, by: f32) {
+    let .Some(g) = s.grab else { return }
+    let .Some(x) = s.sel else { return }
+    if by != 0.0 { match s.pane() { .None => {}, .Diff => { let _ = s.list.scroll_by(by) }, .File => { let _ = s.page.doc.list.scroll_by(by) }, .Log => { let _ = s.run.log.list.scroll_by(by) } } }
+    if x.to == to { return }
+    s.grab = .Some(Grab { row: g.row, moved: true, had: g.had })
+    s.sel = .Some(Sel { of: x.of.clone(), from: x.from, to, side: x.side })
+}
+
+pub fn State.select_all(mut s: State) {
+    let n = s.pane_len()
+    if n == 0 { return }
+    let side: Option<Side> = if s.pane() is .Diff && s.is_split() { .Some(.Right) } else { .None }
+    s.sel = .Some(Sel { of: s.pane_key(), from: TextPos { line: 0, at: 0 }, to: TextPos { line: n - 1, at: s.pane_text(n - 1).len() }, side })
+}
+
+/// The selected bytes of a line, or an empty range.
+priv fn State.picked_in(s: State, line: u64, len: u64) -> (u64, u64) {
+    let .Some(x) = s.sel else { return (0, 0) }
+    let (lo, hi) = if x.to.before(x.from) { (x.to, x.from) } else { (x.from, x.to) }
+    if line < lo.line || line > hi.line { return (0, 0) }
+    (if line == lo.line { lo.at } else { 0 }, if line == hi.line { hi.at } else { len })
+}
+
+/// The lines the selection covers, as they can be copied. Empty when nothing is selected.
+priv fn State.picked(s: State) -> Vec<u64> {
+    let .Some(x) = s.sel else { return [] }
+    if x.from == x.to { return [] }
+    let (lo, hi) = if x.to.before(x.from) { (x.to, x.from) } else { (x.from, x.to) }
+    let out: Vec<u64> = []
+    for i in lo.line..std.num.min(hi.line + 1, s.pane_len()) {
+        match s.pane() {
+            .None => {}
+            .Diff => {
+                let k = s.files[s.file].lines[i].kind
+                // In two columns, the other side's lines aren't between these.
+                if s.is_note(i) || (x.side == .Some(Side.Left) && k is .Add) || (x.side == .Some(Side.Right) && k is .Delete) { continue }
+                out.push(i)
+            }
+            .File => out.push(i)
+            // A closed group's lines aren't on the page.
+            .Log => { let g = s.run.log.lines[i].group; if g == NO_GROUP || s.run.log.open.contains(g) { out.push(i) } }
+        }
+    }
+    out
+}
+
+/// Something is selected that can be copied.
+pub fn State.has_picked(s: State) -> bool { if s.sel is .Some(x) { x.from != x.to && x.of == s.pane_key() } else { false } }
+
+/// The byte of a line as it is in the file, from the byte of the one drawn, which has its tabs expanded.
+pub fn raw_at(raw: str, at: u64) -> u64 {
+    let shown: u64 = 0
+    let col: u64 = 0
+    let i: u64 = 0
+    while i < raw.len() && shown < at {
+        let d = std.text.decode_char(raw, i)
+        if d.c == '\t' { let n = 4 - col % 4; shown += n; col += n } else if d.c >= 32 { shown += d.len; col += 1 }
+        i += d.len
+    }
+    i
+}
+
+/// The selected text, as it is in the file.
+pub fn State.picked_text(s: State) -> str {
+    let lines = s.picked()
+    if lines.is_empty() || !s.has_picked() { return "" }
+    let raw: Vec<str> = match s.pane() {
+        .Diff => [l.clone() for l in (s.files[s.file].patch ?? "").split("\n")]
+        .File => [l.clone() for l in s.page.text.lines()]
+        _ => []
+    }
+    let out: Vec<str> = []
+    for i in lines {
+        let text = s.pane_text(i)
+        let own = match s.pane() { .Diff => raw_line(raw, s.files[s.file].lines[i]), .File => if i < raw.len() { raw[i].clone() } else { text.clone() }, _ => text.clone() }
+        let (from, to) = s.picked_in(i, text.len())
+        let a = raw_at(own, from)
+        let part = own[a..std.num.max(raw_at(own, to), a)].clone()
+        out.push(part.replace("\r", "").clone())
+    }
+    join_lines(out)
+}
+
+// ---- Drawing ----
+
+/// What's behind a line's text: the selection, then what was found. `right` is its half in two columns.
+pub fn State.lits(s: State, line: u64, text: str, half: Option<Side>) -> Vec<Lit> {
+    let out: Vec<Lit> = []
+    if s.sel is .Some(x) && x.from != x.to && (x.side is .None || x.side == half) {
+        let (from, to) = s.picked_in(line, text.len())
+        if to > from { out.push(Lit { from, to, color: SELECTED }) } else if text.is_empty() && !(s.picked_in(line, 1) == (0, 0)) { out.push(Lit { from: 0, to: 1, color: SELECTED }) }
+    }
+    if s.find is .Some(f) {
+        // They're in order, so the line's first one is quick to find.
+        let (lo, hi): (u64, u64) = (0, f.hits.len())
+        while lo < hi { let m = (lo + hi) / 2; if f.hits[m].line < line { lo = m + 1 } else { hi = m } }
+        while lo < f.hits.len() && f.hits[lo].line == line { out.push(Lit { from: f.hits[lo].from, to: f.hits[lo].to, color: if lo == f.at { FOUND_AT } else { FOUND } }); lo += 1 }
+    }
+    out
+}

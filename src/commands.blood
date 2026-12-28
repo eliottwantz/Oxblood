@@ -178,7 +178,21 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
     if s.back.len() > 0 { out.push(Cmd { label: "Back", key: cmd('['), msg: .Back }) }
     if s.ahead.len() > 0 { out.push(Cmd { label: "Forward", key: cmd(']'), msg: .Forward }) }
     if s.pr is .Some(_) || s.place != Place.Home { out.push(Cmd { label: "All repositories", key: cmd('0'), msg: .Go(.Home) }) }
-    out.push(Cmd { label: "Search pull requests", key: cmd('f'), msg: .FindPr })
+    let pane = s.pane()
+    if !(pane is .None) {
+        out.push(Cmd { label: if pane is .Log { "Find in this log" } else { "Find in this file" }, key: cmd('f'), msg: .FindText })
+        out.push(Cmd { label: "Select all text", key: cmd('a'), msg: .SelectAll })
+        if s.has_picked() { out.push(Cmd { label: "Copy selected text", key: cmd('c'), msg: .CopyPicked }) }
+    }
+    if s.find is .Some(_) {
+        // The comment box has its own use for these.
+        let free = s.target is .None
+        for c in mut out { if c.key is .Some((.Escape, _)) { c.key = .None } }
+        out.push(Cmd { label: "Find next", key: if free { cmd('g') } else { .None }, msg: .FindStep { down: true } })
+        out.push(Cmd { label: "Find previous", key: if free { cmd_shift('g') } else { .None }, msg: .FindStep { down: false } })
+        out.push(Cmd { label: "Close find", key: if free { .Some((.Escape, ui.Mods {})) } else { .None }, msg: .CloseFind })
+    }
+    out.push(Cmd { label: "Search pull requests", key: if pane is .None { cmd('f') } else { cmd_shift('f') }, msg: .FindPr })
     out.push(Cmd { label: if s.prefs.side_hidden { "Show the sidebar" } else { "Hide the sidebar" }, key: cmd('b'), msg: .Pref(.Side) })
     out.push(Cmd { label: "Refresh the sidebar", msg: .Refresh })
     if s.pr is .None && s.place is .Settings { out.push(Cmd { label: "Close settings", key: .Some((.Escape, ui.Mods {})), msg: if s.back.is_empty() { .Go(.Home) } else { .Back } }) } else { out.push(Cmd { label: "Settings", key: cmd(','), msg: .Go(.Settings) }) }
@@ -380,6 +394,11 @@ pub fn State.menu_items(s: State, on: Spot) -> Vec<Cmd> {
             out.push(Cmd { label: "Paste", key: cmd('v'), msg: .Paste })
             out.push(Cmd { label: "Select all", key: cmd('a'), msg: .Type(.SelectAll), gap: true })
         }
+    }
+    if s.has_picked() && (on is .Row(_) || on is .DocLine_(_)) {
+        let rest = std.mem.take(mut out)
+        out.push(Cmd { label: "Copy", key: cmd('c'), msg: .CopyPicked })
+        for i in 0..rest.len() { out.push(Cmd { gap: i == 0 || rest[i].gap, ..rest[i].clone() }) }
     }
     // Nothing to set the first one apart from.
     if out.len() > 0 { out[0].gap = false }

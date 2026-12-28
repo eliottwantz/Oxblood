@@ -67,14 +67,17 @@ pub fn grid(s: State, mut v: ui.View<Msg>) -> Grid {
 }
 
 /// One wrapped piece of a line, on the fixed grid of the monospaced font.
-pub fn code_text(l: Line, from: u64, to: u64, g: Grid, mark: u32, mut v: ui.View<Msg>) {
+/// The color of plain text, behind the words that changed, and what else is behind the text.
+pub struct Paint { pub ink: u32 = TEXT, pub mark: u32 = BG, pub lits: Vec<Lit> = [] }
+
+pub fn code_text(l: Line, from: u64, to: u64, g: Grid, p: Paint, mut v: ui.View<Msg>) {
     let at = from
     let ix: u64 = 0
     let k: u64 = 0
     while at < to {
         while k < l.spans.len() && l.spans[k].end <= at { k += 1 }
         let end = to
-        let color: u32 = TEXT
+        let color: u32 = p.ink
         if k < l.spans.len() {
             if l.spans[k].start > at { end = std.num.min(end, l.spans[k].start) } else {
                 color = tone_color(l.spans[k].tone)
@@ -87,21 +90,27 @@ pub fn code_text(l: Line, from: u64, to: u64, g: Grid, mark: u32, mut v: ui.View
         }
         let marked = at >= l.mark_from && at < l.mark_to
         if at < l.mark_from { end = std.num.min(end, l.mark_from) } else if marked { end = std.num.min(end, l.mark_to) }
+        let back: Option<u32> = if marked { .Some(p.mark) } else { .None }
+        for x in p.lits { if at < x.from { end = std.num.min(end, x.from) } else if at < x.to { end = std.num.min(end, x.to); back = .Some(x.color) } }
         // Drawn slices must start and end on whole characters.
         end = std.num.max(l.text.floor_char_boundary(end), at + std.text.decode_char(l.text, at).len)
         let cols: u64 = 0
+        let wide = false
         let i = at
-        while i < end { let d = std.text.decode_char(l.text, i); cols += char_cols(d.c); i += d.len }
+        while i < end { let d = std.text.decode_char(l.text, i); if char_cols(d.c) > 1 { wide = true }; cols += char_cols(d.c); i += d.len }
         let st = ui.Style { font: ui.Font.sized(g.size, ui.FACE_MONO), color: .Some(rgb(color)), skip_text_measure: true, text_trim: .Cap }
         let style = v.style(st)
         let w = cols.to_f32() * g.cw
-        if marked {
+        // Emoji are a little wider than their two columns, and would be cut.
+        if back is .Some(_) || wide {
             // Text draws no background of its own.
-            v.row("s$ix", ui.Box { w: .Fixed(w), h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(rgb(mark)) }) }) { mut v => v.text_box("t", l.text[at..end], .Fixed(w), .Fixed(g.h), style) }
+            v.row("s$ix", ui.Box { w: .Fixed(w), h: .Fixed(g.h), style: v.style(ui.Style { bg: if back is .Some(b) { .Some(rgb(b)) } else { .None } }) }) { mut v => v.text_box("t", l.text[at..end], .Fixed(if wide { w + g.cw * 2.0 } else { w }), .Fixed(g.h), style) }
         } else { v.text_box("s$ix", l.text[at..end], .Fixed(w), .Fixed(g.h), style) }
         ix += 1
         at = end
     }
+    // An empty line inside a selection.
+    if l.text.is_empty() && p.lits.len() > 0 { v.rect("e", ui.Box { w: .Fixed(g.cw / 2.0), h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(rgb(p.lits[0].color)) }) }) }
 }
 
 /// The background of a line, behind the words that changed, its sign and that one's color.
@@ -136,7 +145,7 @@ priv fn code_row(s: State, r: u64, line: u64, from: u64, to: u64, first: bool, g
         v.text_box("n", if first && l.new > 0 { "${l.new}" } else { "" }, .Fixed(42.0), .Fixed(g.h), num)
         let sg = v.style(ui.Style { font: ui.Font.aligned(g.size, ui.FACE_MONO, .Center), color: .Some(rgb(look.ink)) })
         v.text_box("g", if first { look.sign } else { "" }, .Fixed(28.0), .Fixed(g.h), sg)
-        if l.kind is .Meta { say(mut v, "meta", l.text, 11.5, ui.FACE_REGULAR, FAINT) } else { code_text(l, from, to, g, look.mark, mut v) }
+        if l.kind is .Meta { say(mut v, "meta", l.text, 11.5, ui.FACE_REGULAR, FAINT) } else { code_text(l, from, to, g, Paint { mark: look.mark, lits: s.lits(line, l.text, .None) }, mut v) }
     }
 }
 
@@ -217,11 +226,12 @@ priv fn diff_list(s: State, mut v: ui.View<Msg>) {
         match ev.kind {
             .Wheel { dy, .. } => .Send(.Wheel(dy))
             .Down { .. } if asks_menu(ev) => if s.spot_at(ev.x, ev.y) is .Some(r) { .Send(menu_msg(ev, .Row(r))) } else { .Pass }
-            .Down { button: .Left, .. } => match s.spot_at(ev.x, ev.y) {
+            .Down { button: .Left, clicks } => if s.grab_msg(ev, clicks, g.cw) is .Some(m) { .Send(m.clone()) } else { match s.spot_at(ev.x, ev.y) {
                 .Some(r) => if s.line_of(r) is .Some(_) { .Send(.Press { row: r, extend: ev.mods.shift }) } else { .Pass }
                 .None => .Pass
-            }
+            } }
             .Move => {
+                if s.grab is .Some(_) { return if s.stretch_msg(ev, g.cw) is .Some(m) { .Send(m.clone()) } else { .Pass } }
                 let r = s.spot_at(ev.x, ev.y)
                 if s.pressing { if r is .Some(row) { return .Send(.Drag { row }) } }
                 if r == s.hover { return .Pass }

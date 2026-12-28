@@ -77,6 +77,29 @@ pub fn Doc.go_to(mut d: Doc, line: u64) {
     }
 }
 
+/// Brings a place of a line on screen, opening the group it's in.
+pub fn Doc.show(mut d: Doc, line: u64, at: u64) {
+    let g = d.lines[line].group
+    if g != NO_GROUP && !d.open.contains(g) { d.toggle(g) }
+    for i in 0..d.rows.len() {
+        let r = d.rows[i]
+        if r.line != line || at < r.from || (at >= r.to && r.to > r.from) { continue }
+        let (y, off) = (i.to_f32() * d.row_h, ui.engine.points(d.list.offset()))
+        if y < off + d.row_h || y > off + d.h - d.row_h * 3.0 { let _ = d.list.scroll_to(ui.engine.units(std.num.max<f32>(y - d.h * 0.3, 0.0))) }
+        return
+    }
+}
+
+/// The room before the text: its number, and the mark of a group.
+pub const DOC_GUTTER: f32 = 72.0
+
+/// The text at a point, and its row. `held` takes the nearest, while the mouse is dragged.
+pub fn Doc.pos_at(d: Doc, x: f32, y: f32, cw: f32, held: bool) -> Option<(u64, TextPos)> {
+    let r = d.row_at(y) ?? { if held && d.rows.len() > 0 { d.rows.len() - 1 } else { return .None } }
+    let row = d.rows[r]
+    .Some((r, TextPos { line: row.line, at: byte_at(d.lines[row.line].line.text, row.from, row.to, x - DOC_GUTTER, cw) }))
+}
+
 /// The whole text again, as it can be copied.
 pub fn Doc.text(d: Doc) -> str {
     let out: str = ""
