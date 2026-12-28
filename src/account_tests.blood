@@ -1,0 +1,39 @@
+namespace oxblood
+
+const INBOX_OUT: str = "{\"data\":{\"viewer\":{\"login\":\"me\"},\"requested\":{\"nodes\":[]},\"mine\":{\"nodes\":[]},\"reviewed\":{\"nodes\":[]}}}"
+
+test "an account that doesn't work is told from a request that failed" {
+    assert trouble_of("", NO_GH) == .Some(.NoGh)
+    assert trouble_of("", "To get started with GitHub CLI, please run:  gh auth login") == .Some(.SignedOut)
+    assert trouble_of("", "gh: Bad credentials (HTTP 401)") == .Some(.BadLogin)
+    // With no login the limit is the address's; with one it's yours, and signing in again won't help.
+    assert trouble_of("{\"message\":\"API rate limit exceeded for 203.0.113.9. (But here's the good news\"}", "") == .Some(.BadLogin)
+    assert trouble_of("", "gh: API rate limit exceeded for user ID 12 (HTTP 403)") is .None
+    assert trouble_of("", "gh: Not Found (HTTP 404)") is .None
+}
+
+test "once you've signed in, the page that failed loads again" {
+    let s = State { now: 1000 }
+    let cmds = ui.Cmds.new<Msg>()
+    send(mut s, [.Refresh, .Go(repo_place("o/r", .Pulls))])
+    answer(mut s, Answer { call: .Inbox, seq: 0, ok: false, out: "", err: "please run:  gh auth login" }, mut cmds)
+    assert s.trouble == .Some(.SignedOut) && !s.inbox_busy
+    send(mut s, [.Refresh])
+    answer(mut s, Answer { call: .Inbox, seq: 0, ok: true, out: INBOX_OUT.clone(), err: "" }, mut cmds)
+    assert s.trouble is .None && s.viewer == "me" && cmds.len() == 1
+}
+
+test "a newer version is told about once, until you wave it away" {
+    assert is_newer("v0.2.0", "0.1.9") && is_newer("1.0.0", "0.9.9") && !is_newer("0.1.0", "0.1.0") && !is_newer("v0.0.9", "0.1.0") && !is_newer("nightly", "0.1.0")
+    let s = State { now: 1_000_000 }
+    send(mut s, [.Poll, .Poll])
+    assert asked(s, .Update) == 1
+    let cmds = ui.Cmds.new<Msg>()
+    answer(mut s, Answer { call: .Update, seq: 0, ok: true, out: "{\"tag_name\":\"v99.0.0\",\"html_url\":\"https://github.com/eliottwantz/Oxblood/releases/tag/v99.0.0\"}", err: "" }, mut cmds)
+    assert s.news_of_app() is .Some(n) && n.name == "99.0.0"
+    send(mut s, [.Pref(.Skip("99.0.0"))])
+    assert s.news_of_app() is .None
+    // A link that isn't the app's own is never offered.
+    answer(mut s, Answer { call: .Update, seq: 0, ok: true, out: "{\"tag_name\":\"v99.1.0\",\"html_url\":\"https://example.com/x\"}", err: "" }, mut cmds)
+    assert s.news_of_app() is .None
+}

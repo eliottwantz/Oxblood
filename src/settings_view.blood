@@ -71,6 +71,11 @@ pub fn settings_page(s: State, mut v: ui.View<Msg>) {
             setting(mut v, "refresh", "Refresh the sidebar", "Your pull requests and the ones waiting for you.") { mut v =>
                 choices(mut v, [(match n { 0 => "By hand", _ => "$n min" }, p.refresh == n, .Pref(.Refresh(n))) for n in REFRESHES])
             }
+            rule(mut v, "r9")
+            setting(mut v, "update", "Tell me about new versions", if s.update is .Some(n) { "This is Oxblood $VERSION, and ${n.name} is out." } else { "This is Oxblood $VERSION." }) { mut v =>
+                if s.update is .Some(n) { push(mut v, "get", "Get it", .Soft, true, .OpenUrl(n.url.clone())) }
+                toggle(mut v, "Tell me about new versions", p.updates, .Pref(.Updates))
+            }
         }
         group(mut v, "code", "Code") { mut v =>
             setting(mut v, "tree", "File tree", "Beside an open file. ⇧⌘E shows and hides it.") { mut v => toggle(mut v, "File tree", p.tree, .Pref(.Tree)) }
@@ -99,7 +104,7 @@ pub fn settings_page(s: State, mut v: ui.View<Msg>) {
             v.row("pad", ui.Box { h: .Fixed(8.0) }) { _v => }
         }
         group(mut v, "rest", "Account and storage") { mut v =>
-            setting(mut v, "who", if s.viewer.is_empty() { "Not signed in yet" } else { "Signed in as ${s.viewer}" }, "Through the GitHub CLI at ${s.gh}. Use gh auth switch in a terminal to change accounts.") { mut v => if !s.viewer.is_empty() { face(s, mut v, "f", s.viewer, 26.0) } }
+            setting(mut v, "who", if s.viewer.is_empty() { "Not signed in yet" } else { "Signed in as ${s.viewer}" }, "Through the GitHub CLI${if s.gh.contains("/") { " at ${s.gh}" } else { "" }}. Use gh auth switch in a terminal to change accounts.") { mut v => if !s.viewer.is_empty() { face(s, mut v, "f", s.viewer, 26.0) } }
             rule(mut v, "r1")
             setting(mut v, "cache", "Cache", "What GitHub answered, so pages open at once. Not your drafts or settings.") { mut v =>
                 if s.cache_size is .Some(n) { say(mut v, "n", size_text(n), 12.0, ui.FACE_REGULAR, MUTED) }

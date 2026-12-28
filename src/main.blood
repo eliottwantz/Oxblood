@@ -8,10 +8,16 @@ namespace oxblood.main
 priv fn now_s() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000_000 }
 
 /// Runs jobs until the window closes the channel.
-priv fn work(gh: str, cache: str, save: bool, jobs: std.sync.Channel<oxblood.Job>, answers: std.sync.Channel<oxblood.Answer>) needs { std.sys.Process, std.sys.Fs } {
+priv fn work(gh: str, from: (str, str), cache: str, save: bool, jobs: std.sync.Channel<oxblood.Job>, answers: std.sync.Channel<oxblood.Answer>) needs { std.sys.Process, std.sys.Fs } {
+    let at = gh.clone()
     loop {
         let job = jobs.recv() ?? return
-        let a = if job.call is .Avatar { oxblood.run_avatar(cache, job) } else if job.call is .Picture { oxblood.run_picture(gh, cache, job) } else { oxblood.run_job(gh, job) }
+        let a = if job.call is .Avatar { oxblood.run_avatar(cache, job) } else if job.call is .Picture { oxblood.run_picture(at, cache, job) } else { oxblood.run_job(at, job) }
+        // It may have been installed since.
+        if !a.ok && a.err == oxblood.NO_GH {
+            at = oxblood.gh_in(from.0, from.1)
+            if at != "gh" { a = oxblood.run_job(at, job) }
+        }
         if save { oxblood.save_answer(cache, a) }
         let _ = answers.send(a)
     }
@@ -72,7 +78,8 @@ priv fn step(
                 oxblood.answer(mut s, a, mut cmds)
             }
             oxblood.update(mut s, .Poll, mut cmds)
-            if s.prefs.refresh > 0 && s.now - s.refreshed >= s.prefs.refresh.to_i64() * 60 { oxblood.update(mut s, .Refresh, mut cmds) }
+            let due = if s.trouble is .Some(_) { s.now - s.refreshed >= oxblood.RETRY_S } else { s.prefs.refresh > 0 && s.now - s.refreshed >= s.prefs.refresh.to_i64() * 60 }
+            if due { oxblood.update(mut s, .Refresh, mut cmds) }
         }
         .Paste => {
             if ui.engine.host_clipboard_read(host) is .Some(t) { oxblood.update(mut s, .Type(.Insert(t.replace("\r\n", "\n"))), mut cmds) }
@@ -134,8 +141,11 @@ pub fn main() -> u8 {
         let start: str = if !shots.is_empty() { if args.len() > 2 { args[2].clone() } else { "" } } else if args.len() > 0 { args[0].clone() } else { "" }
 
         let gh = oxblood.find_gh()
+        let from = oxblood.gh_from()
         let path = if shots.is_empty() { oxblood.drafts_path() } else { "" }
         let s = oxblood.State { now: now_s(), zone: oxblood.zone_now(), gh: gh.clone() }
+        // Shots draw GitHub's pages, not the app's own news.
+        if !shots.is_empty() { s.prefs.updates = false }
         if !path.is_empty() { s.book = oxblood.load_drafts(if std.sys.Fs.exists(path) ?? false { path } else { oxblood.old_drafts_path() }) }
         let prefs = if shots.is_empty() { oxblood.prefs_path() } else { "" }
         if !prefs.is_empty() { s.prefs = oxblood.load_prefs(prefs) }
@@ -156,10 +166,10 @@ pub fn main() -> u8 {
         let jobs = std.sync.Channel.unbounded<oxblood.Job>()
         let answers = std.sync.Channel.unbounded<oxblood.Answer>()
         scope {
-            let w1 = fork { work(gh, cache, !saved.is_empty(), jobs, answers) }
-            let w2 = fork { work(gh, cache, !saved.is_empty(), jobs, answers) }
-            let w3 = fork { work(gh, cache, !saved.is_empty(), jobs, answers) }
-            let w4 = fork { work(gh, cache, !saved.is_empty(), jobs, answers) }
+            let w1 = fork { work(gh, from, cache, !saved.is_empty(), jobs, answers) }
+            let w2 = fork { work(gh, from, cache, !saved.is_empty(), jobs, answers) }
+            let w3 = fork { work(gh, from, cache, !saved.is_empty(), jobs, answers) }
+            let w4 = fork { work(gh, from, cache, !saved.is_empty(), jobs, answers) }
             let r = if shots.is_empty() { ui.app.Runner.open<ui.app.Main, oxblood.Msg>() } else { ui.app.Runner.open_headless<ui.app.Main, oxblood.Msg>() }
             let host: u64 = 0
             let at: u64 = 0
@@ -173,7 +183,7 @@ pub fn main() -> u8 {
                     let title = s.title()
                     sh.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: size.0, h: size.1 }, min: .Some(ui.app.Size { w: oxblood.MIN_W, h: oxblood.MIN_H }), toolbar: .Unified {} } })
                     sh.on_change { info => .Resize { w: info.w, h: info.h } }
-                    if s.waiting > 0 || !shots.is_empty() { sh.every("poll", std.time.millis(50), .Tick) } else if s.is_live() || s.now < s.run.watch { sh.every("live", std.time.seconds(2), .Tick) } else { sh.every("idle", std.time.seconds(30), .Tick) }
+                    if s.waiting > 0 || !shots.is_empty() { sh.every("poll", std.time.millis(50), .Tick) } else if s.is_live() || s.now < s.run.watch { sh.every("live", std.time.seconds(2), .Tick) } else if s.trouble is .Some(_) { sh.every("retry", std.time.seconds(oxblood.RETRY_S), .Tick) } else { sh.every("idle", std.time.seconds(30), .Tick) }
                 },
                 { _w, s, mut v => oxblood.draw(s, mut v) },
                 { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs, saved) },

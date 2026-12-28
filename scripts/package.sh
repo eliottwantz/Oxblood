@@ -14,6 +14,7 @@ esac
 APP=$OUT/Oxblood.app
 BIN=$OUT/oxblood
 VERSION=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
+grep -q "^pub const VERSION: str = \"$VERSION\"" src/account.blood || { echo "package: VERSION in src/account.blood isn't $VERSION, the one in package.blood" >&2; exit 1; }
 
 mkdir -p build "$OUT"
 if [[ ! -f assets/icon.icns ]]; then

@@ -1,0 +1,147 @@
+/// Whether `gh` can reach your account, the page that helps when it can't, and news of a newer app.
+namespace oxblood
+
+/// The version in `package.blood`. `scripts/bump.sh` raises both, and `scripts/package.sh` compares them.
+pub const VERSION: str = "0.1.0"
+
+/// What keeps every request from working.
+@derive(Copy, Eq, Show)
+pub enum Trouble {
+    /// `gh` isn't on this Mac.
+    NoGh
+    SignedOut
+    /// `gh` has an account, but GitHub doesn't take its login.
+    BadLogin
+}
+
+pub const NO_GH: str = "The GitHub CLI (gh) isn't installed"
+
+/// Reads a failed `gh` run for a reason that's about the account rather than the request.
+pub fn trouble_of(out: str, err: str) -> Option<Trouble> {
+    if err == NO_GH { return .Some(.NoGh) }
+    if err.contains("gh auth login") { return .Some(.SignedOut) }
+    if err.contains("HTTP 401") || err.contains("Bad credentials") { return .Some(.BadLogin) }
+    // Your own limit names your user. An address means the request went out with no login, which is
+    // what `gh` does when it can't read the one it saved.
+    for t in [out.clone(), err.clone()] {
+        let at = t.find("rate limit exceeded for ") ?? continue
+        let c = if at + 24 < t.len() { t.byte(at + 24) } else { ' ' }
+        if c >= '0' && c <= '9' { return .Some(.BadLogin) }
+    }
+    .None
+}
+
+/// Seconds between looks at whether you've signed in since.
+pub const RETRY_S: i64 = 10
+
+/// Notes a failure of the account's. Avatars and links don't go through it.
+pub fn State.note_trouble(mut s: State, a: Answer) {
+    if a.ok || a.call is .Open || a.call is .Avatar { return }
+    if trouble_of(a.out, a.err) is .Some(t) { s.trouble = .Some(t) }
+}
+
+/// The account works again, so what failed meanwhile is asked for once more.
+pub fn State.signed_in(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.trouble is .None { return }
+    s.trouble = .None
+    s.update_at = 0
+    if !s.repos.got.error.is_empty() { s.load_repos() }
+    if !(s.here() is .Home) { cmds.send(.Reload) }
+}
+
+// ---- A newer version ----
+
+pub struct NewVersion { pub name: str, pub url: str }
+@derive(std.Json) priv struct Latest { pub tag_name: str = "", pub html_url: str = "" }
+
+const HOME_REPO: str = "eliottwantz/Oxblood"
+const UPDATE_EVERY_S: i64 = 6 * 3600
+
+pub fn update_job() -> Job { Job { call: .Update, seq: 0, args: ["api", "repos/$HOME_REPO/releases/latest"] } }
+
+/// "v1.2.3" as its numbers, or `None` for a name that isn't a version.
+priv fn version_of(name: str) -> Option<Vec<u64>> {
+    let t = if name.starts_with("v") { name[1..].clone() } else { name.clone() }
+    let out: Vec<u64> = []
+    for p in t.split(".") {
+        if p.is_empty() || p.len() > 6 { return .None }
+        let n: u64 = 0
+        for i in 0..p.len() { let c = p.byte(i); if c < '0' || c > '9' { return .None }; n = n * 10 + (c - '0').to_u64() }
+        out.push(n)
+    }
+    if out.len() == 3 { .Some(out) } else { .None }
+}
+
+pub fn is_newer(name: str, than: str) -> bool {
+    let a = version_of(name) ?? return false
+    let b = version_of(than) ?? return false
+    for i in 0..3 { if a[i] != b[i] { return a[i] > b[i] } }
+    false
+}
+
+/// Looks for a newer version now and then, unless you've turned that off.
+pub fn State.look_for_update(mut s: State) {
+    if !s.prefs.updates || (s.update_at > 0 && s.now - s.update_at < UPDATE_EVERY_S) { return }
+    s.update_at = s.now
+    s.outbox.push(update_job())
+}
+
+pub fn State.take_update(mut s: State, a: Answer) {
+    // Failing to look isn't worth a word. There's also nothing to find before the first release.
+    if !a.ok { return }
+    let got = std.json.decode<Latest>(a.out) ?? return
+    let ours = got.html_url.lower().starts_with("https://github.com/${HOME_REPO.lower()}/")
+    s.update = if ours && is_newer(got.tag_name, VERSION) { .Some(NewVersion { name: got.tag_name.replace("v", ""), url: got.html_url.clone() }) } else { .None }
+}
+
+/// The version to tell about: a newer one you haven't waved away.
+pub fn State.news_of_app(s: State) -> Option<NewVersion> {
+    let .Some(n) = s.update else { return .None }
+    if s.prefs.updates && s.prefs.skipped != n.name { .Some(n.clone()) } else { .None }
+}
+
+/// At the foot of the sidebar.
+pub fn update_row(n: NewVersion, mut v: ui.View<Msg>) {
+    rule(mut v, "ur")
+    v.row("update", ui.Box { h: .Fixed(46.0), gap: 6.0, align: .Center, pad: ui.Insets { left: 16.0, right: 8.0 } }) { mut v =>
+        v.system_symbol("i", "arrow.down.circle.fill", 17.0, 14.0, 2, .Color { color: rgb(GREEN) })
+        say(mut v, "t", "Oxblood ${n.name} is out", 12.5, ui.FACE_MEDIUM, TEXT)
+        v.space()
+        push(mut v, "get", "Get it", .Soft, true, .OpenUrl(n.url.clone()))
+        symbol_button(mut v, "no", "xmark", "Not this version", true, .Pref(.Skip(n.name.clone())))
+    }
+}
+
+// ---- Help with signing in ----
+
+/// A command to run in a terminal, with a button that copies it.
+priv fn command_box(mut v: ui.View<Msg>, key: str, text: str) {
+    let st = v.style(ui.Style { bg: .Some(rgb(PANEL)), border_w: 1.0, border: .Some(rgb(LINE)), radius: 9.0, pad: ui.Insets { left: 14.0, right: 8.0 } })
+    v.row(key, ui.Box { h: .Fixed(44.0), align: .Center, style: st }) { mut v =>
+        say(mut v, "t", text, 13.0, ui.FACE_MONO, TEXT)
+        v.space()
+        push(mut v, "copy", "Copy", .Soft, true, .CopyText { text: text.clone(), what: "the command" })
+    }
+}
+
+pub fn sign_in(s: State, t: Trouble, mut v: ui.View<Msg>) {
+    let (title, why): (str, str) = match t {
+        .NoGh => ("Get the GitHub CLI", "Oxblood does all its work on GitHub through the GitHub CLI, gh, and this Mac doesn't have it yet. Run these in a terminal, one after the other.")
+        .SignedOut => ("Sign in to GitHub", "Oxblood uses the account of the GitHub CLI, gh, and never sees your password or token. Run this in a terminal and follow what it says.")
+        .BadLogin => ("Sign in to GitHub again", "The GitHub CLI, gh, has an account saved, but GitHub doesn't accept its login anymore. Run this in a terminal and follow what it says.")
+    }
+    v.col("signin", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.col("w", ui.Box { w: .Fixed(460.0), gap: 14.0 }) { mut v =>
+            say(mut v, "t", title, 20.0, ui.FACE_SEMIBOLD, TEXT)
+            v.describe_heading()
+            para(mut v, "why", why, 13.0, ui.FACE_REGULAR, MUTED)
+            if t is .NoGh { command_box(mut v, "get", "brew install gh") }
+            command_box(mut v, "login", "gh auth login")
+            v.row("act", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                push(mut v, "again", if s.inbox_busy { "Checking…" } else { "Try again" }, .Strong, !s.inbox_busy, .Refresh)
+                if t is .NoGh { push(mut v, "web", "Other ways to install it", .Quiet, true, .OpenUrl("https://cli.github.com")) }
+            }
+            para(mut v, "auto", "This page goes away by itself once it works.", 12.0, ui.FACE_REGULAR, FAINT)
+        }
+    }
+}

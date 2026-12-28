@@ -38,6 +38,9 @@ pub struct Prefs {
     /// The window's size in points when it was last sized, to open that way again.
     pub win_w: u64 = 1360
     pub win_h: u64 = 860
+    /// Looks for newer versions of the app, but keeps quiet about `skipped`.
+    pub updates: bool = true
+    pub skipped: str = ""
 }
 
 pub const MIN_W: f32 = 980.0
@@ -178,6 +181,8 @@ pub enum PrefOp {
     NextFile
     BigDiffs
     Usual(str)
+    Updates
+    Skip(str)
     /// Everything as it first was, but for the pinned repositories.
     Reset
 }
@@ -211,6 +216,8 @@ pub fn Prefs.change(mut p: Prefs, op: PrefOp) {
         .NextFile => p.next_file = !p.next_file
         .BigDiffs => p.big_diffs = !p.big_diffs
         .Usual(m) => p.method = m.clone()
+        .Updates => p.updates = !p.updates
+        .Skip(name) => p.skipped = name.clone()
         .Reset => { let (kept, last, w, h) = (p.pinned.clone(), p.last.clone(), p.win_w, p.win_h); p = Prefs { pinned: move kept, last: move last, win_w: w, win_h: h }.fixed() }
     }
 }

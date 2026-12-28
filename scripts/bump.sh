@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Raises the version in package.blood. It doesn't commit.
+# Raises the version in package.blood, and the one the app knows itself by. It doesn't commit.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OLD=$(sed -n 's/^ *version: "\([0-9]*\.[0-9]*\.[0-9]*\)"/\1/p' package.blood)
@@ -12,4 +12,5 @@ case "${1:-}" in
   *) echo "usage: scripts/bump.sh major|minor|patch" >&2; exit 2 ;;
 esac
 sed -i '' "s/^\( *version: \)\"$OLD\"/\1\"$NEW\"/" package.blood
+sed -i '' "s/^\(pub const VERSION: str = \)\"$OLD\"/\1\"$NEW\"/" src/account.blood
 echo "$OLD -> $NEW"

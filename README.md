@@ -28,12 +28,13 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
 nearly everything. `⌘P` goes to a file by its name, or by some of its letters. Pin the repositories you use most with `⌘D`.
 
 `⌘,` opens the settings: where the app starts, how often the sidebar refreshes, the file tree, the code's text size, how pull requests open and merge, which sidebar sections and tabs show and in what order, and
-the cache, which it can also show in the Finder or clear.
+whether it tells you about new versions, and the cache, which it can also show in the Finder or clear.
 
 ## Run it
 
 You need [mise](https://mise.jdx.dev), which installs Blood, and the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
-The app does all its GitHub work through `gh` and never sees your token.
+The app does all its GitHub work through `gh` and never sees your token. When `gh` is missing or signed out,
+the app says what to run, and carries on once it works.
 
 ```sh
 mise install        # once, gets Blood
@@ -130,6 +131,7 @@ logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code 
 `overview.blood` the Overview. `commits.blood` holds the history and the commit page, and `commit_view.blood` draws them. `bar_view.blood` draws the title bar,
 `tip.blood` the labels on buttons, `side_view.blood` the sidebar and `settings_view.blood` the settings, which
 `settings.blood` holds.
+`account.blood` helps with signing in and looks for newer versions.
 `cache.blood` keeps answers and avatars in `~/Library/Caches/Oxblood`, for a month and up to 300 MB. It's safe to
 delete.
 

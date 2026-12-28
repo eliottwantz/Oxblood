@@ -6,7 +6,7 @@ namespace oxblood
 @derive(Copy, Eq, Show)
 pub enum Call {
     Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open, Diff, Merge, Status
-    Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar, Picture, Folk, News, Commits, CommitInfo, CommitFiles
+    Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar, Picture, Folk, News, Commits, CommitInfo, CommitFiles, Update
 }
 
 /// One command for a worker. `seq` names the pull request view it belongs to, so an answer that
@@ -354,7 +354,7 @@ priv fn run_once(gh: str, job: Job) -> Answer needs { std.sys.Process } {
     } catch {
         std.sys.IoError { kind, .. } => Answer {
             call: job.call, seq: job.seq, key: job.key.clone(), ok: false, out: ""
-            err: if kind is .NotFound { "The GitHub CLI (gh) isn't installed. Get it with: brew install gh" } else { "Couldn't run gh: ${kind.message()}" }
+            err: if kind is .NotFound { NO_GH.clone() } else { "Couldn't run gh: ${kind.message()}" }
         }
     }
 }
@@ -364,13 +364,21 @@ priv fn run_once(gh: str, job: Job) -> Answer needs { std.sys.Process } {
 pub fn find_gh() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if std.sys.Env.var("OXBLOOD_GH") is .Some(p) { return p.clone() }
     if std.sys.which("gh", .AllowScripts) is .Some(p) { return p.clone() }
-    let home = std.sys.Env.var("HOME") ?? ""
+    let from = gh_from()
+    gh_in(from.0, from.1)
+}
+
+/// Your home folder and login shell, which `gh_in` starts from.
+pub fn gh_from() -> (str, str) needs { std.sys.Env } { (std.sys.Env.var("HOME") ?? "", std.sys.Env.var("SHELL") ?? "/bin/zsh") }
+
+/// The same, for a worker, which can't read the environment.
+pub fn gh_in(home: str, shell: str) -> str needs { std.sys.Fs, std.sys.Process } {
     let places: Vec<str> = [
         "/opt/homebrew/bin/gh", "/usr/local/bin/gh", "$home/.local/bin/gh"
         "$home/.local/share/mise/installs/gh/latest/.mise-bins/gh", "$home/.nix-profile/bin/gh", "/opt/local/bin/gh"
     ]
     for p in places { if std.sys.Fs.exists(p) ?? false { return p.clone() } }
-    let sh = std.sys.command(std.sys.Env.var("SHELL") ?? "/bin/zsh")
+    let sh = std.sys.command(shell)
     for a in ["-l", "-c", "command -v gh"] { std.sys.arg(mut sh, a) }
     sh.timeout_ns = 5_000_000_000
     // With no answer from the shell, plain `gh` lets the first call say what is wrong.

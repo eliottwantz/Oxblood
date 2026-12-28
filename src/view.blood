@@ -508,6 +508,7 @@ pub fn center(key: str, title: str, detail: str, mut v: ui.View<Msg>) {
 
 priv fn main_pane(s: State, mut v: ui.View<Msg>) {
     v.col("main", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(BG)) }) }) { mut v =>
+        if s.trouble is .Some(t) && !(s.here() is .Settings) { sign_in(s, t, mut v); return }
         let .Some(pr) = s.pr else { page(s, mut v); return }
         if !s.error.is_empty() { problem(s, s.error, mut v) }
         let .Some(d) = s.detail else {

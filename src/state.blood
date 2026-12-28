@@ -219,6 +219,11 @@ pub struct State {
     /// When the inbox was last asked for.
     pub refreshed: i64 = 0
     pub inbox_error: str = ""
+    /// Nothing works until this is fixed, and the page says how.
+    pub trouble: Option<Trouble> = .None
+    /// A newer version of the app, and when it was last looked for.
+    pub update: Option<NewVersion> = .None
+    pub update_at: i64 = 0
     pub query: str = ""
     pub found: Option<Section> = .None
     pub search_busy: bool = false
@@ -948,7 +953,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Go(p) => { let _ = s.visit(p, true) }
         .Back => s.retrace(true)
         .Forward => s.retrace(false)
-        .Poll => s.poll()
+        .Poll => { s.poll(); s.look_for_update() }
         .OnPage(op) => { s.page_op(op); s.sync_pics() }
         .Pref(op) => {
             let was = s.side_w()
@@ -1302,6 +1307,7 @@ priv fn briefs(l: BriefList) -> Vec<Brief> {
 /// Takes one finished job. Answers for a pull request you've left are dropped.
 pub fn answer(mut s: State, a: Answer, mut cmds: ui.Cmds<Msg>) {
     if s.waiting > 0 { s.waiting -= 1 }
+    s.note_trouble(a)
     let same = s.keep(a)
     s.take(a, same, mut cmds)
 }
@@ -1323,6 +1329,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
             if got.data is .Some(d) {
                 s.inbox_error = ""
                 s.viewer = d.viewer.login.clone()
+                if !a.kept { s.signed_in(mut cmds) }
                 s.sections = [
                     Section { title: "Needs your review", empty: "You're all caught up", items: briefs(d.requested) }
                     Section { title: "Your pull requests", empty: "None open", items: briefs(d.mine) }
@@ -1483,6 +1490,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
             if a.ok { for f in mut s.faces { if f.url == a.key { f.file = a.out.clone() } } } else { s.faces.retain { f => f.url != a.key || !f.image.is_none() } }
         }
         .Picture => s.take_pic(a)
+        .Update => s.take_update(a)
         .Open => if !a.ok { s.notice = why.clone() }
         _ => {
             s.take_page(a, why, same)

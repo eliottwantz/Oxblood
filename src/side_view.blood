@@ -79,7 +79,7 @@ priv fn side_slot(s: State, ix: u64, slot: Slot, mut v: ui.View<Msg>) {
     v.col_ix(ix, ui.Box { pad: ui.Insets { bottom: 14.0 } }) { mut v =>
         heading(ix, slot, slot_title(slot.id), 0, mut v)
         if slot.folded { return }
-        if !s.repos.got.error.is_empty() && s.repos.list.is_empty() {
+        if !s.repos.got.error.is_empty() && s.repos.list.is_empty() && s.trouble is .None {
             v.row("e", ui.Box { pad: ui.Insets.xy(16.0, 2.0) }) { mut v => para(mut v, "t", s.repos.got.error, 12.0, ui.FACE_REGULAR, RED) }
         }
         v.col("items", ui.Box {}) { mut v =>
@@ -108,7 +108,7 @@ pub fn sidebar(s: State, mut v: ui.View<Msg>) {
             v.on_key(.Escape, ui.Mods {}, .ClearSearch)
         }
         v.scroll("list", ui.Box { h: .Fill }) { mut v =>
-            if !s.inbox_error.is_empty() {
+            if !s.inbox_error.is_empty() && s.trouble is .None {
                 v.col("err", ui.Box { gap: 8.0, pad: ui.Insets.xy(16.0, 8.0) }) { mut v =>
                     para(mut v, "t", s.inbox_error, 12.0, ui.FACE_REGULAR, RED)
                     push(mut v, "again", "Try again", .Soft, !s.inbox_busy, .Refresh)
@@ -120,5 +120,6 @@ pub fn sidebar(s: State, mut v: ui.View<Msg>) {
                 for i in 0..s.prefs.sidebar.len() { if s.prefs.sidebar[i].on { side_slot(s, i, s.prefs.sidebar[i], mut v) } }
             }
         }
+        if s.news_of_app() is .Some(n) { update_row(n, mut v) }
     }
 }
