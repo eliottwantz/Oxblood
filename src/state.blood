@@ -43,7 +43,7 @@ pub struct DraftSet {
     pub comments: Vec<Draft> = []
     pub summary: str = ""
 }
-@derive(std.Json) pub struct DraftBook { pub sets: Vec<DraftSet> = [] }
+@derive(std.Json) pub struct DraftBook { pub sets: Vec<DraftSet> = [], pub prs: Vec<PrDraft> = [] }
 
 pub struct Section { pub title: str, pub empty: str, pub items: Vec<Brief> }
 
@@ -239,6 +239,12 @@ pub enum Msg {
     Synced(u64)
     /// Deletes the merged branch on GitHub.
     Prune
+    /// Opens the window for a new pull request, from the comparison on screen.
+    StartPr
+    CancelPr
+    PrTitle(str)
+    PrDrafted(bool)
+    MakePr
     SetLabel { label: Label, on: bool }
     SetAssignee { who: str, on: bool }
     PollMerge
@@ -359,6 +365,7 @@ pub struct State {
     pub merging: Option<Merging> = .None
     pub merge_error: str = ""
     pub wording: Option<Wording> = .None
+    pub making: Option<Making> = .None
     /// The branch is being updated, so new commits are no surprise.
     pub syncing: bool = false
     /// How many more times to look for the commit that updated it.
@@ -441,7 +448,7 @@ pub struct State {
 
 /// Something is open over the window, so its shortcuts rest.
 pub fn State.is_covered(s: State) -> bool {
-    s.reviewing || s.merge_open || s.status_open || !(s.dooming is .None) || !(s.titling is .None) || !(s.picker is .None) || !(s.menu is .None)
+    s.reviewing || s.merge_open || s.status_open || !(s.making is .None) || !(s.dooming is .None) || !(s.titling is .None) || !(s.picker is .None) || !(s.menu is .None)
 }
 
 pub fn State.draft_set(s: State) -> Option<u64> {
@@ -1034,7 +1041,7 @@ pub fn menu_id() -> ui.Id { ui.key("root").child("context").child("place").child
 
 /// Gives the keyboard back to the text box that's open, if any.
 priv fn State.refocus(s: State, mut cmds: ui.Cmds<Msg>) {
-    cmds.focus(if s.reviewing { summary_id() } else if s.in_summary() { words_box_id() } else if s.is_below() { talk_id() } else if s.target is .Some(_) { box_id() } else { ui.Id.none() })
+    cmds.focus(if s.reviewing { summary_id() } else if s.making is .Some(_) { making_box_id() } else if s.in_summary() { words_box_id() } else if s.is_below() { talk_id() } else if s.target is .Some(_) { box_id() } else { ui.Id.none() })
 }
 
 pub fn summary_id() -> ui.Id { ui.key("root").child("review").child("panel").child("box") }
@@ -1504,6 +1511,11 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.notice = ""
             s.outbox.push(move job)
         }
+        .StartPr => s.start_making(mut cmds)
+        .CancelPr => s.stop_making()
+        .PrTitle(t) => if s.making is .Some(m) && !m.busy { s.making = .Some(Making { title: t.clone(), ..m.clone() }) }
+        .PrDrafted(on) => if s.making is .Some(m) && !m.busy { s.making = .Some(Making { draft: on, ..m.clone() }) }
+        .MakePr => s.make_pr()
         .StartWords => s.start_words()
         .WordTitle(t) => if s.wording is .Some(w) && s.merging is .None { s.wording = .Some(Wording { title: t.clone(), ..w.clone() }) }
         .Sync { rebase } => s.sync_branch(rebase)
@@ -1764,6 +1776,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
             if a.seq == s.seq { s.reload_detail() }
         }
         .Retitle => s.take_title(a, why)
+        .Create => s.take_made(a, why, mut cmds)
         .Behind => s.take_behind(a)
         .Words => s.take_words(a, why, mut cmds)
         .Sync => s.take_sync(a, why, mut cmds)

@@ -71,8 +71,8 @@ priv fn tour(step: u64) -> Option<(Vec<oxblood.Msg>, str)> {
 priv fn page_tour(step: u64, name: str, s: oxblood.State) -> Option<(Vec<oxblood.Msg>, str)> {
     match step {
         0 => .Some(([], "page"))
-        1 => .Some(([.OpenPicker], "commands"))
-        2 => .Some(([.ClosePicker, .Go(oxblood.repo_place(name, .Code))], "code"))
+        1 => .Some(if s.can_make() { ([.StartPr], "make") } else { ([.OpenPicker], "commands") })
+        2 => .Some(([.CancelPr, .ClosePicker, .Go(oxblood.repo_place(name, .Code))], "code"))
         3 => .Some(([.PickIn(.Revs)], "branches"))
         4 => .Some(([.ClosePicker, .PickIn(.Files), .PickQuery("main")], "find"))
         5 => .Some(([.RunPick(.Some(0))], "file"))

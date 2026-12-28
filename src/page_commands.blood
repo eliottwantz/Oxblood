@@ -57,6 +57,7 @@ pub fn State.page_cmds(s: State) -> Vec<Cmd> {
             if s.shows_doc() || (s.on_file() && is_markdown(path)) { out.push(Cmd { label: if s.blame.on { "Hide blame" } else { "Show who last changed each line" }, key: plain('a'), msg: .OnPage(.ShowBlame(!s.blame.on)) }) }
             out.push(Cmd { label: "Compare branches or tags", key: if tab is .Code || tab is .Commits { plain('x') } else { .None }, msg: compare_at(name, "", if tab is .Code || tab is .Commits { s.page.rev } else { "" }) })
             if s.beside() { out.push(Cmd { label: "Show its history", key: plain('h'), msg: history_at(name, s.page.rev, path) }) }
+            if tab is .Pulls { out.push(Cmd { label: "New pull request", key: plain('c'), msg: compare_at(name, "", "") }) }
             if tab is .Actions { out.push(Cmd { label: "Show one workflow", key: plain('w'), msg: .PickIn(.Flows) }) }
             out.push(Cmd { key: cmd_shift('c'), ..copy("Copy link", "the link", url.clone()) })
             for c in clone_cmds(name) { out.push(Cmd { gap: false, ..c.clone() }) }

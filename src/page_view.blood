@@ -173,6 +173,9 @@ priv fn pulls_tab(s: State, mut v: ui.View<Msg>) {
     let p = s.page
     bar(mut v) { mut v =>
         for x in PULL_STATES { segment(mut v, x, match x { "OPEN" => "Open", "MERGED" => "Merged", _ => "Closed" }, p.pull_state == x, .OnPage(.PullState(x.clone()))) }
+        v.space()
+        push(mut v, "new", "New pull request", .Soft, true, compare_at(p.name, "", ""))
+        tip(mut v, "Pick two branches to make one from", "New pull request")
     }
     if p.pulls.is_empty() { blank(p.pulls_got, "No pull requests here", mut v); return }
     v.scroll("pulls:${p.pull_state}", ui.Box { h: .Fill }) { mut v =>

@@ -291,7 +291,7 @@ priv fn checks(s: State, d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn choice(key: str, label: str, detail: str, on: bool, move msg: Msg, mut v: ui.View<Msg>) {
+pub fn choice(key: str, label: str, detail: str, on: bool, move msg: Msg, mut v: ui.View<Msg>) {
     let st = ui.Style { radius: 8.0, border_w: 1.0, pad: ui.Insets.xy(12.0, 8.0), border: .Some(rgb(v, if on { BLOOD } else { LINE })), bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.16) } else { rgb(v, PANEL) }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.2) } else { rgb(v, RAISED) }) }
     v.col(key, ui.Box { gap: 2.0, style: v.style(st) }) { mut v =>
         v.on_click(move msg)
@@ -590,6 +590,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         title_bar(s, mut v)
         if s.reviewing { review_panel(s, mut v) }
         if s.merge_open { if s.detail is .Some(d) { merge_panel(s, d, mut v) } }
+        if s.making is .Some(m) { making_panel(s, m, mut v) }
         if s.status_open { if s.detail is .Some(d) { status_menu(s, d, mut v) } }
         if s.dooming is .Some(_) { doom_panel(mut v) }
         if s.titling is .Some(t) { title_panel(s, t, mut v) }

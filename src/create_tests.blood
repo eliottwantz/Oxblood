@@ -1,0 +1,64 @@
+namespace oxblood
+
+const PR_INFO: str = "{\"data\":{\"repo\":{\"repo_id\":42,\"name\":\"o/r\",\"permission\":\"WRITE\",\"default_ref\":{\"name\":\"main\"},\"heads\":{\"total\":2,\"nodes\":[{\"name\":\"main\"},{\"name\":\"fix/odd-names\"}]},\"tags\":{\"nodes\":[{\"name\":\"v1\"}]},\"commit\":{\"oid\":\"c0ffee1234\"}}}}"
+priv fn compared_out(n: u64) -> str {
+    let list: str = ""
+    for i in 0..n { list.push("${if i > 0 { "," } else { "" }}{\"sha\":\"s$i\",\"commit\":{\"message\":\"Fix it $i\\n\\nBecause.\"}}") }
+    "{\"total_commits\":$n,\"ahead_by\":$n,\"files\":[{\"filename\":\"a.txt\",\"patch\":\"@@ -1 +1 @@\\n-a\\n+b\"}],\"commits\":[$list]}"
+}
+
+priv fn comparing(to: str, commits: u64) -> State {
+    let s = State { now: 1000, repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut s, [compare_at("o/r", "", to)])
+    reply(mut s, .Info, PR_INFO)
+    reply(mut s, .Compare, compared_out(commits))
+    s
+}
+
+test "a pull request starts from its commit and the repository's template" {
+    let s = comparing("fix/odd-names", 1)
+    assert s.can_make() && asked(s, .Plan) == 1 && last_job(s).stdin.contains("\"rev\":\"fix/odd-names\"")
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    press(mut w, mut s, 'p')
+    assert s.making is .Some(m) && m.title == "Fix it 0" && s.summary.text == "Because."
+    // The template arrives a moment later, and doesn't touch what you've written since.
+    reply(mut s, .Plan, "{\"data\":{\"repo\":{\"templates\":[{\"body\":\"## Why\"}],\"prs\":{\"nodes\":[]}}}}")
+    assert s.summary.text == "Because.\n\n## Why"
+    show(mut w, s)
+    w.input_with(mut s, .Focus { id: making_box_id() }, draw, on)
+    w.input_with(mut s, .Commit { text: "!" }, draw, on)
+    assert s.summary.text.contains("!")
+    send(mut s, [.PrDrafted(true), .MakePr, .MakePr])
+    assert asked(s, .Create) == 1 && last_job(s).args[3] == "repos/o/r/pulls"
+    assert last_job(s).stdin.contains("\"head\":\"fix/odd-names\",\"base\":\"main\"") && last_job(s).stdin.contains("\"draft\":true")
+    hear(mut s, .Create, false, "{\"message\":\"Validation Failed\"}")
+    assert s.making is .Some(m) && !m.busy && !m.error.is_empty()
+    send(mut s, [.MakePr])
+    hear(mut s, .Create, true, "{\"number\":12}")
+    assert s.making is .None && s.pr == .Some(PrRef { repo: "o/r", number: 12 }) && s.book.prs.is_empty() && s.summary.is_blank()
+}
+
+test "an unsent pull request waits as a draft, with its files" {
+    let s = comparing("fix/odd-names", 2)
+    send(mut s, [.StartPr])
+    assert s.making is .Some(m) && m.title == "Odd names"
+    // Untouched, there's nothing to keep.
+    send(mut s, [.CancelPr])
+    assert s.making is .None && s.book.prs.is_empty()
+    send(mut s, [.StartPr, .PrTitle("Better names"), shot("a.png")])
+    assert last_job(s).call is .Upload && s.make_block().contains("upload")
+    send(mut s, [.CancelPr])
+    assert s.book.prs.len() == 1 && s.save
+    uploaded(mut s, 0, true)
+    send(mut s, [.StartPr])
+    assert s.making is .Some(m) && m.title == "Better names" && s.written(s.summary.text).contains("assets/u0") && s.make_block().is_empty()
+}
+
+test "tags and commits can't become a pull request, and an open one is offered instead" {
+    assert !comparing("v1", 1).can_make() && !comparing("0123456789012345678901234567890123456789", 1).can_make() && comparing("eve:patch", 1).can_make()
+    let s = comparing("fix/odd-names", 1)
+    reply(mut s, .Plan, "{\"data\":{\"repo\":{\"templates\":null,\"prs\":{\"nodes\":[{\"number\":3,\"title\":\"x\"}]}}}}")
+    assert find_cmd(s.commands(), "Open #3, their pull request") is .OpenPr(p) && p.number == 3
+}

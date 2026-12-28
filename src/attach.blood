@@ -58,9 +58,13 @@ pub fn upload_job(repo_id: u64, id: u64, f: Picked, name: str) -> Job {
 pub fn State.is_below(s: State) -> bool { s.target is .Some(.Talk) || s.target is .Some(.Body { .. }) || (s.target is .Some(.Fix { kind, .. }) && !(kind is .Line)) }
 
 /// GitHub takes files only from those who can push.
+/// The repository attachments go to: your permission there, and its number.
+priv fn State.upload_repo(s: State) -> (str, u64) {
+    if s.pr is .None && s.page.info is .Some(i) { ((i.permission ?? "").clone(), i.repo_id) } else { ((s.rules.permission ?? "").clone(), s.rules.repo_id) }
+}
 pub fn State.can_attach(s: State) -> bool {
-    let p = s.rules.permission ?? ""
-    s.rules.repo_id > 0 && (p == "WRITE" || p == "MAINTAIN" || p == "ADMIN")
+    let (p, id) = s.upload_repo()
+    id > 0 && (p == "WRITE" || p == "MAINTAIN" || p == "ADMIN")
 }
 
 /// The text as GitHub gets it.
@@ -157,6 +161,8 @@ pub fn State.unattach(mut s: State, c: u32) {
     if s.in_summary() { s.summary.cut(ch, SUMMARY_COLS) } else { s.box.cut(ch, cols) }
 }
 
+pub fn State.summary_waits(s: State) -> bool { s.waits_in(s.summary.text) }
+
 /// The review has a file that isn't there yet, in its summary or a line comment.
 pub fn State.review_waits(s: State) -> bool {
     if s.waits_in(s.summary.text) { return true }
@@ -181,11 +187,11 @@ priv fn refusal(f: Picked, name: str) -> str {
 /// Uploads files into the text box that's open, or into a new comment.
 pub fn State.attach(mut s: State, files: Vec<Picked>, mut cmds: ui.Cmds<Msg>) {
     if files.is_empty() { return }
-    if s.detail is .None { s.notice = "Open a pull request to attach files to it"; return }
+    if s.detail is .None && s.making is .None { s.notice = "Open a pull request to attach files to it"; return }
     if !s.can_attach() { s.notice = "GitHub takes files only from people with write access to the repository"; return }
     if s.merge_open { s.notice = "A commit message can't have files"; return }
-    if if s.reviewing { s.submitting } else { s.sending } { return }
-    if !s.reviewing && s.target is .None { s.open_box(.Talk, Edit {}, mut cmds) }
+    if if s.in_summary() { s.summary_locked() } else { s.sending } { return }
+    if !s.in_summary() && s.target is .None { s.open_box(.Talk, Edit {}, mut cmds) }
     for f in files {
         let name = split_path(f.path).0
         let why = refusal(f, name)
@@ -197,8 +203,8 @@ pub fn State.attach(mut s: State, files: Vec<Picked>, mut cmds: ui.Cmds<Msg>) {
         let pic: str = if video { "" } else { "$LOCAL${s.now}-$id:${f.path}" }
         s.atts.push(Att { md: "![Uploading ${bracketed(name)}…](#$id)", name: name.clone(), pic: move pic, video, busy: true })
         let cols = s.box_cols()
-        if s.reviewing { s.summary.put_block(att_char(id), video, SUMMARY_COLS) } else { s.box.put_block(att_char(id), video, cols) }
-        s.outbox.push(upload_job(s.rules.repo_id, id, f, name))
+        if s.in_summary() { s.summary.put_block(att_char(id), video, SUMMARY_COLS) } else { s.box.put_block(att_char(id), video, cols) }
+        s.outbox.push(upload_job(s.upload_repo().1, id, f, name))
     }
     s.sync_pics()
 }
@@ -238,6 +244,7 @@ pub fn State.take_upload(mut s: State, a: Answer, why: str) {
         if d.summary.contains(u.md) { d.summary = d.summary.replace(u.md, md); s.save = true }
         for c in mut d.comments { if c.body.contains(u.md) { c.body = c.body.replace(u.md, md); s.save = true } }
     }
+    for d in mut s.book.prs { if d.body.contains(u.md) { d.body = d.body.replace(u.md, md); s.save = true } }
     s.atts[a.seq] = Att { md: move md, busy: false, ..u.clone() }
     s.sync_pics()
 }

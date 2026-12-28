@@ -1,0 +1,211 @@
+/// Opening a pull request from a comparison.
+namespace oxblood
+
+/// A new pull request while it's written. Its description is in `State.summary`.
+pub struct Making {
+    pub title: str = ""
+    pub draft: bool = false
+    /// The text that was put in, to tell whether you wrote any.
+    pub put: str = ""
+    pub busy: bool = false
+    pub error: str = ""
+}
+
+/// One that wasn't sent, kept with the other drafts.
+@derive(std.Json)
+pub struct PrDraft { pub repo: str, pub from: str, pub to: str, pub title: str = "", pub body: str = "", pub draft: bool = false }
+
+@derive(std.Json) priv struct NewPr { pub title: str, pub head: str, pub base: str, pub body: str, pub draft: bool }
+@derive(std.Json, Copy) priv struct NewPrReply { pub number: u64 = 0 }
+
+@derive(std.Json) priv struct Template { pub body: Option<str> = .None }
+@derive(std.Json) priv struct OpenPrs { pub nodes: Vec<StackPr> = [] }
+@derive(std.Json) priv struct PlanRepo { pub templates: Option<Vec<Template>> = .None, pub prs: OpenPrs = OpenPrs {} }
+@derive(std.Json) priv struct PlanData { pub repo: Option<PlanRepo> = .None }
+@derive(std.Json) priv struct PlanReply { pub data: Option<PlanData> = .None }
+
+/// What's worth knowing first: the open pull request there already is, and the usual description.
+priv fn plan_job(repo: str, from: str, to: str) -> Job {
+    let at = PrRef { repo: repo.clone(), number: 0 }
+    // A fork's branch is written `owner:branch`.
+    let cut = to.find(":") ?? to.len()
+    let head = if cut < to.len() { to[cut + 1..].clone() } else { to.clone() }
+    read(graphql(.Plan, 0, "query($$owner: String!, $$name: String!, $$rev: String!, $$path: String!) { repo: repository(owner: $$owner, name: $$name) { templates: pullRequestTemplates { body } prs: pullRequests(states: OPEN, headRefName: $$rev, baseRefName: $$path, first: 1) { nodes { number title } } } }", Vars { owner: at.owner(), name: at.name(), rev: move head, path: from.clone() }))
+}
+
+/// Whether the two sides on screen can make a pull request: `from` must be a branch, and `to` too.
+pub fn State.can_make(s: State) -> bool {
+    if !s.in_compare() || !s.cmp.got.done || s.cmp.total == 0 { return false }
+    let .Some(i) = s.page.info else { return false }
+    for n in [s.cmp.from.clone(), s.cmp.to.clone()] {
+        let branch = false
+        for b in i.heads.nodes { if b.name == n { branch = true } }
+        if branch { continue }
+        // Only the first 100 are listed, so another name can still be one.
+        if is_hash(n) || i.heads.total <= i.heads.nodes.len() && !n.contains(":") { return false }
+        for t in i.tags.nodes { if t.name == n { return false } }
+    }
+    true
+}
+priv fn is_hash(s: str) -> bool {
+    if s.len() != 40 { return false }
+    for c in s.chars() { if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) { return false } }
+    true
+}
+
+pub fn State.need_plan(mut s: State) {
+    if !s.can_make() { return }
+    let j = plan_job(s.cmp.repo, s.cmp.from, s.cmp.to)
+    if s.cmp.plan_got.key == j.key { return }
+    s.cmp.plan_got = Fetch { key: j.key.clone(), busy: true }
+    s.outbox.push(move j)
+}
+
+pub fn State.take_plan(mut s: State, a: Answer) {
+    let got = std.json.decode<PlanReply>(a.out) ?? PlanReply {}
+    let .Some(PlanData { repo: .Some(r) }) = got.data else { return }
+    s.cmp.made = if r.prs.nodes.len() > 0 { .Some(r.prs.nodes[0].number) } else { .None }
+    if r.templates is .Some(ts) { for t in ts { if t.body is .Some(b) && s.cmp.template.is_empty() { s.cmp.template = b.replace("\r", "") } } }
+    // It's open already, and nothing was written yet.
+    if s.making is .Some(m) && !m.busy && "${m.title}\n${s.summary.text}" == m.put { s.put_plan() }
+}
+
+/// "fix/odd-names" as a title: "Odd names".
+priv fn from_branch(name: str) -> str {
+    let t = split_path(name).0.replace("-", " ").replace("_", " ").trim()
+    if t.is_empty() { return name.clone() }
+    let c = std.text.decode_char(t, 0).c
+    if c >= 'a' && c <= 'z' { "${std.text.from_scalar(c - 32)}${t[1..]}" } else { t }
+}
+
+/// Puts in what GitHub would: a single commit's own message, or the branch's name, and the template.
+priv fn State.put_plan(mut s: State) {
+    let (title, body) = if s.cmp.list.len() == 1 && s.cmp.total == 1 {
+        let m = s.cmp.message.trim()
+        let cut = m.find("\n") ?? m.len()
+        (m[0..cut].clone(), m[cut..].trim())
+    } else { (from_branch(s.cmp.to), "") }
+    let gap: str = if body.is_empty() || s.cmp.template.is_empty() { "" } else { "\n\n" }
+    let body = "$body$gap${s.cmp.template}"
+    s.summary = Edit.of(s.fold_in(body))
+    let m = s.making ?? Making {}
+    let next = Making { title: title.clone(), put: "$title\n${s.summary.text}", ..m.clone() }
+    s.making = .Some(move next)
+}
+
+pub fn State.start_making(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if !s.can_make() || s.is_covered() { return }
+    s.need_plan()
+    let old: Option<PrDraft> = .None
+    for d in s.book.prs { if d.repo == s.cmp.repo && d.from == s.cmp.from && d.to == s.cmp.to { old = .Some(d.clone()) } }
+    s.making = .Some(Making {})
+    if old is .Some(d) {
+        s.summary = Edit.of(s.fold_in(d.body))
+        s.making = .Some(Making { title: d.title.clone(), draft: d.draft })
+    } else { s.put_plan() }
+    s.sync_pics()
+    cmds.focus(making_id())
+}
+
+/// Closes it, and keeps what you wrote for next time.
+pub fn State.stop_making(mut s: State) {
+    let .Some(m) = s.making.clone() else { return }
+    if m.busy { return }
+    s.making = .None
+    s.forget_draft()
+    if "${m.title}\n${s.summary.text}" != m.put && !(m.title.trim().is_empty() && s.summary.is_blank()) {
+        let body = s.written(s.summary.text)
+        s.book.prs.push(PrDraft { repo: s.cmp.repo.clone(), from: s.cmp.from.clone(), to: s.cmp.to.clone(), title: m.title.clone(), body: move body, draft: m.draft })
+        s.save = true
+    }
+    s.summary = Edit {}
+}
+
+priv fn State.forget_draft(mut s: State) {
+    let n = s.book.prs.len()
+    let (repo, from, to) = (s.cmp.repo.clone(), s.cmp.from.clone(), s.cmp.to.clone())
+    s.book.prs.retain { d => d.repo != repo || d.from != from || d.to != to }
+    if s.book.prs.len() != n { s.save = true }
+}
+
+/// Why it can't be sent yet, or "".
+pub fn State.make_block(s: State) -> str {
+    let .Some(m) = s.making else { return "" }
+    if m.title.trim().is_empty() { return "It needs a title" }
+    if s.summary_waits() { return "Wait for the files to upload" }
+    ""
+}
+
+pub fn State.make_pr(mut s: State) {
+    let .Some(m) = s.making.clone() else { return }
+    if m.busy || !s.make_block().is_empty() { return }
+    let pr = NewPr { title: m.title.replace("\n", " ").trim(), head: s.cmp.to.clone(), base: s.cmp.from.clone(), body: s.written(s.summary.text).trim(), draft: m.draft }
+    s.making = .Some(Making { busy: true, error: "", ..m.clone() })
+    s.outbox.push(Job { call: .Create, seq: 0, args: ["api", "--method", "POST", "repos/${s.cmp.repo}/pulls", "--input", "-"], stdin: std.json.encode<NewPr>(pr) })
+}
+
+pub fn State.take_made(mut s: State, a: Answer, why: str, mut cmds: ui.Cmds<Msg>) {
+    let .Some(m) = s.making.clone() else { return }
+    let n = (std.json.decode<NewPrReply>(a.out) ?? NewPrReply {}).number
+    if !a.ok || n == 0 { s.making = .Some(Making { busy: false, error: if why.is_empty() { UNREAD.clone() } else { why.clone() }, ..m.clone() }); return }
+    s.forget_draft()
+    s.making = .None
+    s.summary = Edit {}
+    let repo = s.cmp.repo.clone()
+    let _ = s.visit(.Pr(PrRef { repo: move repo, number: n }), true)
+    s.notice = "Opened #$n"
+    cmds.after(std.time.seconds(4), .ClearNotice)
+    // GitHub's search takes a few seconds to list it.
+    cmds.after(std.time.seconds(8), .Refresh)
+}
+
+// ---- Drawing it ----
+
+pub fn making_id() -> ui.Id { ui.key("root").child("making").child("panel").child("q") }
+pub fn making_box_id() -> ui.Id { ui.key("root").child("making").child("panel").child("box") }
+
+/// The button beside a comparison: the pull request it already has, or a new one.
+pub fn make_button(s: State, mut v: ui.View<Msg>) {
+    if !s.can_make() { return }
+    if s.cmp.made is .Some(n) {
+        push(mut v, "made", "Open #$n", .Soft, true, .OpenPr(PrRef { repo: s.cmp.repo.clone(), number: n }))
+        tip(mut v, "These changes have a pull request already", "")
+    } else {
+        push(mut v, "make", "Create pull request", .Strong, true, .StartPr)
+        tip(mut v, "Ask to merge ${s.cmp.to} into ${s.cmp.from}", "Create a pull request")
+    }
+}
+
+pub fn making_panel(s: State, m: Making, mut v: ui.View<Msg>) {
+    v.col("making", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.srgb(0, 0, 0, 0.6)) }) }) { mut v =>
+        v.col("panel", ui.Box { w: .Fixed(560.0), gap: 12.0, style: panel_style(mut v) }) { mut v =>
+            v.describe_dialog()
+            v.key(.Escape, ui.Mods {}, .CancelPr)
+            v.key(.Enter, ui.Mods { cmd: true }, .MakePr)
+            if s.can_attach() { v.key(ui.KeyIn.Char { ch: 'a' }, ui.Mods { cmd: true, shift: true }, .ChooseFiles) }
+            say(mut v, "t", "New pull request", 16.0, ui.FACE_SEMIBOLD, TEXT)
+            v.row("way", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                clipped(mut v, "a", s.cmp.to, 220.0, 12.0, ui.FACE_MONO, MUTED)
+                icon(mut v, "i", "arrow.right", 11.0, FAINT)
+                clipped(mut v, "b", s.cmp.from, 220.0, 12.0, ui.FACE_MONO, MUTED)
+                v.space()
+                say(mut v, "n", "${plural(s.cmp.total, "commit")}, ${plural(s.files.len(), "file")}", 11.5, ui.FACE_REGULAR, FAINT)
+            }
+            line_field(mut v, "q", "Title", m.title) { move q => .PrTitle(q) }
+            text_box(s, mut v, "box", "Description", "Description (Markdown works here)", s.summary, SUMMARY_COLS, s.summary_rows())
+            v.row("pick", ui.Box { gap: 8.0 }) { mut v =>
+                choice("r", "Ready for review", "Tells the reviewers", !m.draft, .PrDrafted(false), mut v)
+                choice("d", "Draft", "Can't be merged yet", m.draft, .PrDrafted(true), mut v)
+            }
+            if !m.error.is_empty() { para(mut v, "err", m.error, 12.0, ui.FACE_REGULAR, RED) }
+            v.row("act", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                let why = s.make_block()
+                push(mut v, "go", if m.busy { "Creating…" } else if m.draft { "Create draft" } else { "Create pull request" }, .Strong, !m.busy && why.is_empty(), .MakePr)
+                push(mut v, "cancel", "Cancel", .Quiet, !m.busy, .CancelPr)
+                if s.can_attach() { attach_button(mut v, !m.busy) }
+                v.space()
+                say(mut v, "why", if why.is_empty() { "⌘↩ to create" } else { why }, 11.5, ui.FACE_REGULAR, FAINT)
+            }
+        }
+    }
+}

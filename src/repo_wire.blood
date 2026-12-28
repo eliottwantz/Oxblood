@@ -42,6 +42,7 @@ pub fn Commit.who(c: Commit) -> str {
 @derive(std.Json) pub struct LangSize { pub size: u64 = 0, pub node: LangName = LangName {} }
 @derive(std.Json) pub struct Languages { pub total: u64 = 0, pub edges: Vec<LangSize> = [] }
 @derive(std.Json) pub struct RepoInfo {
+    pub repo_id: u64 = 0
     pub name: str = ""
     pub description: Option<str> = .None
     pub permission: Option<str> = .None

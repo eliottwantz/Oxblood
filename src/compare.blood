@@ -18,6 +18,12 @@ pub struct ComparePage {
     pub total: u64 = 0
     pub ahead: u64 = 0
     pub behind: u64 = 0
+    /// The oldest commit's whole message.
+    pub message: str = ""
+    /// The open pull request these two have, and what a new one's description starts from.
+    pub plan_got: Fetch = Fetch {}
+    pub made: Option<u64> = .None
+    pub template: str = ""
 }
 
 pub fn State.in_compare(s: State) -> bool { s.pr is .None && s.place is .Compare { .. } }
@@ -55,6 +61,7 @@ pub fn State.take_compare(mut s: State, a: Answer, same: bool) {
     s.cmp.ahead = got.ahead_by
     s.cmp.behind = got.behind_by
     s.cmp.list = []
+    s.cmp.message = if got.commits.is_empty() { "" } else { got.commits[0].commit.message.clone() }
     for c in got.commits {
         let who: Option<Actor> = if c.author is .Some(u) && !u.login.is_empty() { .Some(Actor { login: u.login.clone(), avatar: u.avatar_url.clone() }) } else { .None }
         if who is .Some(w) { s.want_new_face(w.login, "${w.avatar}&s=64") }
@@ -63,6 +70,7 @@ pub fn State.take_compare(mut s: State, a: Answer, same: bool) {
         s.cmp.list.push(Commit { oid: c.sha.clone(), headline: first_line(c.commit.message), at: move at, author: .Some(GitPerson { name: move name, user: move who }) })
     }
     s.set_files(got.files)
+    s.need_plan()
 }
 
 priv fn with_side(repo: str, base: bool, name: str, other: str) -> Msg { if base { compare_at(repo, name, other) } else { compare_at(repo, other, name) } }
@@ -108,6 +116,9 @@ pub fn State.compare_cmds(s: State, repo: str) -> Vec<Cmd> {
         Cmd { label: "Compare another branch or tag", key: plain('c'), msg: .PickIn(.Head) }
         Cmd { label: "Swap the two", key: plain('x'), msg: compare_at(repo, to, from) }
     ]
+    if s.can_make() {
+        if s.cmp.made is .Some(n) { out.push(Cmd { label: "Open #$n, their pull request", key: plain('p'), msg: .OpenPr(PrRef { repo: repo.clone(), number: n }) }) } else { out.push(Cmd { label: "Create a pull request", key: plain('p'), msg: .StartPr }) }
+    }
     if s.files.len() > 0 {
         out.push(Cmd { label: if s.tab == 2 { "Show the changed files" } else { "Show the commits" }, key: plain('n'), msg: .Tab(if s.tab == 2 { 1 } else { 2 }) })
         out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
@@ -127,7 +138,7 @@ pub fn compare_page(s: State, repo: str, mut v: ui.View<Msg>) {
     v.col("commit", ui.Box { h: .Fill }) { mut v =>
         repo_tabs(s, repo, .Commits, mut v)
         bar(mut v) { mut v =>
-            let room = std.num.max<f32>((s.w - s.side_w() - 560.0) / 2.0, 90.0)
+            let room = std.num.max<f32>((s.w - s.side_w() - 720.0) / 2.0, 90.0)
             say(mut v, "w1", "Changes from", 12.0, ui.FACE_REGULAR, FAINT)
             chooser(mut v, "from", "arrow.triangle.branch", if from.is_empty() { "…" } else { rev_label(from) }, room, .PickIn(.Base))
             say(mut v, "w2", "to", 12.0, ui.FACE_REGULAR, FAINT)
@@ -141,6 +152,7 @@ pub fn compare_page(s: State, repo: str, mut v: ui.View<Msg>) {
                 }
                 segment(mut v, "files", plural(s.files.len(), "file"), s.tab != 2, .Tab(1))
                 segment(mut v, "commits", plural(c.total, "commit"), s.tab == 2, .Tab(2))
+                make_button(s, mut v)
             }
         }
         if from == to && !from.is_empty() { center("same", "Pick another branch or tag to compare", "Press B or C, or use the two buttons above", mut v); return }
