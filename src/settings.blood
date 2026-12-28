@@ -35,6 +35,28 @@ pub struct Prefs {
     pub big_diffs: bool = false
     /// The merge method picked at first: squash, merge or rebase. Empty is the repository's own.
     pub method: str = ""
+    /// The window's size in points when it was last sized, to open that way again.
+    pub win_w: u64 = 1360
+    pub win_h: u64 = 860
+}
+
+pub const MIN_W: f32 = 980.0
+pub const MIN_H: f32 = 600.0
+
+/// The size to open the window at. One no window could have, from a damaged file, gives the usual.
+pub fn Prefs.window(p: Prefs) -> (f32, f32) {
+    let (w, h) = (p.win_w.to_f32(), p.win_h.to_f32())
+    if w < MIN_W || h < MIN_H || w > 20_000.0 || h > 20_000.0 { (1360.0, 860.0) } else { (w, h) }
+}
+
+/// Whether a window of this size is in full screen. One that's only zoomed leaves the menu bar out.
+/// `notch` is how much of the screen's top a camera takes.
+pub fn fills(w: f32, h: f32, screen: ui.Rect, notch: f32) -> bool { w >= screen.w && h >= screen.h - notch }
+
+/// `size` made to fit the room a screen has.
+pub fn fit(size: (f32, f32), room: ui.Rect) -> (f32, f32) {
+    if room.w < MIN_W || room.h < MIN_H { return size }
+    (std.num.min<f32>(size.0, room.w), std.num.min<f32>(size.1, room.h))
 }
 
 pub const CODE_SIZES: [u64; 5] = [11, 12, 13, 14, 16]
@@ -185,6 +207,6 @@ pub fn Prefs.change(mut p: Prefs, op: PrefOp) {
         .NextFile => p.next_file = !p.next_file
         .BigDiffs => p.big_diffs = !p.big_diffs
         .Usual(m) => p.method = m.clone()
-        .Reset => { let (kept, last) = (p.pinned.clone(), p.last.clone()); p = Prefs { pinned: move kept, last: move last }.fixed() }
+        .Reset => { let (kept, last, w, h) = (p.pinned.clone(), p.last.clone(), p.win_w, p.win_h); p = Prefs { pinned: move kept, last: move last, win_w: w, win_h: h }.fixed() }
     }
 }

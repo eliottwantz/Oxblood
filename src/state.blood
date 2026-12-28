@@ -109,6 +109,8 @@ pub enum Msg {
     Unpoint { rect: ui.Rect, at: u64 }
     ShowTip(u64)
     Resize { w: f32, h: f32 }
+    /// The window has held this size for a moment, so it's the one to open at.
+    KeepSize { w: f32, h: f32 }
     Refresh
     Query(str)
     Search
@@ -203,6 +205,8 @@ pub struct Face { pub login: str, pub url: str, pub file: str = "", pub image: u
 pub struct State {
     pub w: f32 = 1360.0
     pub h: f32 = 860.0
+    /// The window fills the screen, which isn't a size to open at.
+    pub full: bool = false
     /// Seconds since 1970, for "3h ago".
     pub now: i64 = 0
     pub viewer: str = ""
@@ -891,6 +895,15 @@ priv fn State.range_target(s: State, a: u64, b: u64) -> Option<Target> {
     .Some(.New { path: s.files[s.file].path.clone(), side, line: hi, start: if lo == hi { 0 } else { lo } })
 }
 
+/// Remembers the window's size for the next time it opens.
+pub fn State.keep_size(mut s: State) {
+    let (w, h) = (std.f32.round(s.w).to_u64(), std.f32.round(s.h).to_u64())
+    if s.full || (w == s.prefs.win_w && h == s.prefs.win_h) { return }
+    s.prefs.win_w = w
+    s.prefs.win_h = h
+    s.save_prefs = true
+}
+
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     s.hush_tip(msg)
     match move msg {
@@ -905,8 +918,11 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 s.h = h
                 s.relist(false)
                 s.lay_docs(false)
+                cmds.after(std.time.millis(400), .KeepSize { w, h })
             }
         }
+        // Another size since means the edge is still being dragged.
+        .KeepSize { w, h } => if w == s.w && h == s.h { s.keep_size() }
         .Refresh => { s.load_inbox(); if s.repos.got.key.is_empty() { s.load_repos() } }
         .Query(q) => { s.query = q.clone(); if q.trim().is_empty() { s.found = .None } }
         .Search => {

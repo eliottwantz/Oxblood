@@ -131,6 +131,10 @@ pub fn main() -> u8 {
         if !path.is_empty() { s.book = oxblood.load_drafts(if std.sys.Fs.exists(path) ?? false { path } else { oxblood.old_drafts_path() }) }
         let prefs = if shots.is_empty() { oxblood.prefs_path() } else { "" }
         if !prefs.is_empty() { s.prefs = oxblood.load_prefs(prefs) }
+        // Only the size it opens at: the window resizes when this changes.
+        let size = s.prefs.window()
+        s.w = size.0
+        s.h = size.1
         let cache = oxblood.cache_path()
         // Shots draw what GitHub says now.
         let saved = if shots.is_empty() { cache.clone() } else { "" }
@@ -154,11 +158,12 @@ pub fn main() -> u8 {
             let settled: u64 = 0
             let shot: str = ""
             let caret: Option<(f32, f32)> = .None
+            let fitted = !shots.is_empty()
             while r.next(
                 mut s,
                 { s, mut sh =>
                     let title = s.title()
-                    sh.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: 1360.0, h: 860.0 }, min: .Some(ui.app.Size { w: 980.0, h: 600.0 }), toolbar: .Unified {} } })
+                    sh.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: size.0, h: size.1 }, min: .Some(ui.app.Size { w: oxblood.MIN_W, h: oxblood.MIN_H }), toolbar: .Unified {} } })
                     sh.on_change { info => .Resize { w: info.w, h: info.h } }
                     if s.waiting > 0 || !shots.is_empty() { sh.every("poll", std.time.millis(50), .Tick) } else if s.is_live() || s.now < s.run.watch { sh.every("live", std.time.seconds(2), .Tick) } else { sh.every("idle", std.time.seconds(30), .Tick) }
                 },
@@ -167,6 +172,13 @@ pub fn main() -> u8 {
             ) {
                 host = r.window_handle(ui.app.MAIN)
                 if !r.is_open(ui.app.MAIN) { continue }
+                let screen: Option<ui.DisplayMetrics> = .None
+                let _ = r.with_window(ui.app.MAIN) { mut w => screen = w.window_display() }
+                if screen is .Some(d) {
+                    s.full = oxblood.fills(s.w, s.h, d.frame_rect(), std.simd.f32x4.lane(d.safe_insets, 1))
+                    // It may have been sized on a larger screen than this one.
+                    if !fitted { fitted = true; size = oxblood.fit(size, d.visible_rect()) }
+                }
                 for m in first { let _ = r.send(mut s, ui.app.MAIN, m.clone(), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs, saved) }) }
                 first.clear()
                 if s.icons.is_empty() {
@@ -219,6 +231,11 @@ pub fn main() -> u8 {
                 at += 1
                 shot = name.clone()
                 for m in msgs { let _ = r.send(mut s, ui.app.MAIN, m.clone(), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, answers, path, prefs, saved) }) }
+            }
+            // Quitting right after a resize leaves no time for it to be saved.
+            if !prefs.is_empty() {
+                s.keep_size()
+                if s.save_prefs { let _ = oxblood.save_prefs(prefs, s.prefs) }
             }
             r.close()
             jobs.close()

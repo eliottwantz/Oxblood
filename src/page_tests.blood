@@ -380,3 +380,22 @@ test "only web addresses reach the browser" {
     send(mut s, [.OpenUrl("https://example.com")])
     assert asked(s, .Open) == 1
 }
+
+test "the window opens at the size you left it" {
+    let s = State { prefs: usual_prefs() }
+    assert s.prefs.window() == (1360.0, 860.0)
+    // Only the size it settles on is kept.
+    send(mut s, [.Resize { w: 1100.0, h: 700.0 }, .Resize { w: 1200.4, h: 800.0 }, .KeepSize { w: 1100.0, h: 700.0 }])
+    assert !s.save_prefs
+    send(mut s, [.KeepSize { w: 1200.4, h: 800.0 }])
+    assert s.save_prefs && s.prefs.window() == (1200.0, 800.0)
+    // Full screen isn't kept, and neither is anything lost by resetting the settings.
+    s.full = true
+    send(mut s, [.Resize { w: 1512.0, h: 950.0 }, .KeepSize { w: 1512.0, h: 950.0 }, .Pref(.Reset)])
+    assert std.json.decode<Prefs>(std.json.encode(s.prefs))?.fixed().window() == (1200.0, 800.0)
+    // Older settings have no size, and a damaged one can't open a window you can't see.
+    assert std.json.decode<Prefs>("{}")?.window() == (1360.0, 860.0) && std.json.decode<Prefs>("{\"win_w\":3,\"win_h\":900}")?.window() == (1360.0, 860.0)
+    let screen = ui.Rect.new(0.0, 0.0, 1512.0, 982.0)
+    assert fills(1512.0, 950.0, screen, 32.0) && !fills(1512.0, 949.0, screen, 32.0) && !fills(1200.0, 982.0, screen, 32.0)
+    assert fit((2000.0, 800.0), screen) == (1512.0, 800.0) && fit((2000.0, 800.0), ui.Rect.new(0.0, 0.0, 0.0, 0.0)) == (2000.0, 800.0)
+}
