@@ -81,21 +81,30 @@ pub fn settings_page(s: State, mut v: ui.View<Msg>) {
             setting(mut v, "refresh", "Refresh the sidebar", "Your pull requests and the ones waiting for you.") { mut v =>
                 choices(mut v, [(match n { 0 => "By hand", _ => "$n min" }, p.refresh == n, .Pref(.Refresh(n))) for n in REFRESHES])
             }
-            seam(mut v, "r7")
-            let about: str = match s.notes_state {
-                .Off => "macOS keeps notifications from Oxblood off."
-                .Cant => "Only the packaged app can show notifications."
-                _ => if p.refresh == 0 { "Only noticed when the sidebar refreshes." } else { "With a notification. A run that's going on has a bell for when it ends." }
-            }
-            setting(mut v, "notes", "Tell me when someone wants my review", about) { mut v =>
-                if s.notes_state is .Off { push(mut v, "sys", "Open System Settings", .Soft, true, .NoteSettings) }
-                toggle(mut v, "Tell me when someone wants my review", p.notes, .Pref(.Notes))
-            }
             seam(mut v, "r9")
             setting(mut v, "update", "Tell me about new versions", update_about(s)) { mut v =>
                 if s.can_install { push(mut v, "look", if s.up.looking { "Checking…" } else { s.up.stage.verb() }, .Soft, !s.up.looking && !(s.up.stage is .Getting), .Install) } else if s.update is .Some(n) { get_button(n, mut v) }
                 toggle(mut v, "Tell me about new versions", p.updates, .Pref(.Updates))
             }
+        }
+        group(mut v, "notices", "Notifications") { mut v =>
+            let about: str = match s.notes_state {
+                .Off => "macOS keeps notifications from Oxblood off."
+                .Cant => "Only the packaged app can show notifications."
+                _ => if p.refresh == 0 { "These are only noticed when the sidebar refreshes." } else { "A run that's going on has a bell for when it ends." }
+            }
+            setting(mut v, "notes", "Someone wants my review", about) { mut v =>
+                if s.notes_state is .Off { push(mut v, "sys", "Open System Settings", .Soft, true, .NoteSettings) }
+                toggle(mut v, "Tell me when someone wants my review", p.notes, .Pref(.Notes))
+            }
+            seam(mut v, "n1")
+            setting(mut v, "said", "Someone reviews my pull request", "Or comments on it.") { mut v => toggle(mut v, "Tell me when someone reviews my pull request", p.said, .Pref(.SaidOnMine)) }
+            seam(mut v, "n2")
+            setting(mut v, "replies", "Someone replies to me", "In a conversation about code.") { mut v => toggle(mut v, "Tell me when someone replies to me", p.replies, .Pref(.Replies)) }
+            seam(mut v, "n3")
+            setting(mut v, "failures", "The checks of my pull request fail", "") { mut v => toggle(mut v, "Tell me when the checks of my pull request fail", p.failures, .Pref(.Failures)) }
+            seam(mut v, "n4")
+            setting(mut v, "badge", "Number on the Dock icon", "How many pull requests wait for my review.") { mut v => toggle(mut v, "Number on the Dock icon", p.badge, .Pref(.Badge)) }
         }
         group(mut v, "code", "Code") { mut v =>
             setting(mut v, "tree", "File tree", "Beside an open file. ⇧⌘E shows and hides it.") { mut v => toggle(mut v, "File tree", p.tree, .Pref(.Tree)) }

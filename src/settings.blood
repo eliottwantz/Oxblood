@@ -48,6 +48,12 @@ pub struct Prefs {
     pub win_h: u64 = 860
     /// Tells when someone asks for your review.
     pub notes: bool = true
+    /// The same for reviews of and comments on your own pull requests, for replies to you, and for your checks that fail.
+    pub said: bool = true
+    pub replies: bool = true
+    pub failures: bool = true
+    /// Shows on the Dock icon how many wait for your review.
+    pub badge: bool = true
     /// Looks for newer versions of the app, but keeps quiet about `skipped`.
     pub updates: bool = true
     pub skipped: str = ""
@@ -198,6 +204,10 @@ pub enum PrefOp {
     Usual(str)
     Updates
     Notes
+    SaidOnMine
+    Replies
+    Failures
+    Badge
     Skip(str)
     /// Everything as it first was, but for the pinned repositories.
     Reset
@@ -236,6 +246,10 @@ pub fn Prefs.change(mut p: Prefs, op: PrefOp) {
         .BigDiffs => p.big_diffs = !p.big_diffs
         .Usual(m) => p.method = m.clone()
         .Notes => p.notes = !p.notes
+        .SaidOnMine => p.said = !p.said
+        .Replies => p.replies = !p.replies
+        .Failures => p.failures = !p.failures
+        .Badge => p.badge = !p.badge
         .Updates => p.updates = !p.updates
         .Skip(name) => p.skipped = name.clone()
         .Reset => { let (kept, last, ran, w, h) = (p.pinned.clone(), p.last.clone(), p.ran.clone(), p.win_w, p.win_h); p = Prefs { pinned: move kept, last: move last, ran: move ran, win_w: w, win_h: h }.fixed() }

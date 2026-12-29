@@ -1,0 +1,62 @@
+namespace oxblood
+
+/// An answer with one pull request of yours, and one of ann's that you commented on.
+priv fn stir(reviews: str, comments: str, thread: str, checks: str, theirs: str) -> Answer {
+    let out = "{\"data\":{\"mine\":{\"nodes\":[{\"number\":7,\"title\":\"Fix\",\"repo\":{\"name\":\"o/r\"},\"reviews\":{\"nodes\":[$reviews]},\"comments\":{\"nodes\":[$comments]},\"threads\":{\"nodes\":[{\"all\":{\"nodes\":[$thread]}}]},\"commits\":{\"nodes\":[{\"commit\":{\"oid\":\"abc\",\"rollup\":{\"state\":\"$checks\"}}}]}}]},\"joined\":{\"nodes\":[{\"number\":8,\"title\":\"Hers\",\"repo\":{\"name\":\"o/r\"},\"threads\":{\"nodes\":[{\"all\":{\"nodes\":[$theirs]}}]}},null]}}}"
+    Answer { call: .Stir, seq: 0, ok: true, out: move out, err: "" }
+}
+
+priv fn voice(id: str, who: str, body: str, state: str) -> str {
+    "{\"id\":\"$id\",\"author\":{\"login\":\"$who\"},\"body\":\"$body\",\"created_at\":\"2026-01-01T00:10:00Z\",\"by_me\":${who == "me"},\"state\":\"$state\"}"
+}
+
+/// A minute before everything above.
+const THEN: i64 = 1_767_226_140
+
+test "news about your pull requests is told once, and one person's together" {
+    let s = State { now: THEN }
+    s.take_stir(stir(voice("r0", "bob", "", "APPROVED"), "", "", "FAILURE", ""))
+    assert s.notes.is_empty()
+    let next = stir("${voice("r0", "bob", "", "APPROVED")},${voice("r1", "ann", "Nice", "APPROVED")}", voice("c1", "cy", "Hm?", ""), "${voice("t0", "ann", "Why", "")},${voice("t1", "ann", "Here too", "")}", "FAILURE", "")
+    s.take_stir(next)
+    s.take_stir(next)
+    assert [n.title.clone() for n in s.notes] == ["ann approved your pull request (3)", "cy commented on your pull request"]
+    assert s.notes[1].body == "Fix\nHm?" && s.notes[1].link == "https://github.com/o/r/pull/7"
+}
+
+test "a reply is one in a conversation you're in" {
+    let s = State { now: THEN }
+    s.take_stir(stir("", "", "", "SUCCESS", voice("t1", "ann", "Look", "")))
+    s.take_stir(stir("", "", "", "FAILURE", "${voice("t1", "ann", "Look", "")},${voice("t2", "me", "Done", "")},${voice("t3", "ann", "Thanks", "")}"))
+    assert [n.title.clone() for n in s.notes] == ["Checks failed: Fix", "ann replied to you"] && s.notes[1].body == "Hers\nThanks"
+    // Others talking among themselves on somebody else's pull request are no news.
+    s.take_stir(stir("", "", "", "FAILURE", voice("t9", "cy", "Hi", "")))
+    assert s.notes.len() == 2
+}
+
+test "what you turned off, or what's old, stays quiet" {
+    let s = State { now: THEN }
+    s.prefs.said = false
+    s.take_stir(stir("", "", "", "SUCCESS", ""))
+    s.take_stir(stir(voice("r1", "ann", "", "APPROVED"), voice("c1", "ann", "x", ""), "", "SUCCESS", ""))
+    assert s.notes.is_empty()
+    let late = State { now: THEN + 86_400 }
+    late.take_stir(stir("", "", "", "SUCCESS", ""))
+    late.take_stir(stir(voice("r1", "ann", "", "APPROVED"), "", "", "SUCCESS", ""))
+    assert late.notes.is_empty()
+    s.prefs.replies = false
+    s.prefs.failures = false
+    let n = s.outbox.len()
+    s.now += 100
+    s.look_for_stir()
+    assert s.outbox.len() == n
+}
+
+test "the Dock icon counts what waits for your review" {
+    let s = State {}
+    assert s.badge() == 0
+    s.sections = [Section { title: "Needs your review", empty: "", items: [Brief {}, Brief {}] }]
+    assert s.badge() == 2
+    send(mut s, [.Pref(.Badge)])
+    assert s.badge() == 0
+}

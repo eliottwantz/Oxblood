@@ -16,6 +16,9 @@ uint32_t ox_mac_light(void);
 /// Oxblood is the app in front.
 uint32_t ox_in_front(void);
 
+/// Shows a number on the Dock icon, or none for 0.
+void ox_badge(uint32_t n);
+
 /// What macOS says about notifications: 0 it can't show any, 1 it hasn't asked yet, 2 off, 3 on.
 uint32_t ox_notes(void);
 /// Shows a notification, asking you first the first time. One with the same `link` is replaced.

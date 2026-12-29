@@ -1,0 +1,115 @@
+/// What others did on your pull requests and in your conversations since the last look, for notifications.
+namespace oxblood
+
+@derive(std.Json) pub struct Said1 { pub id: str = "", pub author: Option<Actor> = .None, pub body: str = "", pub created_at: Option<str> = .None, pub by_me: bool = false, pub state: str = "" }
+@derive(std.Json) pub struct Said1s { pub nodes: Vec<Said1> = [] }
+@derive(std.Json) pub struct StirThread { pub all: Said1s = Said1s {} }
+@derive(std.Json) pub struct StirThreads { pub nodes: Vec<StirThread> = [] }
+@derive(std.Json) pub struct StirCommit { pub oid: str = "", pub rollup: Option<Rollup> = .None }
+@derive(std.Json) pub struct StirCommitNode { pub commit: StirCommit = StirCommit {} }
+@derive(std.Json) pub struct StirCommits { pub nodes: Vec<StirCommitNode> = [] }
+@derive(std.Json) pub struct StirPr {
+    pub number: u64 = 0
+    pub title: str = ""
+    pub repo: RepoRef = RepoRef {}
+    pub reviews: Said1s = Said1s {}
+    pub comments: Said1s = Said1s {}
+    pub threads: StirThreads = StirThreads {}
+    pub commits: StirCommits = StirCommits {}
+}
+@derive(std.Json) pub struct StirList { pub nodes: Vec<Option<StirPr>> = [] }
+@derive(std.Json) pub struct StirData { pub mine: StirList = StirList {}, pub joined: StirList = StirList {} }
+@derive(std.Json) pub struct StirReply { pub data: Option<StirData> = .None }
+
+priv const ONE: str = "id author { login } body created_at: createdAt by_me: viewerDidAuthor"
+priv const STIR: str = "query { mine: search(query: \"is:open is:pr archived:false author:@me sort:updated-desc\", type: ISSUE, first: 20) { nodes { ... on PullRequest { number title repo: repository { name: nameWithOwner } reviews(last: 5) { nodes { ONE state } } comments(last: 5) { nodes { ONE } } threads: reviewThreads(last: 30) { nodes { all: comments(last: 4) { nodes { ONE } } } } commits(last: 1) { nodes { commit { oid rollup: statusCheckRollup { state } } } } } } } joined: search(query: \"is:open is:pr archived:false commenter:@me -author:@me sort:updated-desc\", type: ISSUE, first: 20) { nodes { ... on PullRequest { number title repo: repository { name: nameWithOwner } threads: reviewThreads(last: 30) { nodes { all: comments(last: 6) { nodes { ONE } } } } } } } }"
+
+pub fn stir_job() -> Job { read(graphql(.Stir, 0, STIR.replace("ONE", ONE), Vars {})) }
+
+/// Asks along with the sidebar, when there's something you want to hear of.
+pub fn State.look_for_stir(mut s: State) {
+    if !s.prefs.said && !s.prefs.replies && !s.prefs.failures { return }
+    if s.now - s.stir_at < 20 { return }
+    s.stir_at = s.now
+    s.outbox.push(stir_job())
+}
+
+/// What one person did on one pull request.
+priv struct Stir { pub pr: PrRef, pub title: str, pub who: str, pub did: str, pub text: str, pub n: u64 }
+
+/// Several things by one person on one pull request are one notification, and a verdict says the most.
+priv fn add(mut all: Vec<Stir>, p: StirPr, c: Said1, did: str) {
+    let who = login_of(c.author)
+    let pr = PrRef { repo: p.repo.name.clone(), number: p.number }
+    let text = first_line(plain_body(c.body))
+    for x in mut all {
+        if x.pr != pr || x.who != who { continue }
+        x.n += 1
+        if x.did.starts_with("approved") || x.did.starts_with("requested") { return }
+        if did.starts_with("approved") || did.starts_with("requested") { x.did = did.clone() }
+        if !text.is_empty() { x.text = text.clone() }
+        return
+    }
+    all.push(Stir { pr: move pr, title: p.title.clone(), who: move who, did: did.clone(), text: move text, n: 1 })
+}
+
+/// True the first time it's asked about `key`.
+priv fn State.is_fresh(mut s: State, key: str) -> bool {
+    if s.stirred.get(key) ?? false { return false }
+    s.stirred.insert(key.clone(), true)
+    true
+}
+
+pub fn State.take_stir(mut s: State, a: Answer) {
+    if !a.ok { return }
+    let got = std.json.decode<StirReply>(a.out) ?? return
+    let .Some(d) = got.data else { return }
+    // What was there when the app opened is no news, and neither is something old on a pull request that just joined the list.
+    let first = s.stir_from == 0
+    if first { s.stir_from = s.now }
+    let from = s.stir_from - 90
+    let all: Vec<Stir> = []
+    for n in d.mine.nodes {
+        let .Some(p) = n else { continue }
+        for r in p.reviews.nodes {
+            if !s.is_fresh(r.id) || r.by_me || first || !is_after(r.created_at, from) { continue }
+            // One without a text only holds the comments below.
+            let did: str = match r.state { "APPROVED" => "approved your pull request", "CHANGES_REQUESTED" => "requested changes", "COMMENTED" => if r.body.trim().is_empty() { "" } else { "reviewed your pull request" }, _ => "" }
+            if s.prefs.said && !did.is_empty() { add(mut all, p, r, did) }
+        }
+        for c in p.comments.nodes { if s.is_fresh(c.id) && !c.by_me && !first && is_after(c.created_at, from) && s.prefs.said { add(mut all, p, c, "commented on your pull request") } }
+        for t in p.threads.nodes { s.stir_thread(mut all, p, t, first, from, true) }
+        for x in p.commits.nodes {
+            let .Some(r) = x.commit.rollup else { continue }
+            if r.state != "FAILURE" && r.state != "ERROR" { continue }
+            if !s.is_fresh("${x.commit.oid} failed") || first || !s.prefs.failures { continue }
+            s.notes.push(Note { title: "Checks failed: ${p.title}", body: "${p.repo.name}#${p.number}", link: PrRef { repo: p.repo.name.clone(), number: p.number }.url() })
+        }
+    }
+    for n in d.joined.nodes {
+        let .Some(p) = n else { continue }
+        for t in p.threads.nodes { s.stir_thread(mut all, p, t, first, from, false) }
+    }
+    for x in all {
+        let more: str = if x.n > 1 { " (${x.n})" } else { "" }
+        s.notes.push(Note { title: "${x.who} ${x.did}$more", body: "${x.title}\n${if x.text.is_empty() { x.pr.label() } else { x.text.clone() }}", link: x.pr.url() })
+    }
+}
+
+/// Comments on lines: a reply where you wrote before, or a new one on your own pull request.
+priv fn State.stir_thread(mut s: State, mut all: Vec<Stir>, p: StirPr, t: StirThread, first: bool, from: i64, mine: bool) {
+    let joined = false
+    for c in t.all.nodes {
+        if c.by_me { joined = true }
+        if !s.is_fresh(c.id) || c.by_me || first || !is_after(c.created_at, from) { continue }
+        if joined && s.prefs.replies { add(mut all, p, c, "replied to you") } else if mine && s.prefs.said { add(mut all, p, c, "commented on your pull request") }
+    }
+}
+
+priv fn is_after(at: Option<str>, from: i64) -> bool {
+    let t = std.time.parse_rfc3339(at ?? "") ?? return false
+    t.ns / 1_000_000_000 >= from
+}
+
+/// How many pull requests wait for your review, for the app's icon in the Dock.
+pub fn State.badge(s: State) -> u64 { if s.prefs.badge && s.sections.len() > 0 && s.trouble is .None { s.sections[0].items.len() } else { 0 } }

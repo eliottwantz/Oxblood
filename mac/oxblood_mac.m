@@ -156,6 +156,8 @@ uint32_t ox_mac_light(void) {
 
 uint32_t ox_in_front(void) { return NSApplication.sharedApplication.isActive; }
 
+void ox_badge(uint32_t n) { NSApplication.sharedApplication.dockTile.badgeLabel = n ? [NSString stringWithFormat:@"%u", n] : nil; }
+
 uint32_t ox_notes(void) { return atomic_load(&g_notes); }
 
 static NSString *text_of(const uint8_t *p, size_t n) {

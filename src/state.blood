@@ -436,6 +436,12 @@ pub struct State {
     pub people_got: Fetch = Fetch {}
     /// Whom GitHub found for the name you're typing.
     pub found_people: Vec<Person> = []
+    /// The comments, reviews and failed commits already known, since when, and when they were last asked for.
+    pub stirred: Map<str, bool> = Map.new()
+    pub stir_from: i64 = 0
+    pub stir_at: i64 = 0
+    /// The number on the Dock icon.
+    pub badged: u64 = 0
     pub found_got: Fetch = Fetch {}
     /// You're typing, rather than moving through what's there, and which name's list you closed.
     pub names_on: bool = false
@@ -1166,6 +1172,7 @@ priv fn State.load_inbox(mut s: State) {
     // Later ones go straight to GitHub: the list may have changed here since the last answer.
     let job = inbox_job()
     if s.sections.is_empty() { s.ask(move job) } else { s.outbox.push(move job) }
+    s.look_for_stir()
 }
 
 priv fn State.load_diff(mut s: State) {
@@ -2061,6 +2068,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
         .Picture => s.take_pic(a)
         .Update => s.take_update(a)
         .Watch => s.take_watched(a)
+        .Stir => s.take_stir(a)
         .Upload => s.take_upload(a, why)
         .Open => if !a.ok { s.tell(.Bad, why) }
         _ => {

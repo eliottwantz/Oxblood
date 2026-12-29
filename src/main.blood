@@ -237,6 +237,7 @@ priv fn step(
         if !prefs.is_empty() && !oxblood.save_prefs(prefs, s.prefs) { s.tell(.Bad, "Couldn't save your settings to disk") }
     }
     s.time_notice(mut cmds)
+    if s.badge() != s.badged { s.badged = s.badge(); oxblood.Mac.badge(s.badged.to_u32()) }
 }
 
 pub fn main() -> u8 {

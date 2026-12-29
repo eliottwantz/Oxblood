@@ -7,6 +7,7 @@ pub extern service Mac {
     fn start() -> i32 = "ox_start"
     fn drain() = "ox_drain"
     fn wants_update() -> u32 = "ox_wants_update"
+    fn badge(n: u32) = "ox_badge"
     fn light() -> u32 = "ox_mac_light"
     fn in_front() -> u32 = "ox_in_front"
     fn notes() -> u32 = "ox_notes"
