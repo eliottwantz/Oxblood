@@ -94,7 +94,7 @@ priv fn tree_row(s: State, i: u64, r: TreeRow, on: bool, w: f32, wide: bool, mov
         if !wide { return }
         let right = v.style(ui.Style { font: ui.Font.aligned(11.5, ui.FACE_REGULAR, .Right), color: .Some(rgb(v, FAINT)) })
         let last: Option<Commit> = if s.prefs.commits { s.page.news.lookup(r.from) } else { .None }
-        if said && last is .Some(c) { clipped(mut v, "m", c.headline, w - names - 190.0, 12.0, ui.FACE_REGULAR, MUTED) }
+        if said && last is .Some(c) { titled(mut v, "m", c.headline, w - names - 190.0, 12.0, ui.FACE_REGULAR, MUTED) }
         v.space()
         if r.size is .Some(n) { v.text_box("z", size_text(n), .Fixed(70.0), .Hug, right) }
         if last is .Some(c) { v.text_box("a", ago(s.now, c.at), .Fixed(72.0), .Hug, right) } else if s.prefs.commits { v.row("a", ui.Box { w: .Fixed(72.0) }) { mut _v => } }
@@ -190,7 +190,7 @@ pub fn last_commit(s: State, name: str, w: f32, mut v: ui.View<Msg>) {
         face(s, mut v, "f", c.who(), 18.0)
         clipped(mut v, "w", c.who(), 150.0, 12.0, ui.FACE_SEMIBOLD, TEXT)
         let named = std.num.min<f32>(v.measure_text(c.who(), ui.Font.sized(12.0, ui.FACE_SEMIBOLD)), 150.0)
-        clipped(mut v, "h", c.headline, w - named - 230.0, 12.0, ui.FACE_REGULAR, MUTED)
+        titled(mut v, "h", c.headline, w - named - 230.0, 12.0, ui.FACE_REGULAR, MUTED)
         v.space()
         if c.rollup is .Some(r) {
             let (symbol, label) = checks_look(r.state)

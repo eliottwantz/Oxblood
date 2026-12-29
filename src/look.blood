@@ -54,6 +54,34 @@ pub fn clipped(mut v: ui.View<Msg>, key: str, text: str, width: f32, size: f32, 
 @derive(Copy, Eq)
 pub enum Tone { Strong, Soft, Quiet }
 
+/// A title in one line, cut like `clipped`, with the code in it drawn as code.
+pub fn titled(mut v: ui.View<Msg>, key: str, text: str, width: f32, size: f32, face: u8, color: u32) {
+    // GitHub cuts long first lines itself, also in the middle of code.
+    let ticks: u64 = 0
+    for i in 0..text.len() { if text.byte(i) == '`' { ticks += 1 } }
+    let whole = if ticks % 2 == 1 && text.ends_with("…") { "${text[0..text.len() - "…".len()]}`…" } else { text.clone() }
+    let (masked, codes) = mask_code(whole)
+    if codes.is_empty() { clipped(mut v, key, text, width, size, face, color); return }
+    let ink = Print { size, face, color }
+    let chip = v.style(ui.Style { bg: .Some(rgb(v, 0x352F3B)), radius: 4.0, pad: ui.Insets.xy(CODE_PAD, 0.0) })
+    v.row(key, ui.Box { w: .Hug, align: .Center }) { mut v =>
+        let left = width
+        let runs = runs_of(masked, codes)
+        for k in 0..runs.len() {
+            let r = runs[k]
+            let f = run_font(r, ink)
+            let pad = if r.code { CODE_PAD * 2.0 } else { 0.0 }
+            let need = v.measure_text(r.text, f) + pad
+            let small = if r.code { size - 1.0 } else { size }
+            // What's cut says so itself, unless the cut is right between two pieces.
+            if r.code { v.row_ix(k, ui.Box { w: .Hug, style: chip }) { mut v => clipped(mut v, "t", r.text, left - pad, small, ui.FACE_MONO, color) } } else { clipped(mut v, "$k", r.text, left, small, face, color) }
+            left -= need
+            if left < 0.0 || k + 1 == runs.len() { return }
+            if left < 14.0 { say(mut v, "more", "…", size, face, color); return }
+        }
+    }
+}
+
 /// A push button. Off, it's drawn dimmed and does nothing.
 pub fn push(mut v: ui.View<Msg>, key: str, label: str, tone: Tone, on: bool, move msg: Msg) {
     let base = ui.Style {
@@ -176,9 +204,9 @@ pub fn run_line(mut v: ui.View<Msg>, ix: u64, line: Vec<Run>, h: f32, ink: Print
             } else if to is .Some(m) {
                 v.row_ix(k, ui.Box { w: .Hug, style: v.style(ui.Style { radius: 3.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, LINK).with_alpha(0.18)) }) }) { mut v =>
                     v.on_click(m.clone())
-                    v.text("t", r.text, v.style(type_style(v, size, if r.bold { ui.FACE_SEMIBOLD } else { ink.face }, LINK)))
+                    v.text("t", r.text, v.style(type_style(v, size, run_face(r, ink), LINK)))
                 }
-            } else { v.text("$k", r.text, if r.bold { bold } else { prose }) }
+            } else { v.text("$k", r.text, if r.slant { v.style(type_style(v, size, run_face(r, ink), color)) } else if r.bold { bold } else { prose }) }
         }
     }
 }
@@ -211,6 +239,7 @@ priv fn markdown_as(s: State, mut seen: Sight, mut v: ui.View<Msg>, text: str, w
             v.row_ix(i, ui.Box { h: .Fixed(b.top + b.h), pad: ui.Insets { top: b.top } }) { mut v =>
                 match b.lead {
                     .None => {}
+                    .Num { inset } => v.row("b", ui.Box { w: .Fixed(inset) }) { _v => }
                     .Dot { inset } => v.row("b", ui.Box { w: .Fixed(b.cells[0].x), pad: ui.Insets { left: inset } }) { mut v => say(mut v, "t", "•", 13.0, ui.FACE_REGULAR, FAINT) }
                     .Tick { inset, done } => v.row("b", ui.Box { w: .Fixed(b.cells[0].x), pad: ui.Insets { left: inset } }) { mut v => check_box(mut v, "k", done) }
                     .Bar => v.row("b", ui.Box { w: .Fixed(b.cells[0].x), h: .Fixed(b.h) }) { mut v => v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, LINE)) }) }) }

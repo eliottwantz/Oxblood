@@ -246,6 +246,7 @@ pub fn State.take_upload(mut s: State, a: Answer, why: str) {
     }
     for d in mut s.book.prs { if d.body.contains(u.md) { d.body = d.body.replace(u.md, md); s.save = true } }
     s.atts[a.seq] = Att { md: move md, busy: false, ..u.clone() }
+    s.stash()
     s.sync_pics()
 }
 

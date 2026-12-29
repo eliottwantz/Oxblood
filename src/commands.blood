@@ -29,7 +29,7 @@ pub struct Picker {
 
 /// What the picker looks through.
 @derive(Copy, Eq, Show)
-pub enum From { All, Revs, Files, Flows, People, Base, Head, Labels, Assignees }
+pub enum From { All, Revs, Files, Flows, People, Base, Head, Labels, Assignees, Authors, Tagged }
 /// Picking one leaves the picker open for more.
 pub fn From.stays(f: From) -> bool { f is .Labels || f is .Assignees }
 
@@ -148,7 +148,7 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
     let out: Vec<Cmd> = []
     if s.pr is .Some(pr) {
         if s.detail is .Some(d) {
-            if s.is_open() { out.push(Cmd { label: "Finish your review", key: plain('r'), msg: .StartReview }) }
+            if s.takes_notes() { out.push(Cmd { label: "Finish your review", key: plain('r'), msg: .StartReview }) }
             if s.can_merge() { out.push(Cmd { label: "Merge", key: plain('m'), msg: .StartMerge }) }
             for c in copies(pr, d.title, d.head_ref, true) { out.push(c.clone()) }
             out.push(copy("Copy last commit's hash", "the commit hash", d.head.clone()))
@@ -310,7 +310,7 @@ priv fn State.row_items(s: State, r: u64) -> Vec<Cmd> {
         .Code { .. } | .Pair { .. } => {
             let line = s.line_of(r) ?? return []
             let at = f.lines[line].anchor()
-            if at is .Some((side, n)) && s.is_open() { out.push(Cmd { label: "Comment on this line", msg: .CommentAt { path: f.path.clone(), side, line: n } }) }
+            if at is .Some((side, n)) && s.takes_notes() { out.push(Cmd { label: "Comment on this line", msg: .CommentAt { path: f.path.clone(), side, line: n } }) }
             let (lo, hi) = s.line_range(line)
             let text = raw_lines(f, lo, hi)
             if text.len() > 0 {
@@ -318,6 +318,11 @@ priv fn State.row_items(s: State, r: u64) -> Vec<Cmd> {
                 out.push(copy(if text.len() == 1 { "Copy line" } else { "Copy $what" }, what, join_lines(text)))
             }
             if at is .Some((side, n)) { out.push(copy("Copy link to line", "the link", file_url(page, f.path, side, n))) }
+            if f.lines[line].gap.from > 0 {
+                let Hidden { from, to } = f.lines[line].gap
+                out.push(Cmd { label: if to == NO_LINE { "Show the rest of the file" } else { "Show ${plural(to - from + 1, "hidden line")}" }, msg: .Grow { from, to } })
+            }
+            if s.has_grown() { out.push(Cmd { label: "Show only the changes", msg: .Shrink }) }
             for c in s.file_items(s.file) { out.push(c.clone()) }
         }
         .Thread(t) => {
@@ -345,10 +350,12 @@ priv fn State.row_items(s: State, r: u64) -> Vec<Cmd> {
 
 /// How the open diff is read.
 pub fn State.diff_cmds(s: State) -> Vec<Cmd> {
-    [
+    let out: Vec<Cmd> = [
         Cmd { label: if s.prefs.split { "Show diffs in one column" } else { "Show diffs side by side" }, key: plain('d'), msg: .Pref(.Split(!s.prefs.split)) }
         Cmd { label: if s.prefs.calm { "Show whitespace changes" } else { "Hide whitespace changes" }, key: plain('w'), msg: .Pref(.Calm(!s.prefs.calm)) }
     ]
+    if s.can_grow() { out.push(Cmd { label: "Show the whole file", key: plain('f'), msg: .Grow { from: 1, to: NO_LINE } }) } else if s.has_grown() { out.push(Cmd { label: "Show only the changes", key: plain('f'), msg: .Shrink }) }
+    out
 }
 
 pub fn State.file_items(s: State, i: u64) -> Vec<Cmd> {

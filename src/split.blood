@@ -242,7 +242,7 @@ priv fn half(s: State, h: Half, hot: bool, g: Grid, mut v: ui.View<Msg>) {
     let l = s.files[s.file].lines[h.line]
     let picked = if s.drag is .Some(d) { h.line >= std.num.min(d.0, d.1) && h.line <= std.num.max(d.0, d.1) } else { false }
     let look = line_look(l.kind)
-    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(line_fill(v, look.bg, if picked { .Picked } else if hot && s.is_open() { .Hot } else { .Dark })), clip_children: true }) }) { mut v =>
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(line_fill(v, look.bg, if picked { .Picked } else if hot && s.takes_notes() { .Hot } else { .Dark })), clip_children: true }) }) { mut v =>
         let num = v.style(ui.Style { font: ui.Font.aligned(g.size - 1.0, ui.FACE_MONO, .Right), color: .Some(rgb(v, if picked || hot { MUTED } else { 0x625A65 })) })
         let n = if h.right { l.new } else { l.old }
         v.text_box("n", if h.first && n > 0 { "$n" } else { "" }, .Fixed(42.0), .Fixed(g.h), num)

@@ -47,7 +47,7 @@ priv fn State.mark_lines(s: State, doc: MarkDoc, one: |str, ui.Font| -> f32) -> 
                 y += b.top
                 for i in 0..b.cells.len() {
                     let c = b.cells[i]
-                    if i > 0 && out.len() > 0 { let k = out.len() - 1; out[k].gap = "\t" }
+                    if i > 0 && out.len() > 0 { let k = out.len() - 1; out[k].gap = if b.lead is .Num { .. } { " " } else { "\t" } }
                     for t in c.items { out.push(MarkLine { x: c.x, y: y + t.y, w: c.w, h: t.h, runs: t.runs.clone(), ink: t.ink, gap: gap_after(t.runs) }) }
                 }
                 y += b.h

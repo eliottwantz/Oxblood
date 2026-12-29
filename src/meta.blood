@@ -146,7 +146,7 @@ pub fn meta_card(s: State, d: Detail, card: ui.StyleId, inner: f32, mut v: ui.Vi
                         v.on_click(.OpenUrl(x.url.clone()))
                         icon(mut v, "i", if x.state == "CLOSED" { "checkmark.circle" } else { "circle.dotted" }, 12.0, if x.state == "CLOSED" { VIOLET } else { GREEN })
                         say(mut v, "n", if x.repo.name == s.pr_repo() { "#${x.number}" } else { "${x.repo.name}#${x.number}" }, 12.0, ui.FACE_REGULAR, MUTED)
-                        clipped(mut v, "t", x.title, std.num.max<f32>(inner - HEAD_W - 200.0, 80.0), 12.5, ui.FACE_REGULAR, LINK)
+                        titled(mut v, "t", x.title, std.num.max<f32>(inner - HEAD_W - 200.0, 80.0), 12.5, ui.FACE_REGULAR, LINK)
                     }
                     tip(mut v, "Open the issue on GitHub", "")
                 }

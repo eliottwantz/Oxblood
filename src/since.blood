@@ -40,14 +40,17 @@ pub fn State.need_pr(mut s: State) {
         let j = pr_commits_job(pr, "")
         if s.pr_commits.got.key != j.key { s.pr_commits.got = Fetch { key: j.key.clone(), busy: true }; s.ask(move j) }
     }
-    if s.picker is .Some(p) && p.from is .Labels {
-        let j = labels_job(pr.repo)
-        if s.labels_got.key != j.key { s.labels = []; s.labels_got = Fetch { key: j.key.clone(), busy: true }; s.ask(move j) }
-    }
-    if s.picker is .Some(p) && (p.from is .People || p.from is .Assignees) {
-        let j = people_job(pr.repo)
-        if s.people_got.key != j.key { s.people = []; s.people_got = Fetch { key: j.key.clone(), busy: true }; s.ask(move j) }
-    }
+    if s.picker is .Some(p) && p.from is .Labels { s.need_labels(pr.repo) }
+    if s.picker is .Some(p) && (p.from is .People || p.from is .Assignees) { s.need_people(pr.repo) }
+}
+
+pub fn State.need_labels(mut s: State, repo: str) {
+    let j = labels_job(repo)
+    if s.labels_got.key != j.key { s.labels = []; s.labels_got = Fetch { key: j.key.clone(), busy: true }; s.ask(move j) }
+}
+pub fn State.need_people(mut s: State, repo: str) {
+    let j = people_job(repo)
+    if s.people_got.key != j.key { s.people = []; s.people_got = Fetch { key: j.key.clone(), busy: true }; s.ask(move j) }
 }
 
 pub fn State.take_pr_commits(mut s: State, a: Answer) {
@@ -114,6 +117,7 @@ pub fn State.take_since(mut s: State, a: Answer) {
 /// GitHub takes comments only on lines the whole pull request's diff has, and an old line here is one
 /// of the commit you reviewed.
 pub fn State.can_note(s: State, path: str, side: Side, line: u64) -> bool {
+    if s.file < s.files.len() && s.files[s.file].path == path { for l in s.files[s.file].lines { if l.extra && l.holds(side, line) { return false } } }
     if !s.since.on { return true }
     if side is .Left { return false }
     for f in s.since.full {

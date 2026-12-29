@@ -1,0 +1,138 @@
+/// Lines around a change, the list of pull requests being filtered, and what GitHub answers only in part.
+namespace oxblood
+
+const MID: str = "@@ -10,3 +10,4 @@ fn main()\n l10\n+new\n l11\n l12\n@@ -30,4 +31,3 @@\n l30\n-gone\n l32\n l33"
+
+priv fn whole_file(n: u64) -> str {
+    let out: str = ""
+    for i in 1..n + 1 { out.push(if i == 11 { "new\n" } else { "\tn$i\n" }) }
+    out
+}
+
+/// The headers' gaps and the numbers of every other line, old and new.
+priv fn numbers(s: State) -> str {
+    let out: Vec<str> = [if l.kind is .Hunk { "[${l.gap.from}-${if l.gap.to == NO_LINE { "" } else { "${l.gap.to}" }}]" } else { "${l.old}:${l.new}" } for l in s.files[s.file].lines]
+    std.text.join(out, " ")
+}
+
+priv fn growing() -> State {
+    let s = opened("them")
+    s.files[0].patch = .Some(MID.clone())
+    go(mut s, [.PickFile(1), .PickFile(0)])
+    s
+}
+
+test "a header says which lines it stands in for, and a click brings them" {
+    let s = growing()
+    // The last hunk ends in only two lines the same, so the file ends there.
+    assert numbers(s) == "[1-9] 10:10 0:11 11:12 12:13 [14-30] 30:31 31:0 32:32 33:33"
+    go(mut s, [.Grow { from: 26, to: 30 }, .Grow { from: 14, to: 16 }])
+    assert asked(s, .Whole) == 1
+    let j = s.outbox[s.outbox.len() - 1].clone()
+    assert j.args[3] == "repos/o/r/contents/a.txt?ref=abc"
+    reply(mut s, .Whole, whole_file(60))
+    // The second click came while it was loading.
+    assert numbers(s) == "[1-9] 10:10 0:11 11:12 12:13 [14-25] 25:26 26:27 27:28 28:29 29:30 30:31 31:0 32:32 33:33 [34-60]"
+    go(mut s, [.Grow { from: 14, to: 16 }])
+    assert asked(s, .Whole) == 1 && numbers(s).contains("12:13 13:14 14:15 15:16 [17-25] 25:26")
+    // Copying gives the file's own text, tabs too.
+    for l in s.files[0].lines { if l.new == 14 { assert raw_line([], l) == "\tn14" && l.text != "\tn14" } }
+    assert find_cmd(s.commands(), "Show the whole file") is .Grow { .. }
+    go(mut s, [.Grow { from: 1, to: NO_LINE }])
+    assert !numbers(s).contains("[") && s.files[0].lines.len() == 61 && s.can_grow() == false
+    assert find_cmd(s.commands(), "Show only the changes") is .Shrink
+    go(mut s, [.Shrink])
+    assert numbers(s) == "[1-9] 10:10 0:11 11:12 12:13 [14-30] 30:31 31:0 32:32 33:33 [34-60]"
+}
+
+test "lines being commented on stay the same ones when others come in above" {
+    let s = growing()
+    let at: u64 = 0
+    for i in 0..s.files[0].lines.len() { if s.files[0].lines[i].new == 11 { at = i } }
+    go(mut s, [.Press { row: at, extend: false }, .Release, .Type(.Insert("hm")), .Grow { from: 1, to: 9 }])
+    reply(mut s, .Whole, whole_file(60))
+    let .Some((a, b)) = s.drag else { assert false; return }
+    assert a == b && s.files[0].lines[a].new == 11 && s.box.text == "hm"
+    // GitHub takes none on the lines the diff leaves out.
+    go(mut s, [.CancelComment])
+    for i in 0..s.files[0].lines.len() { if s.files[0].lines[i].new == 3 { at = i } }
+    go(mut s, [.Press { row: at, extend: false }, .Release])
+    assert s.target is .None && s.notice == NOT_CHANGED
+}
+
+test "hidden lines that can't be read leave the diff as it was" {
+    let s = growing()
+    go(mut s, [.Grow { from: 1, to: 9 }])
+    let key = s.files[0].full_key.clone()
+    let cmds = ui.Cmds.new<Msg>()
+    answer(mut s, Answer { call: .Whole, seq: 0, ok: false, out: "", err: "gh: Not Found (HTTP 404)", key: key.clone() }, mut cmds)
+    assert s.notice.starts_with("Couldn't read the rest of the file") && !s.has_grown() && numbers(s).starts_with("[1-9]")
+    // It can be tried again.
+    go(mut s, [.Grow { from: 1, to: 9 }])
+    assert s.files[0].full_key == key
+    s.files[0].status = "added"
+    s.files[0].shown = []
+    s.files[0].parsed = false
+    s.relist(false)
+    assert !s.can_grow()
+}
+
+test "a hunk without lines on one side still counts right" {
+    let l = parse_patch("@@ -5,0 +6,2 @@\n+a\n+b", "")
+    let full: Vec<str> = ["x$i" for i in 1..10]
+    let got = grown(move l, full, [(1, 99)], "", false)
+    assert ["${x.old}:${x.new}" for x in got] == ["1:1", "2:2", "3:3", "4:4", "5:5", "0:6", "0:7", "6:8", "7:9"]
+}
+
+test "pull requests are filtered by GitHub's search" {
+    assert sift_query("o/r", "OPEN", Sift { author: "app/bot", label: "good \"first\"", text: " crash " }) == "repo:o/r is:pr is:open author:app/bot label:\"good \\\"first\\\"\" crash sort:updated-desc"
+    assert sift_query("o/r", "CLOSED", Sift { text: "x sort:created-asc" }) == "repo:o/r is:pr is:closed is:unmerged x sort:created-asc"
+    let s = browsing()
+    send(mut s, [.Go(repo_place("o/r", .Pulls))])
+    reply(mut s, .Pulls, "{\"data\":{\"repo\":{\"pulls\":{\"nodes\":[{\"number\":1,\"author\":{\"login\":\"robot\",\"kind\":\"Bot\"}},{\"number\":2,\"author\":{\"login\":\"ann\",\"kind\":\"User\"}}]}}}}")
+    assert s.page.pulls.len() == 2
+    send(mut s, [.PickIn(.Authors)])
+    reply(mut s, .People, "{\"data\":{\"repo\":{\"people\":{\"nodes\":[{\"login\":\"ann\",\"name\":null},{\"login\":\"eve\",\"name\":\"Eve\"}]}}}}")
+    assert [p.label.clone() for p in s.picks()] == ["robot", "ann", "eve"]
+    let pick = s.picks()[0].msg.clone()
+    send(mut s, [.RunPick(.None), move pick])
+    assert s.picker is .None && s.page.sift.author == "app/robot" && s.page.pulls.is_empty() && s.page.pulls_got.busy
+    let found = "{\"data\":{\"found\":{\"page\":{\"more\":true,\"end\":\"c1\"},\"nodes\":[{\"number\":1}]}}}"
+    reply(mut s, .Pulls, found)
+    assert s.page.pulls.len() == 1 && s.page.pulls_next == "c1"
+    send(mut s, [.OnPage(.MorePulls)])
+    reply(mut s, .Pulls, "{\"data\":{\"found\":{\"nodes\":[{\"number\":5}]}}}")
+    assert [b.number for b in s.page.pulls] == [1, 5] && s.page.pulls_next.is_empty()
+    // Only the last pause while typing asks.
+    let n = asked(s, .Pulls)
+    send(mut s, [.SiftText("cr"), .SiftText("crash"), .SiftNow(s.page.sift_seq - 1)])
+    assert asked(s, .Pulls) == n
+    send(mut s, [.SiftNow(s.page.sift_seq)])
+    assert asked(s, .Pulls) == n + 1 && s.page.sift == Sift { author: "app/robot", text: "crash" }
+    send(mut s, [.Sift(Sift {})])
+    assert !s.page.sift.is_on() && s.page.sift_text.is_empty()
+}
+
+test "files are found by name in a list GitHub cut short" {
+    let s = State { now: 1000, repos: RepoList { got: Fetch { key: "x" } } }
+    send(mut s, [.Go(repo_place("o/r", .Code))])
+    reply(mut s, .Info, INFO_OUT)
+    reply(mut s, .Tree, "{\"truncated\":true,\"tree\":[{\"path\":\"src\",\"mode\":\"040000\",\"sha\":\"a\"},{\"path\":\"src/main.rs\",\"mode\":\"100644\",\"sha\":\"b\"}]}")
+    reply(mut s, .Level, "{\"tree\":[{\"path\":\"src\",\"mode\":\"040000\",\"sha\":\"a\"},{\"path\":\"zz.md\",\"mode\":\"100644\",\"sha\":\"c\"}]}")
+    send(mut s, [.PickIn(.Files), .PickQuery("main")])
+    assert [p.label.clone() for p in s.picks()] == ["main.rs"]
+    send(mut s, [.PickQuery("zz")])
+    assert [p.label.clone() for p in s.picks()] == ["zz.md"]
+    // Folders still load level by level.
+    assert s.page.cut && s.page.dir.len() == 2
+}
+
+test "a diff GitHub cut short doesn't look complete" {
+    let s = opened("them")
+    assert s.files_said() == "2 files"
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { changed_files: 4200, ..d.clone() })
+    assert s.files_said() == "2 of 4200 files"
+    let c = State { place: .Compare { repo: "o/r", from: "a", to: "b" }, files: [File { path: "f$i" } for i in 0..300] }
+    assert c.files_said() == "First 300 files"
+}

@@ -66,7 +66,7 @@ pub fn blame_cell(s: State, line: u64, part: RowPart, h: f32, mut v: ui.View<Msg
         if !(part is .Top) && !(part is .First && x.from == line) { return }
         let c = x.commit
         face(s, mut v, "f", c.who(), std.num.min<f32>(h - 5.0, 15.0))
-        clipped(mut v, "t", c.headline, BLAME_W - 110.0, 11.5, ui.FACE_REGULAR, MUTED)
+        titled(mut v, "t", c.headline, BLAME_W - 110.0, 11.5, ui.FACE_REGULAR, MUTED)
         v.space()
         say(mut v, "a", ago(s.now, c.at), 10.5, ui.FACE_REGULAR, FAINT)
         v.row("e", ui.Box { w: .Fixed(4.0) }) { _v => }

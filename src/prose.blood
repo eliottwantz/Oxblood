@@ -11,6 +11,7 @@ pub struct Run {
     pub code: bool
     pub text: str
     pub bold: bool = false
+    pub slant: bool = false
     /// Where it leads, or "".
     pub link: str = ""
     /// The address of the picture this is, or "". Then `text` says what it shows.
@@ -22,7 +23,7 @@ pub struct Run {
     pub ends: bool = false
 }
 
-priv fn Run.like(a: Run, b: Run) -> bool { a.code == b.code && a.bold == b.bold && a.link == b.link && a.pic.is_empty() && b.pic.is_empty() }
+priv fn Run.like(a: Run, b: Run) -> bool { a.code == b.code && a.bold == b.bold && a.slant == b.slant && a.link == b.link && a.pic.is_empty() && b.pic.is_empty() }
 
 /// This run with other text.
 priv fn Run.with(r: Run, move text: str) -> Run { Run { text: move text, ..r.clone() } }
@@ -153,27 +154,58 @@ priv fn ref_at(s: str, from: u64, at: u64, repo: str) -> Option<(u64, u64, PrRef
     if is_repo(name) { .Some((start, end, PrRef { repo: move name, number: n })) } else { .None }
 }
 
-/// Text from `mask_code` as runs, with `**bold**`, links, addresses and numbers like `owner/repo#12`
+/// How a piece of text stands out.
+@derive(Copy, Eq) priv struct Voice { bold: bool = false, slant: bool = false }
+
+/// Whether the `*` or `_` at `at` starts slanted text: there's a word right after it, and another one
+/// that ends it. Those inside words, like in `snake_case_name`, don't count.
+priv fn slants(s: str, at: u64) -> bool {
+    let c = s.byte(at)
+    if at + 1 >= s.len() || s.byte(at + 1) == ' ' || s.byte(at + 1) == c || (at > 0 && in_word(s.byte(at - 1)) && s.byte(at - 1) != '_') { return false }
+    let i = at + 2
+    while i < s.len() {
+        if s.byte(i) != c { i += 1; continue }
+        // `**` inside it is bold.
+        if i + 1 < s.len() && s.byte(i + 1) == c && !(i + 2 < s.len() && s.byte(i + 2) == c) { i += 2; continue }
+        if s.byte(i - 1) != ' ' && (c == '*' || i + 1 >= s.len() || !in_word(s.byte(i + 1))) { return true }
+        i += 1
+    }
+    false
+}
+
+/// Text from `mask_code` as runs, with `**bold**`, `*slanted*`, links, addresses and numbers like `owner/repo#12`
 /// read. A bare `#12` is one of `repo`.
 pub fn rich_runs(masked: str, codes: Vec<str>, repo: str) -> Vec<Run> {
     let out: Vec<Run> = []
-    let bold = false
+    let how = Voice {}
+    // The sign that ends the slanted text.
+    let slant: u8 = 0
     let from: u64 = 0
     let at: u64 = 0
     while at < masked.len() {
         let c = masked.byte(at)
-        let two = at + 1 < masked.len() && masked.byte(at + 1) == '*'
-        if c == '*' && two && (bold || (masked.find_from("**", at + 2) ?? masked.len()) < masked.len()) {
-            add_text(mut out, masked[from..at], codes, bold, "")
-            bold = !bold
+        let two = at + 1 < masked.len() && masked.byte(at + 1) == c
+        let strong: str = if c == '_' { "__" } else { "**" }
+        if (c == '*' || (c == '_' && (how.bold || at == 0 || !in_word(masked.byte(at - 1))))) && two && (how.bold || (masked.find_from(strong, at + 2) ?? masked.len()) < masked.len()) {
+            add_text(mut out, masked[from..at], codes, how, "")
+            how.bold = !how.bold
             at += 2
+            from = at
+            continue
+        }
+        let ends = how.slant && c == slant && masked.byte(at - 1) != ' ' && (c == '*' || at + 1 >= masked.len() || !in_word(masked.byte(at + 1)))
+        if (c == '*' || c == '_') && (ends || (!how.slant && slants(masked, at))) {
+            add_text(mut out, masked[from..at], codes, how, "")
+            how.slant = !how.slant
+            slant = c
+            at += 1
             from = at
             continue
         }
         let image = c == '!' && at + 1 < masked.len() && masked.byte(at + 1) == '['
         if c == '[' || image {
             let .Some((text, url, end, title)) = link_at(masked, if image { at + 1 } else { at }) else { at += 1; continue }
-            add_text(mut out, masked[from..at], codes, bold, "")
+            add_text(mut out, masked[from..at], codes, how, "")
             // A link can hold pictures, like a badge that leads to its page.
             let inner: u64 = 0
             while inner < text.len() && text[inner..].starts_with("![") {
@@ -182,14 +214,14 @@ pub fn rich_runs(masked: str, codes: Vec<str>, repo: str) -> Vec<Run> {
                 inner = to
                 while inner < text.len() && text.byte(inner) == ' ' { inner += 1 }
             }
-            if image { out.push(Run { code: false, text: text.clone(), pic: url.clone(), ask: asked_size(title) }) } else { add_text(mut out, unlink(text[inner..].clone().replace("**", "")), codes, bold, url) }
+            if image { out.push(Run { code: false, text: text.clone(), pic: url.clone(), ask: asked_size(title) }) } else { add_text(mut out, unlink(link_text(text[inner..].clone())), codes, how, url) }
             at = end
             from = at
             continue
         }
         if c == '#' && ref_at(masked, from, at, repo) is .Some((start, end, pr)) {
-            add_text(mut out, masked[from..start], codes, bold, "")
-            add_text(mut out, masked[start..end], codes, bold, "$REF${pr.repo}#${pr.number}")
+            add_text(mut out, masked[from..start], codes, how, "")
+            add_text(mut out, masked[start..end], codes, how, "$REF${pr.repo}#${pr.number}")
             at = end
             from = at
             continue
@@ -203,16 +235,16 @@ pub fn rich_runs(masked: str, codes: Vec<str>, repo: str) -> Vec<Run> {
             while end < masked.len() && masked.byte(end) != ' ' && masked.byte(end) != '>' && masked.byte(end) != ')' && masked.byte(end) != '\n' { end += 1 }
             let last = end
             while last > start && (masked.byte(last - 1) == '.' || masked.byte(last - 1) == ',' || masked.byte(last - 1) == ':' || masked.byte(last - 1) == ';') { last -= 1 }
-            add_text(mut out, masked[from..at], codes, bold, "")
+            add_text(mut out, masked[from..at], codes, how, "")
             let url = masked[start..last].clone()
-            add_text(mut out, url, codes, bold, url)
+            add_text(mut out, url, codes, how, url)
             at = if angled && end < masked.len() && masked.byte(end) == '>' { end + 1 } else { last }
             from = at
             continue
         }
         at += 1
     }
-    add_text(mut out, masked[from..], codes, bold, "")
+    add_text(mut out, masked[from..], codes, how, "")
     out
 }
 
@@ -231,9 +263,16 @@ priv fn length_of(s: str) -> f32 {
     if s.ends_with("%") { 0.0 - n.to_f32() / 100.0 } else { n.to_f32() }
 }
 
-priv fn add_text(mut out: Vec<Run>, text: str, codes: Vec<str>, bold: bool, link: str) {
+/// What a link says, without the signs of bold and slanted text around it.
+priv fn link_text(text: str) -> str {
+    let t = text.replace("**", "")
+    let n = t.len()
+    if n > 2 && (t.byte(0) == '*' || t.byte(0) == '_') && t.byte(n - 1) == t.byte(0) { t[1..n - 1].clone() } else { t }
+}
+
+priv fn add_text(mut out: Vec<Run>, text: str, codes: Vec<str>, how: Voice, link: str) {
     if text.is_empty() { return }
-    for r in runs_of(text, codes) { out.push(Run { code: r.code, text: r.text.clone(), bold, link: link.clone() }) }
+    for r in runs_of(text, codes) { out.push(Run { code: r.code, text: r.text.clone(), bold: how.bold, slant: how.slant, link: link.clone() }) }
 }
 
 /// Where a link in a file of `dir` leads inside its repository, or `None` when it leaves it.
@@ -402,7 +441,7 @@ priv fn is_line(l: str) -> bool {
     l.len() > 1 && l.replace("-", "").replace("=", "").replace("*", "").replace("_", "").replace(" ", "").is_empty()
 }
 
-priv fn starts_block(l: str) -> bool {
+pub fn starts_block(l: str) -> bool {
     if l.is_empty() || l.starts_with("#") || l.starts_with("|") || l.starts_with(">") || is_line(l) { return true }
     if l.starts_with("- ") || l.starts_with("* ") || l.starts_with("+ ") { return true }
     let i: u64 = 0

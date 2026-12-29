@@ -135,7 +135,7 @@ priv fn note_fit(p: Pic, ask: PicSize, room: f32) -> (f32, f32) {
 /// A run whose picture can't be drawn, as a link to it.
 pub fn pic_text(r: Run) -> Run {
     if r.pic.is_empty() { return r.clone() }
-    Run { code: false, text: if r.text.trim().is_empty() { "Image" } else { r.text.clone() }, bold: r.bold, link: if r.link.is_empty() { r.pic.clone() } else { r.link.clone() } }
+    Run { code: false, text: if r.text.trim().is_empty() { "Image" } else { r.text.clone() }, bold: r.bold, slant: r.slant, link: if r.link.is_empty() { r.pic.clone() } else { r.link.clone() } }
 }
 
 pub fn picture(mut v: ui.View<Msg>, ix: u64, p: Pic, r: Run, size: (f32, f32), base: Option<LinkBase>) {

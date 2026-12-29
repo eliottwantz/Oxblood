@@ -57,7 +57,11 @@ pub fn State.page_cmds(s: State) -> Vec<Cmd> {
             if s.shows_doc() || (s.on_file() && is_markdown(path)) { out.push(Cmd { label: if s.blame.on { "Hide blame" } else { "Show who last changed each line" }, key: plain('a'), msg: .OnPage(.ShowBlame(!s.blame.on)) }) }
             out.push(Cmd { label: "Compare branches or tags", key: if tab is .Code || tab is .Commits { plain('x') } else { .None }, msg: compare_at(name, "", if tab is .Code || tab is .Commits { s.page.rev } else { "" }) })
             if s.beside() { out.push(Cmd { label: "Show its history", key: plain('h'), msg: history_at(name, s.page.rev, path) }) }
-            if tab is .Pulls { out.push(Cmd { label: "New pull request", key: plain('c'), msg: compare_at(name, "", "") }) }
+            if tab is .Pulls { out.push(Cmd { label: "New pull request", key: plain('c'), msg: compare_at(name, "", "") })
+                out.push(Cmd { label: "Show one author's", key: plain('a'), msg: .PickIn(.Authors) })
+                out.push(Cmd { label: "Show those with a label", key: plain('l'), msg: .PickIn(.Tagged) })
+                if s.page.sift.is_on() { out.push(Cmd { label: "Show every pull request", msg: .Sift(Sift {}) }) }
+            }
             if tab is .Actions { out.push(Cmd { label: "Show one workflow", key: plain('w'), msg: .PickIn(.Flows) }) }
             out.push(Cmd { key: cmd_shift('c'), ..copy("Copy link", "the link", url.clone()) })
             for c in clone_cmds(name) { out.push(Cmd { gap: false, ..c.clone() }) }
@@ -137,6 +141,8 @@ pub fn State.picks_in(s: State, from: From, q: str) -> Vec<Cmd> {
         .People => return s.people_picks(q)
         .Labels => return s.label_picks(q)
         .Assignees => return s.assignee_picks(q)
+        .Authors => return s.author_picks(q)
+        .Tagged => return s.sift_labels(q)
         .Base | .Head => return s.compare_picks(from is .Base, q)
         .Revs => {
             let .Repo { name, tab, path, .. } = s.place else { return [] }
@@ -164,12 +170,21 @@ pub fn State.picks_in(s: State, from: From, q: str) -> Vec<Cmd> {
 
 const FILES_MAX: u64 = 200
 
+/// Every file that's known of. Folders you opened may have some that the cut answer lacks.
+priv fn RepoPage.file_paths(p: RepoPage) -> Vec<str> {
+    let out = p.part.clone()
+    let had: Map<str, bool> = Map.new()
+    if p.tree.len() > 0 { for x in p.part { had.insert(x.clone(), true) } }
+    for e in p.tree { if !e.is_dir() && !e.is_module() && had.lookup(e.path) is .None { out.push(e.path.clone()) } }
+    out
+}
+
 /// Works out the files the picker lists: the open pull request's, or the repository's.
 pub fn State.fill_picker(mut s: State) {
     let .Some(p) = s.picker.clone() else { return }
     if !(p.from is .Files) { return }
     let (name, rev) = if s.place is .Repo { rev, .. } { (s.here().repo(), rev.clone()) } else { (s.here().repo(), "") }
-    let paths: Vec<str> = if s.on_diff() { [f.path.clone() for f in s.files] } else { [e.path.clone() for e in s.page.tree if !e.is_dir() && !e.is_module()] }
+    let paths: Vec<str> = if s.on_diff() { [f.path.clone() for f in s.files] } else { s.page.file_paths() }
     let ranked: Vec<(u64, u64)> = []
     for i in 0..paths.len() { if file_rank(paths[i], p.query) is .Some(r) { ranked.push((r, i)) } }
     // Nothing typed yet keeps the order they came in.

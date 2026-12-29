@@ -31,7 +31,7 @@ priv fn file_list(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     let on = v.style(ui.Style { bg: .Some(rgb(v, BLOOD).with_alpha(0.22)), pad: ui.Insets.xy(6.0, 6.0), radius: 7.0 })
     v.col("files", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)) }) }) { mut v =>
         v.row("sum", ui.Box { h: .Fixed(BAR_H), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
-            say(mut v, "n", plural(s.files.len(), "file"), 12.0, ui.FACE_MEDIUM, MUTED)
+            say(mut v, "n", s.files_said(), 12.0, ui.FACE_MEDIUM, MUTED)
             v.space()
             if !s.only_reads() { say(mut v, "seen", "${s.viewed_count()} viewed", 12.0, ui.FACE_REGULAR, FAINT) }
         }
@@ -50,7 +50,7 @@ priv fn file_list(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
                     if s.files[i].viewed { say(mut v, "m", "✓", 12.0, ui.FACE_BOLD, FAINT) } else { say(mut v, "m", mark, 11.0, ui.FACE_BOLD, color) }
                     file_icon(s, mut v, "i", icon_of(name), 16.0)
                     let hint = s.hint_mark(s.files[i].path)
-                    let room = FILES_W - (if hint is .None { 105.0 } else { 128.0 })
+                    let room = FILES_W - (if hint is .None { 105.0 } else { 128.0 }) - (if notes > 9 { (("$notes").len() - 1).to_f32() * 8.0 } else { 0.0 })
                     v.col("p", ui.Box { gap: 1.0 }) { mut v =>
                         clipped(mut v, "name", name, room, 12.5, ui.FACE_MEDIUM, if s.files[i].viewed { FAINT } else { TEXT })
                         if !dir.is_empty() { clipped(mut v, "dir", dir, room, 11.0, ui.FACE_REGULAR, FAINT) }
@@ -136,13 +136,11 @@ pub fn line_fill(v: ui.View<Msg>, bg: u32, glow: Glow) -> ui.Color { if glow is 
 priv fn code_row(s: State, r: u64, line: u64, from: u64, to: u64, first: bool, g: Grid, mut v: ui.View<Msg>) {
     let l = s.files[s.file].lines[line]
     if l.kind is .Hunk {
-        v.row_ix(r, ui.Box { h: .Fixed(28.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(rgb(v, 0x1B1822)), clip_children: true }) }) { mut v =>
-            clipped(mut v, "h", l.text, s.diff_w() - 30.0, 11.5, ui.FACE_MONO, FAINT)
-        }
+        hunk_row(s, r, l, mut v)
         return
     }
     let picked = if s.drag is .Some(d) { line >= std.num.min(d.0, d.1) && line <= std.num.max(d.0, d.1) } else { false }
-    let hot = s.hover == .Some(r) && s.is_open()
+    let hot = s.hover == .Some(r) && s.takes_notes()
     let look = line_look(l.kind)
     let fill = line_fill(v, look.bg, if picked { .Picked } else if hot { .Hot } else { .Dark })
     v.row_ix(r, ui.Box { h: .Fixed(g.h), style: v.style(ui.Style { bg: .Some(fill), clip_children: true }) }) { mut v =>

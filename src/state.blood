@@ -51,7 +51,7 @@ pub struct DraftSet {
     pub comments: Vec<Draft> = []
     pub summary: str = ""
 }
-@derive(std.Json) pub struct DraftBook { pub sets: Vec<DraftSet> = [], pub prs: Vec<PrDraft> = [] }
+@derive(std.Json) pub struct DraftBook { pub sets: Vec<DraftSet> = [], pub prs: Vec<PrDraft> = [], pub open: Vec<OpenBox> = [] }
 
 pub struct Section { pub title: str, pub empty: str, pub items: Vec<Brief> }
 
@@ -65,6 +65,10 @@ pub struct File {
     pub lines: Vec<Line> = []
     pub parsed: bool = false
     pub viewed: bool = false
+    /// The whole file once some of it was asked for, the read that brings it, and the lines to show of it.
+    pub full: Vec<str> = []
+    pub full_key: str = ""
+    pub shown: Vec<(u64, u64)> = []
 }
 
 /// One row of the diff list.
@@ -186,6 +190,8 @@ pub enum Msg {
     FindStep { down: bool }
     CloseFind
     Type(EditOp)
+    /// Keeps what's being written, in case the app goes away.
+    Stash
     /// A text box gained or lost the keyboard.
     BoxFocus(bool)
     Paste
@@ -231,6 +237,13 @@ pub enum Msg {
     SubmitReview
     /// Fetches the diffs GitHub left out for their size.
     LoadDiff
+    /// Lists only some of a repository's pull requests: now, or once you stop typing.
+    Sift(Sift)
+    SiftText(str)
+    SiftNow(u64)
+    /// Shows these lines of the open file, which its diff leaves out, or only the diff again.
+    Grow { from: u64, to: u64 }
+    Shrink
     /// The command picker. `RunPick` takes a row, or the picked one.
     OpenPicker
     ClosePicker
@@ -390,6 +403,9 @@ pub struct State {
     pub find: Option<Find> = .None
 
     pub target: Option<Target> = .None
+    /// The pull request whose text box is open, and whether what's in it is about to be saved.
+    pub boxed: Option<PrRef> = .None
+    pub stashing: bool = false
     pub box: Edit = Edit {}
     pub sending: bool = false
     /// What's attached in the text boxes, by the number in its character.
@@ -537,6 +553,9 @@ pub fn State.is_mine(s: State) -> bool {
     let .Some(a) = d.author else { return false }
     a.login == s.viewer
 }
+
+/// Comments and reviews go to closed and merged pull requests too.
+pub fn State.takes_notes(s: State) -> bool { s.detail is .Some(_) }
 
 pub fn State.is_open(s: State) -> bool {
     let .Some(d) = s.detail else { return false }
@@ -725,15 +744,96 @@ pub fn State.row_at(s: State, y: f32) -> Option<u64> {
 
 /// A comment's text without HTML comments, which bots use for hidden data.
 pub fn plain_body(s: str) -> str {
+    let out = drop_tags(without_notes(s.replace("\r", "")))
+    if out.contains("]: ") { out = inline_refs(out) }
+    named_emoji(plain_heads(out)).trim()
+}
+
+/// Text without what's between `<!--` and `-->`, which code keeps.
+priv fn without_notes(s: str) -> str {
+    if !s.contains("<!--") { return s.clone() }
     let out: str = ""
-    let at: u64 = 0
+    let (from, at): (u64, u64) = (0, 0)
     while at < s.len() {
-        let from = s.find_from("<!--", at) ?? s.len()
-        out.push(s[at..from])
-        if from >= s.len() { break }
-        at = (s.find_from("-->", from) ?? s.len()) + 3
+        if s.byte(at) == '`' { at = code_end(s, at); continue }
+        if !s[at..].starts_with("<!--") { at += 1; continue }
+        out.push(s[from..at])
+        at = std.num.min((s.find_from("-->", at) ?? s.len()) + 3, s.len())
+        from = at
     }
-    drop_tags(out.replace("\r", "")).trim()
+    out.push(s[std.num.min(from, s.len())..])
+    out
+}
+
+/// Where the code ends that starts with the backtick at `at`: a block at its closing line, and code in a
+/// line on that line. Backticks that start nothing end after themselves.
+pub fn code_end(s: str, at: u64) -> u64 {
+    let open = at
+    while open < s.len() && s.byte(open) == '`' { open += 1 }
+    let sign = s[at..open].clone()
+    let start = at
+    while start > 0 && (s.byte(start - 1) == ' ' || s.byte(start - 1) == '\t') { start -= 1 }
+    if open - at >= 3 && (start == 0 || s.byte(start - 1) == '\n') && !(s[open..s.find_from("\n", open) ?? s.len()].contains("`")) {
+        let i = s.find_from("\n", open) ?? return s.len()
+        while i < s.len() {
+            let end = s.find_from("\n", i + 1) ?? s.len()
+            if s[i + 1..end].trim().starts_with(sign) { return end }
+            i = end
+        }
+        return s.len()
+    }
+    let i = open
+    while i < s.len() && s.byte(i) != '\n' {
+        if s.byte(i) != '`' { i += 1; continue }
+        let end = i
+        while end < s.len() && s.byte(end) == '`' { end += 1 }
+        if end - i == open - at { return end }
+        i = end
+    }
+    open
+}
+
+/// Headings underlined with `===` or `---`, written with `#` instead.
+priv fn plain_heads(s: str) -> str {
+    if !s.contains("\n==") && !s.contains("\n--") { return s.clone() }
+    let out: Vec<str> = []
+    let fenced = false
+    for l in s.split("\n") {
+        let t = l.trim()
+        if t.starts_with("```") { fenced = !fenced }
+        let under = !fenced && !l.starts_with("    ") && ((t.len() >= 2 && t.replace("=", "").is_empty()) || (t.len() >= 2 && t.replace("-", "").is_empty()))
+        if under && out.len() > 0 {
+            let k = out.len() - 1
+            if !out[k].trim().starts_with("```") && !starts_block(out[k].trim()) { out[k] = "${if t.byte(0) == '=' { "#" } else { "##" }} ${out[k].trim()}"; continue }
+        }
+        out.push(l.clone())
+    }
+    join_lines(out)
+}
+
+/// `:tada:` as the emoji it names. Code keeps it as it's written, and so do names GitHub doesn't have.
+pub fn named_emoji(s: str) -> str {
+    if !s.contains(":") { return s.clone() }
+    let out: str = ""
+    let (from, at): (u64, u64) = (0, 0)
+    while at < s.len() {
+        let c = s.byte(at)
+        if c == '`' { at = code_end(s, at); continue }
+        if c != ':' { at += 1; continue }
+        let end = at + 1
+        while end < s.len() && end - at < 60 && ((s.byte(end) >= 'a' && s.byte(end) <= 'z') || (s.byte(end) >= '0' && s.byte(end) <= '9') || s.byte(end) == '_' || s.byte(end) == '+' || s.byte(end) == '-') { end += 1 }
+        if end >= s.len() || s.byte(end) != ':' || end < at + 2 { at = std.num.max(end, at + 1); continue }
+        let name = "\n${s[at + 1..end]} "
+        // In `10:30:15` the middle names nothing.
+        let k = EMOJI.find(name) ?? { at = end; continue }
+        let to = k + name.len()
+        out.push(s[from..at])
+        out.push(EMOJI[to..EMOJI.find_from("\n", to) ?? EMOJI.len()])
+        at = end + 1
+        from = at
+    }
+    out.push(s[from..])
+    out
 }
 
 const TAGS: [str; 36] = [
@@ -759,11 +859,10 @@ pub fn drop_tags(s: str) -> str {
     let out: str = ""
     let at: u64 = 0
     let from: u64 = 0
-    let code = false
     while at < s.len() {
         let c = s.byte(at)
-        if c == '`' { code = !code }
-        if c != '<' || code { at += 1; continue }
+        if c == '`' { at = code_end(s, at); continue }
+        if c != '<' { at += 1; continue }
         let end = s.find_from(">", at) ?? break
         let i = if s.byte(at + 1) == '/' { at + 2 } else { at + 1 }
         let j = i
@@ -858,7 +957,8 @@ pub fn State.relist(mut s: State, top: bool) {
         if !s.files[s.file].parsed {
             let lang = lang_of(s.files[s.file].path)
             let lines = parse_patch(s.files[s.file].patch ?? "", lang)
-            s.files[s.file].lines = if s.prefs.calm { calm(lines) } else { move lines }
+            let f = s.files[s.file]
+            s.files[s.file].lines = grown(if s.prefs.calm { calm(lines) } else { move lines }, f.full, f.shown, lang, f.status == "added" || f.status == "removed")
             s.files[s.file].parsed = true
         }
         let cols = s.code_cols()
@@ -1058,7 +1158,7 @@ priv fn State.merge_failed(mut s: State, why: str) {
 }
 
 /// The draft set of the open pull request, made on first use.
-priv fn State.ensure_set(mut s: State) -> Option<u64> {
+pub fn State.ensure_set(mut s: State) -> Option<u64> {
     if s.draft_set() is .Some(i) { return .Some(i) }
     let .Some(pr) = s.pr else { return .None }
     let head = if s.detail is .Some(d) { d.head.clone() } else { "" }
@@ -1102,6 +1202,7 @@ priv fn State.keep_comment(mut s: State) {
 }
 
 const NOT_HERE: str = "GitHub takes comments only on lines the whole pull request changes. Show all changes to comment there."
+const NOT_CHANGED: str = "GitHub takes comments only on changed lines and the few around them"
 pub const REPLY_FIRST: str = "Send or cancel your comment first"
 
 priv fn State.close_box(mut s: State) {
@@ -1176,6 +1277,7 @@ pub fn State.keep_size(mut s: State) {
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     s.change(move msg, mut cmds)
     s.sync_text()
+    s.sync_box()
 }
 
 priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
@@ -1331,7 +1433,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Hover(row) => s.hover = row
         .Press { row, extend } => {
-            if !s.is_open() { return }
+            if !s.takes_notes() { return }
             let line = s.line_of(row) ?? return
             if s.files[s.file].lines[line].anchor() is .None { return }
             let from = if extend && s.drag is .Some(d) { d.0 } else { line }
@@ -1382,7 +1484,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let .Some(d) = s.drag else { return }
             let .Some(t) = s.range_target(d.0, d.1) else { return }
             if t is .New { path, side, line, start } {
-                if !s.can_note(path, side, line) || (start > 0 && !s.can_note(path, side, start)) { s.notice = NOT_HERE.clone(); s.drag = .None; return }
+                if !s.can_note(path, side, line) || (start > 0 && !s.can_note(path, side, start)) { s.notice = if s.since.on { NOT_HERE.clone() } else { NOT_CHANGED.clone() }; s.drag = .None; return }
             }
             // Moving an unsent comment to other lines keeps its text.
             if s.target is .Some(.New { .. }) {
@@ -1403,7 +1505,9 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 let cols = s.box_cols()
                 s.box.apply(op, cols)
             }
+            s.stash_soon(mut cmds)
         }
+        .Stash => s.stash()
         .BoxFocus(on) => s.typing = on
         .Paste | .Copy { .. } => {}
         .SaveComment => {
@@ -1471,7 +1575,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.notice = "That file is no longer part of this pull request"
         }
         .StartReview => {
-            if s.detail is .None || !s.is_open() || s.reviewing || s.merge_open { return }
+            if !s.takes_notes() || s.reviewing || s.merge_open { return }
             s.status_open = false
             if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
             s.relist(false)
@@ -1495,7 +1599,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             }
             s.reviewing = false
         }
-        .PickVerdict(v) => if !s.submitting { s.verdict = v }
+        .PickVerdict(v) => if !s.submitting && (s.is_open() || v is .Comment) { s.verdict = v }
         .SubmitReview => {
             if !s.reviewing || s.submitting || !s.submit_block().is_empty() { return }
             let .Some(pr) = s.pr else { return }
@@ -1517,6 +1621,11 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.review_error = ""
         }
         .LoadDiff => s.load_diff()
+        .Grow { from, to } => s.grow(from, to)
+        .Shrink => s.shrink()
+        .Sift(f) => s.sift(f)
+        .SiftText(q) => { s.page.sift_text = q.clone(); s.page.sift_seq += 1; cmds.after(std.time.millis(SIFT_WAIT_MS), .SiftNow(s.page.sift_seq)) }
+        .SiftNow(n) => if n == s.page.sift_seq { s.sift(Sift { text: s.page.sift_text.clone(), ..s.page.sift.clone() }) }
         .OpenPicker => {
             if s.is_covered() { return }
             s.picker = .Some(Picker {})
@@ -1589,9 +1698,9 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             cmds.focus(search_id())
         }
         .CommentAt { path, side, line } => {
-            if !s.is_open() || s.file >= s.files.len() { return }
+            if !s.takes_notes() || s.file >= s.files.len() { return }
             if s.files[s.file].path != path { return }
-            if !s.can_note(path, side, line) { s.notice = NOT_HERE.clone(); return }
+            if !s.can_note(path, side, line) { s.notice = if s.since.on { NOT_HERE.clone() } else { NOT_CHANGED.clone() }; return }
             if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
             for i in 0..s.files[s.file].lines.len() { if s.files[s.file].lines[i].anchor() == .Some((side, line)) { s.drag = .Some((i, i)) } }
             s.open_box(.New { path: path.clone(), side, line, start: 0 }, Edit {}, mut cmds)
@@ -1629,7 +1738,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .StartPr => s.start_making(mut cmds)
         .CancelPr => s.stop_making()
-        .PrTitle(t) => if s.making is .Some(m) && !m.busy { s.making = .Some(Making { title: t.clone(), ..m.clone() }) }
+        .PrTitle(t) => if s.making is .Some(m) && !m.busy { s.making = .Some(Making { title: t.clone(), ..m.clone() }); s.stash_soon(mut cmds) }
         .PrDrafted(on) => if s.making is .Some(m) && !m.busy { s.making = .Some(Making { draft: on, ..m.clone() }) }
         .MakePr => s.make_pr()
         .StartWords => s.start_words()
@@ -1695,6 +1804,8 @@ pub fn answer(mut s: State, a: Answer, mut cmds: ui.Cmds<Msg>) {
     let same = s.keep(a)
     s.take(a, same, mut cmds)
     s.sync_text()
+    s.sync_box()
+    s.reopen_box(mut cmds)
 }
 
 /// `same` means it says what an earlier answer already did.
@@ -1894,6 +2005,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
         .Retitle => s.take_title(a, why)
         .Create => s.take_made(a, why, mut cmds)
         .Hints => s.take_hints(a)
+        .Whole => s.take_whole(a, why)
         .Behind => s.take_behind(a)
         .Words => s.take_words(a, why, mut cmds)
         .Sync => s.take_sync(a, why, mut cmds)

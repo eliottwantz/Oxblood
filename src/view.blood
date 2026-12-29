@@ -6,7 +6,7 @@ pub fn brief_row(s: State, i: u64, b: Brief, mut v: ui.View<Msg>) {
     let st = ui.Style { pad: ui.Insets.xy(8.0, 8.0), radius: 7.0, bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.28) } else { rgb(v, RAISED) }) }
     v.col_ix(i, ui.Box { gap: 4.0, style: v.style(st) }) { mut v =>
         v.on_click(.OpenPr(PrRef { repo: b.repo.name.clone(), number: b.number }))
-        clipped(mut v, "t", b.title, s.side_w() - 34.0, 13.0, ui.FACE_MEDIUM, TEXT)
+        titled(mut v, "t", b.title, s.side_w() - 34.0, 13.0, ui.FACE_MEDIUM, TEXT)
         v.row("m", ui.Box { gap: 6.0, align: .Center }) { mut v =>
             let state: str = if b.commits.nodes.len() > 0 && b.commits.nodes[0].commit.rollup is .Some(r) { r.state.clone() } else { "" }
             if !state.is_empty() { dot(mut v, "ci", check_color(state)) }
@@ -267,7 +267,7 @@ priv fn stack_card(s: State, d: Detail, card: ui.StyleId, mut v: ui.View<Msg>) {
                 let color = match p.state { "MERGED" => VIOLET, "CLOSED" => RED, _ => if p.is_draft { FAINT } else { GREEN } }
                 dot(mut v, "d", color)
                 say(mut v, "n", "#${p.number}", 12.0, ui.FACE_REGULAR, MUTED)
-                clipped(mut v, "t", p.title, std.num.min<f32>(s.main_w() - 250.0, 640.0), 13.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, TEXT)
+                titled(mut v, "t", p.title, std.num.min<f32>(s.main_w() - 250.0, 640.0), 13.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, TEXT)
                 v.space()
                 if on { say(mut v, "here", "You're here", 11.5, ui.FACE_REGULAR, MUTED) }
                 let note: str = match p.state { "MERGED" => "Merged", "CLOSED" => "Closed", _ => if p.is_draft { "Draft" } else { "" } }
@@ -355,7 +355,7 @@ priv fn merge_panel(s: State, d: Detail, mut v: ui.View<Msg>) {
                     v.row_ix(k, ui.Box { h: .Fixed(26.0), gap: 9.0, align: .Center }) { mut v =>
                         dot(mut v, "d", if p.is_draft { FAINT } else if p.mergeable == "CONFLICTING" { RED } else { GREEN })
                         say(mut v, "n", "#${p.number}", 12.0, ui.FACE_REGULAR, MUTED)
-                        clipped(mut v, "t", p.title, 420.0, 13.0, ui.FACE_REGULAR, TEXT)
+                        titled(mut v, "t", p.title, 420.0, 13.0, ui.FACE_REGULAR, TEXT)
                     }
                 }
             }
@@ -424,7 +424,7 @@ pub fn keycap(c: Cmd, mut v: ui.View<Msg>) {
 }
 
 priv fn pick_hint(from: From) -> str {
-    match from { .All => "Command, pull request or file", .Revs => "Branch or tag", .Files => "File", .Flows => "Workflow", .People => "Who should review this", .Labels => "Labels", .Assignees => "Assign to", .Base => "Compare with which branch, tag or commit", .Head => "Compare which branch, tag or commit" }
+    match from { .All => "Command, pull request or file", .Revs => "Branch or tag", .Files => "File", .Flows => "Workflow", .People => "Who should review this", .Labels => "Labels", .Assignees => "Assign to", .Base => "Compare with which branch, tag or commit", .Head => "Compare which branch, tag or commit", .Authors => "Whose pull requests", .Tagged => "Label" }
 }
 
 priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
@@ -451,8 +451,8 @@ priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
                 }
                 rule(mut v, "r")
                 v.col("list", ui.Box { pad: ui.Insets.all(6.0) }) { mut v =>
-                    let wait = s.wants_files() && !s.on_diff() && s.page.tree_got.error.is_empty() && (s.page.tree.is_empty() || s.page.tree_got.busy)
-                    if picks.is_empty() { v.row("no", ui.Box { h: .Fixed(PICK_ROW_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say(mut v, "t", if wait { "Loading the files…" } else if (p.from is .People || p.from is .Assignees) && s.people_got.busy { "Loading people…" } else if p.from is .Labels && s.labels_got.busy { "Loading the labels…" } else if p.from is .Labels && p.query.is_empty() { "This repository has no labels" } else if p.from is .People && p.query.is_empty() { "Nobody else here can be asked" } else { "Nothing matches" }, 13.0, ui.FACE_REGULAR, FAINT) } }
+                    let wait = s.wants_files() && !s.on_diff() && s.page.tree_got.error.is_empty() && ((s.page.tree.is_empty() && !s.page.cut) || s.page.tree_got.busy)
+                    if picks.is_empty() { v.row("no", ui.Box { h: .Fixed(PICK_ROW_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say(mut v, "t", if wait { "Loading the files…" } else if (p.from is .People || p.from is .Assignees || p.from is .Authors) && s.people_got.busy { "Loading people…" } else if (p.from is .Labels || p.from is .Tagged) && s.labels_got.busy { "Loading the labels…" } else if (p.from is .Labels || p.from is .Tagged) && p.query.is_empty() { "This repository has no labels" } else if p.from is .People && p.query.is_empty() { "Nobody else here can be asked" } else { "Nothing matches" }, 13.0, ui.FACE_REGULAR, FAINT) } }
                     for i in first..std.num.min(first + PICK_ROWS, picks.len()) {
                         let on = i == p.at
                         let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(10.0, 0.0), bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.3) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.36) } else { rgb(v, RAISED) }) })
@@ -470,6 +470,10 @@ priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
                             if picks[i].key is .None { clipped(mut v, "k", picks[i].note, std.num.max<f32>(note, 50.0), 12.0, ui.FACE_REGULAR, FAINT) } else { keycap(picks[i], mut v) }
                         }
                     }
+                }
+                if p.from is .Files && s.page.cut && !s.on_diff() {
+                    rule(mut v, "cr")
+                    v.row("cut", ui.Box { h: .Fixed(32.0), align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v => say(mut v, "t", "GitHub lists only ${grouped(s.page.part.len())} of this repository's files. The others are in Code.", 12.0, ui.FACE_REGULAR, FAINT) }
                 }
                 v.on_input { move ev => if ev.kind is .Wheel { dy, .. } { .Send(.ScrollPicks(dy)) } else { .Pass } }
             }
@@ -529,6 +533,8 @@ priv fn review_panel(s: State, mut v: ui.View<Msg>) {
             text_box(s, mut v, "box", "Review summary", "Summary (Markdown works here)", s.summary, SUMMARY_COLS, SUMMARY_ROWS)
             v.row("pick", ui.Box { gap: 8.0 }) { mut v =>
                 choice("c", "Comment", "No verdict", s.verdict is .Comment, .PickVerdict(.Comment), mut v)
+                // The other two say whether it may merge.
+                if !s.is_open() { return }
                 choice("a", "Approve", "Ready to merge", s.verdict is .Approve, .PickVerdict(.Approve), mut v)
                 choice("r", "Request changes", "Blocks merging", s.verdict is .RequestChanges, .PickVerdict(.RequestChanges), mut v)
             }

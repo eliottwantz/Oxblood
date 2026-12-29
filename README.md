@@ -7,19 +7,21 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
   conversations, comment on lines of a diff with syntax colors, reply to and resolve threads, then send
   everything as one review, or send a comment right away.
   Suggest a change by editing the lines in place. Read diffs in one column or side by side, with or without
-  whitespace changes. Attach images and videos to comments, reviews and the description: choose them, paste them
+  whitespace changes, and show the lines around a change or the whole file. Attach images and videos to comments, reviews and the description: choose them, paste them
   or drop them on the window. They show as previews while you write. See its commits one by one, only what's new since
   you last reviewed it, and who reviews it, and ask someone to. Merge, make it a draft, close it or reopen it. A pull request in a GitHub
   stack shows the whole stack, and merging it takes the open ones below it along. Large diffs load when
   you ask for them. What checks say about a line shows under it, and changed images show before and after.
   Edit, delete and react to comments, edit the title, set labels and assignees, and step through the conversations
   that are still open. A branch that's behind can be updated, the merge commit's message edited, and the branch deleted
-  once it's merged. Open a new pull request from a comparison. Unsent comments are kept on disk until you send or delete them.
+  once it's merged. Open a new pull request from a comparison. Unsent comments are kept on disk until you send or delete them,
+  and so is what you're still writing when you quit. Merged and closed ones take comments too.
   The ones you've opened are kept on disk, so they open at once and catch up with GitHub a moment later.
 - **Repositories.** Overview has the whole README, the newest commit with how its checks went, and beside
   them what there is to know: topics, stars, license, latest release, contributors and languages. Code is
   one file tree, on any branch or tag, with the last commit of each file. Folders open in place, and the
   tree moves to the side when you open a file. Commits is the history of a branch or tag, or of one file.
+  Pull requests can be filtered by author, label or words.
   A commit has its message, authors, checks, pull request and diff, and opens the code as it was then.
   Blame shows who last changed each line of a file. Compare shows what one branch, tag or commit has that
   another doesn't, and a release leads to its changes since the one before.
@@ -94,6 +96,7 @@ In a repository or a run:
 | `T` | Go to a file, like `⌘P` |
 | `⇧⌘E` | Show or hide the file tree beside a file |
 | `C` | Start a new pull request, from Pull requests |
+| `A` / `L` | List one author's pull requests, or those with a label |
 | `H` | Show the open file's history |
 | `A` | Show or hide who last changed each line of the file |
 | `X` | Compare branches or tags, from Code or Commits |
@@ -139,6 +142,7 @@ In a pull request:
 | `Esc` | Close the comment box or panel |
 | `D` | Show diffs side by side or in one column, also in a commit |
 | `W` | Hide or show whitespace changes, also in a commit |
+| `F` | Show the whole file, or only the changes, also in a commit |
 | `⌘G` | Suggest a change, while writing a comment on new lines |
 | `N` | Show only what's new since your review, or all changes |
 | `C` | Write a comment on the whole pull request |
@@ -179,6 +183,9 @@ logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code 
 `since.blood` holds a pull request's commits and what's new since your review, and `people.blood` its reviewers.
 `find.blood` finds and selects text in diffs, files and logs.
 `compare.blood` compares two branches or tags, and `blame.blood` shows who last changed each line.
+`grow.blood` shows the lines around a change, and `sift.blood` filters a repository's pull requests.
+`keep.blood` keeps what you're writing when the app quits.
+`emoji.blood` holds GitHub's emoji names, written by `gh api emojis | python3 -I scripts/emoji.py`.
 `split.blood` holds side-by-side diffs, hidden whitespace and suggested changes.
 `attach.blood` uploads what you attach and keeps its place in the text.
 `rest.blood` loads what doesn't fit GitHub's first answer. `said.blood` edits, deletes and reacts to comments, `land.blood`

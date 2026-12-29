@@ -1,0 +1,91 @@
+/// Which of a repository's pull requests are listed: by who made them, a label, and words. GitHub's own
+/// list can't do that, so then they come from its search.
+namespace oxblood
+
+@derive(Eq) pub struct Sift { pub text: str = "", pub author: str = "", pub label: str = "" }
+pub fn Sift.is_on(f: Sift) -> bool { !f.text.trim().is_empty() || !f.author.is_empty() || !f.label.is_empty() }
+
+/// How long you stop typing before it searches.
+pub const SIFT_WAIT_MS: i64 = 400
+
+/// What GitHub's search is asked for.
+pub fn sift_query(repo: str, state: str, f: Sift) -> str {
+    let q: str = "repo:$repo is:pr "
+    q.push(match state { "OPEN" => "is:open", "MERGED" => "is:merged", _ => "is:closed is:unmerged" })
+    if !f.author.is_empty() { q.push(" author:${f.author}") }
+    if !f.label.is_empty() { q.push(" label:\"${f.label.replace("\"", "\\\"")}\"") }
+    let words = f.text.trim()
+    if !words.is_empty() { q.push(" $words") }
+    if !words.contains("sort:") { q.push(" sort:updated-desc") }
+    q
+}
+
+/// Reads the listed pull requests, or those after `after`.
+pub fn State.listed_job(s: State, after: str) -> Job {
+    let p = s.page
+    if p.sift.is_on() { sifted_job(sift_query(p.name, p.pull_state, p.sift), after) } else { pulls_job(p.name, p.pull_state, after) }
+}
+
+/// Lists them again from the top.
+pub fn State.relist_pulls(mut s: State) {
+    s.page.pulls = []
+    s.page.pulls_next = ""
+    s.page.pulls_got = Fetch {}
+    s.need()
+}
+
+pub fn State.sift(mut s: State, f: Sift) {
+    s.page.sift_text = f.text.clone()
+    s.page.sift_seq += 1
+    if f == s.page.sift { return }
+    s.page.sift = f.clone()
+    s.relist_pulls()
+}
+
+/// GitHub's search knows an app by another name than its login.
+priv fn author_term(a: Actor) -> str { if a.kind == "Bot" && !a.login.starts_with("app/") { "app/${a.login}" } else { a.login.clone() } }
+
+pub fn State.author_picks(s: State, q: str) -> Vec<Cmd> {
+    let now = s.page.sift
+    let all: Vec<Cmd> = []
+    if !now.author.is_empty() { all.push(Cmd { label: "Anyone", msg: .Sift(Sift { author: "", ..now.clone() }) }) }
+    let seen: Vec<str> = []
+    // Those who made what's listed come first.
+    for b in s.page.pulls {
+        let .Some(a) = b.author else { continue }
+        let term = author_term(a)
+        if seen.contains(term) { continue }
+        seen.push(term.clone())
+        all.push(Cmd { label: a.login.clone(), note: if term == now.author { "✓" } else if a.kind == "Bot" { "App" } else { "" }, msg: .Sift(Sift { author: move term, ..now.clone() }) })
+    }
+    for p in s.people { if !seen.contains(p.login) { all.push(Cmd { label: p.login.clone(), note: if p.login == now.author { "✓" } else { (p.name ?? "").clone() }, msg: .Sift(Sift { author: p.login.clone(), ..now.clone() }) }) } }
+    if q.is_empty() { return all }
+    let out = ranked_picks(all, q)
+    let exact = false
+    for c in out { if c.label == q { exact = true } }
+    // Anyone can make one, and only some of them are listed.
+    if !exact && !q.contains(" ") { out.push(Cmd { label: "By $q", msg: .Sift(Sift { author: q.clone(), ..now.clone() }) }) }
+    out
+}
+
+pub fn State.sift_labels(s: State, q: str) -> Vec<Cmd> {
+    let now = s.page.sift
+    let all: Vec<Cmd> = []
+    if !now.label.is_empty() { all.push(Cmd { label: "Any label", msg: .Sift(Sift { label: "", ..now.clone() }) }) }
+    for l in s.labels { all.push(Cmd { label: l.name.clone(), note: if l.name == now.label { "✓" } else { (l.description ?? "").clone() }, tint: .Some(hex_color("#${l.color}")), msg: .Sift(Sift { label: l.name.clone(), ..now.clone() }) }) }
+    if q.is_empty() { all } else { ranked_picks(all, q) }
+}
+
+/// The bar's choosers and its field.
+pub fn sift_bar(s: State, mut v: ui.View<Msg>) {
+    let f = s.page.sift
+    chooser(mut v, "author", "person", if f.author.is_empty() { "Author" } else { f.author.replace("app/", "") }, 130.0, .PickIn(.Authors))
+    chooser(mut v, "label", "tag", if f.label.is_empty() { "Label" } else { f.label.clone() }, 130.0, .PickIn(.Tagged))
+    v.col("f", ui.Box { w: .Fixed(std.num.max<f32>(std.num.min<f32>(s.main_w() - 690.0, 240.0), 110.0)) }) { mut v =>
+        let fs = v.style(ui.Style { bg: .Some(rgb(v, FIELD)), radius: 7.0, color: .Some(rgb(v, TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
+        v.field("q", "Filter", s.page.sift_text, ui.FieldSpec { h: .Fixed(26.0), style: fs }) { move q => .SiftText(move q) }
+        v.on_key(.Enter, ui.Mods {}, .SiftNow(s.page.sift_seq))
+        v.on_key(.Escape, ui.Mods {}, .Sift(Sift { text: "", ..f.clone() }))
+    }
+    if f.is_on() || !s.page.sift_text.is_empty() { symbol_button(mut v, "x", "xmark", "Show all of them", true, .Sift(Sift {})) }
+}

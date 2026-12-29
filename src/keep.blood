@@ -1,0 +1,141 @@
+/// What you're still writing, kept on disk so that quitting, an update or a crash doesn't lose it. A line
+/// comment becomes a draft like when you leave its page. Anything else opens again with its pull request.
+namespace oxblood
+
+/// A text box that was open. `what` is which kind of `Target`, and `head` the commit it was written on.
+@derive(std.Json)
+pub struct OpenBox {
+    pub repo: str
+    pub number: u64
+    pub what: str
+    pub text: str
+    pub head: str = ""
+    pub path: str = ""
+    pub side: str = "RIGHT"
+    pub line: u64 = 0
+    pub start: u64 = 0
+    pub ix: u64 = 0
+    /// The comment or conversation, and the text it had.
+    pub id: str = ""
+    pub kind: str = ""
+    pub was: str = ""
+}
+
+priv fn SaidKind.name(k: SaidKind) -> str { match k { .Talk => "talk", .Review => "review", .Line => "line", .Body => "body" } }
+priv fn SaidKind.of(s: str) -> SaidKind { match s { "talk" => .Talk, "review" => .Review, "body" => .Body, _ => .Line } }
+
+/// The open text box, if there's something in it to lose.
+priv fn State.box_now(s: State) -> Option<OpenBox> {
+    let .Some(pr) = s.pr else { return .None }
+    let text = s.written(s.box.text)
+    let b = OpenBox { repo: pr.repo.clone(), number: pr.number, what: "talk", text: text.clone(), head: if s.detail is .Some(d) { d.head.clone() } else { "" } }
+    if text.trim().is_empty() && !(s.target is .Some(.Body { .. })) { return .None }
+    match s.target.clone() {
+        .None => return .None
+        .Some(.Talk) => {}
+        .Some(.New { path, side, line, start }) => { b.what = "new"; b.path = path.clone(); b.side = side.wire(); b.line = line; b.start = start }
+        .Some(.Edit { ix }) => { b.what = "edit"; b.ix = ix }
+        .Some(.Reply { thread }) => { b.what = "reply"; b.id = thread.clone() }
+        .Some(.Body { was }) => { if text == was { return .None }; b.what = "body"; b.was = was.clone() }
+        .Some(.Fix { id, kind, was }) => { if text == was { return .None }; b.what = "fix"; b.id = id.clone(); b.kind = kind.name(); b.was = was.clone() }
+    }
+    .Some(move b)
+}
+
+priv fn State.forget_open(mut s: State, pr: PrRef) {
+    let n = s.book.open.len()
+    s.book.open.retain { b => b.repo != pr.repo || b.number != pr.number }
+    if s.book.open.len() != n { s.save = true }
+}
+
+/// Puts what's being written among the drafts, to be saved with them.
+pub fn State.stash(mut s: State) {
+    s.stashing = false
+    if s.reviewing && !s.submitting {
+        let text = s.written(s.summary.text)
+        if s.ensure_set() is .Some(i) && s.book.sets[i].summary != text { s.book.sets[i].summary = move text; s.save = true }
+    }
+    s.keep_making()
+    if s.pr is .Some(pr) && s.target is .Some(_) {
+        s.forget_open(pr)
+        if s.box_now() is .Some(b) { s.book.open.push(b.clone()); s.save = true }
+    }
+}
+
+/// Saves it a moment from now, once for everything typed until then.
+pub fn State.stash_soon(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.stashing { return }
+    s.stashing = true
+    cmds.after(std.time.seconds(1), .Stash)
+}
+
+/// Lets go of what was kept once its box is closed, sent or emptied. Runs after every change.
+pub fn State.sync_box(mut s: State) {
+    if s.target is .Some(_) { if s.boxed is .None { s.boxed = s.pr.clone() }; return }
+    let .Some(pr) = s.boxed.clone() else { return }
+    s.boxed = .None
+    s.forget_open(pr)
+}
+
+/// Opens the box again that was open for this pull request, once there's enough on the page for it.
+pub fn State.reopen_box(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if s.target is .Some(_) || s.boxed is .Some(_) || s.is_covered() || s.book.open.is_empty() { return }
+    let .Some(pr) = s.pr.clone() else { return }
+    let .Some(d) = s.detail.clone() else { return }
+    let found: Option<OpenBox> = .None
+    for b in s.book.open { if b.repo == pr.repo && b.number == pr.number { found = .Some(b.clone()) } }
+    let .Some(b) = found else { return }
+    // Conversations sit on the lines of the files, and long pages come in parts.
+    let on_line = b.what == "reply" || (b.what == "fix" && b.kind == "line")
+    if (on_line && s.files.is_empty() && s.files_busy) || s.detail_old || s.rest.len() > 0 { return }
+    let thread: Option<u64> = .None
+    for i in 0..d.threads.nodes.len() {
+        let t = d.threads.nodes[i]
+        if t.id == b.id { thread = .Some(i) }
+        for c in t.comments.nodes { if c.id == b.id { thread = .Some(i) } }
+    }
+    // What it answered or changed may be gone, and then the text is still worth having.
+    let to: Target = match b.what {
+        "reply" => if thread is .Some(_) { .Reply { thread: b.id.clone() } } else { .Talk }
+        "body" => if d.can_update { .Body { was: b.was.clone() } } else { .Talk }
+        "fix" => if s.said_now(b.id) is .Some(_) { .Fix { id: b.id.clone(), kind: SaidKind.of(b.kind), was: b.was.clone() } } else { .Talk }
+        _ => .Talk
+    }
+    if on_line && thread is .Some(i) && !(to is .Talk) { update(mut s, .GoToThread(i), mut cmds) }
+    s.open_box(move to, Edit.of(b.text), mut cmds)
+    s.boxed = .Some(move pr)
+    s.notice = "Here's what you were writing"
+    cmds.after(std.time.seconds(4), .ClearNotice)
+}
+
+/// Text without the marks of files that were still on their way to GitHub when the app quit.
+priv fn arrived(text: str) -> str {
+    let out = text.clone()
+    loop {
+        let at = out.find("![Uploading ") ?? return out
+        let end = out.find_from("](#", at) ?? return out
+        let stop = out.find_from(")", end) ?? return out
+        out = "${out[0..at]}${out[stop + 1..]}"
+    }
+    out
+}
+
+/// The drafts as the app starts with them: the line comments that were being written are among them.
+pub fn DraftBook.settled(move b: DraftBook) -> DraftBook {
+    let rest: Vec<OpenBox> = []
+    for o in std.mem.take(mut b.open) {
+        let text = arrived(o.text)
+        if o.what != "new" && o.what != "edit" { rest.push(OpenBox { text: move text, ..o.clone() }); continue }
+        if text.trim().is_empty() { continue }
+        let at: Option<u64> = .None
+        for i in 0..b.sets.len() { if b.sets[i].repo == o.repo && b.sets[i].number == o.number { at = .Some(i) } }
+        if o.what == "edit" && at is .Some(i) && o.ix < b.sets[i].comments.len() { b.sets[i].comments[o.ix].body = text.trim(); continue }
+        if o.what == "edit" { continue }
+        let i = at ?? { b.sets.push(DraftSet { repo: o.repo.clone(), number: o.number, head: o.head.clone() }); b.sets.len() - 1 }
+        b.sets[i].comments.push(Draft { path: o.path.clone(), line: o.line, side: o.side.clone(), start: o.start, body: text.trim() })
+    }
+    b.open = move rest
+    for d in mut b.sets { d.summary = arrived(d.summary); for c in mut d.comments { c.body = arrived(c.body) } }
+    for d in mut b.prs { d.body = arrived(d.body) }
+    b
+}

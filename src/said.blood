@@ -35,7 +35,7 @@ priv fn drop_job(c: Said, seq: u64) -> Job {
 }
 
 /// The text of a sent comment as GitHub has it now.
-priv fn State.said_now(s: State, id: str) -> Option<str> {
+pub fn State.said_now(s: State, id: str) -> Option<str> {
     let .Some(d) = s.detail else { return .None }
     for c in d.comments.nodes { if c.id == id { return .Some(c.body.clone()) } }
     for r in d.reviews.nodes { if r.id == id { return .Some(r.body.clone()) } }

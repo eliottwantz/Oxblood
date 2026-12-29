@@ -14,10 +14,11 @@ pub fn old_drafts_path() -> str needs { std.sys.Env } {
 /// The saved drafts. A missing file is an empty book; a damaged one is set aside, never overwritten.
 pub fn load_drafts(path: str) -> DraftBook needs { std.sys.Fs } {
     let text = std.sys.Fs.read_text(path) ?? return DraftBook {}
-    std.json.decode<DraftBook>(text) ?? {
+    let book = std.json.decode<DraftBook>(text) ?? {
         let _ = std.sys.Fs.rename(path, "$path.damaged") ?? ()
-        DraftBook {}
+        return DraftBook {}
     }
+    (move book).settled()
 }
 
 /// True once the drafts are safely on disk.

@@ -39,7 +39,7 @@ pub fn title_bar(s: State, mut v: ui.View<Msg>) {
 }
 
 priv fn name_text(mut v: ui.View<Msg>, text: str, room: f32) {
-    clipped(mut v, "t", text, room, 14.0, ui.FACE_SEMIBOLD, TEXT)
+    titled(mut v, "t", text, room, 14.0, ui.FACE_SEMIBOLD, TEXT)
     v.describe_heading()
 }
 
@@ -69,7 +69,7 @@ priv fn pr_title(s: State, pr: PrRef, mut v: ui.View<Msg>) {
         tip(mut v, "Merge this pull request", "Merge")
     }
     let n = s.draft_count()
-    push(mut v, "rev", if n > 0 { "Review ($n)" } else { "Review" }, .Strong, s.is_open(), .StartReview)
+    push(mut v, "rev", if n > 0 { "Review ($n)" } else { "Review" }, if s.is_open() { .Strong } else { .Soft }, s.takes_notes(), .StartReview)
     tip(mut v, "Write your summary and send your review", "Finish your review")
 }
 

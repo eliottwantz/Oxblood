@@ -111,14 +111,21 @@ pub fn State.start_making(mut s: State, mut cmds: ui.Cmds<Msg>) {
 pub fn State.stop_making(mut s: State) {
     let .Some(m) = s.making.clone() else { return }
     if m.busy { return }
+    s.keep_making()
     s.making = .None
+    s.summary = Edit {}
+}
+
+/// Puts what you wrote among the drafts.
+pub fn State.keep_making(mut s: State) {
+    let .Some(m) = s.making.clone() else { return }
+    if m.busy { return }
     s.forget_draft()
     if "${m.title}\n${s.summary.text}" != m.put && !(m.title.trim().is_empty() && s.summary.is_blank()) {
         let body = s.written(s.summary.text)
         s.book.prs.push(PrDraft { repo: s.cmp.repo.clone(), from: s.cmp.from.clone(), to: s.cmp.to.clone(), title: m.title.clone(), body: move body, draft: m.draft })
         s.save = true
     }
-    s.summary = Edit {}
 }
 
 priv fn State.forget_draft(mut s: State) {

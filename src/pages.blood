@@ -44,6 +44,8 @@ pub struct RepoPage {
     /// The whole tree is too large for one answer, so folders load as you open them: the ones in
     /// `levels` are here, and `level_dir` is on its way.
     pub cut: bool = false
+    /// The files such an answer did have, to find one by name.
+    pub part: Vec<str> = []
     pub levels: Vec<str> = []
     pub level_got: Fetch = Fetch {}
     pub level_dir: str = ""
@@ -84,6 +86,10 @@ pub struct RepoPage {
     pub pulls: Vec<Brief> = []
     pub pulls_next: str = ""
     pub pull_state: str = "OPEN"
+    /// What's listed of them, and what the field says, which may still change.
+    pub sift: Sift = Sift {}
+    pub sift_text: str = ""
+    pub sift_seq: u64 = 0
 
     pub runs_got: Fetch = Fetch {}
     pub runs: Vec<WfRun> = []
@@ -404,7 +410,8 @@ pub fn State.need(mut s: State) {
                 .Code => s.need_code(name, path, false)
                 .Commits => s.need_history(name, rev, path)
                 .Pulls => {
-                    let j = pulls_job(name, s.page.pull_state, "")
+                    if s.picker is .Some(p) { if p.from is .Authors { s.need_people(name) } else if p.from is .Tagged { s.need_labels(name) } }
+                    let j = s.listed_job("")
                     if s.page.pulls_got.key.is_empty() { s.page.pulls_got = begun(j); s.ask(move j) }
                 }
                 .Actions => {
@@ -603,6 +610,7 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
             let got = std.json.decode<TreeReply>(a.out) ?? { s.page.tree_got.error = UNREAD.clone(); return }
             s.page.tree_of = if s.page.commit is .Some(c) { c.oid.clone() } else { "" }
             s.page.cut = got.truncated
+            s.page.part = if got.truncated { [e.path.clone() for e in got.tree if !e.is_dir() && !e.is_module()] } else { [] }
             s.page.levels = []
             s.page.level_got = Fetch {}
             s.page.tree = if got.truncated { [] } else { got.tree.clone() }
@@ -666,12 +674,13 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
         .Pulls => {
             if !s.page.pulls_got.settle(a, why) { return }
             let got = std.json.decode<PullsReply>(a.out) ?? PullsReply {}
-            let .Some(PullsData { repo: .Some(r) }) = got.data else { s.page.pulls_got.error = UNREAD.clone(); return }
-            let first = a.key == pulls_job(s.page.name, s.page.pull_state, "").key
+            let .Some(d) = got.data else { s.page.pulls_got.error = UNREAD.clone(); return }
+            let .Some(r) = (if d.repo is .Some(x) { Option.Some(x.pulls.clone()) } else { d.found.clone() }) else { s.page.pulls_got.error = UNREAD.clone(); return }
+            let first = a.key == s.listed_job("").key
             let list: Vec<Brief> = []
-            for b in r.pulls.nodes { if b is .Some(x) { list.push(x.clone()) } }
+            for b in r.nodes { if b is .Some(x) { list.push(x.clone()) } }
             s.page.pulls = if first { move list } else { blend(s.page.pulls, list, false) { x, y => x.number == y.number } }
-            s.page.pulls_next = if r.pulls.page.more { (r.pulls.page.end ?? "").clone() } else { "" }
+            s.page.pulls_next = if r.page.more { (r.page.end ?? "").clone() } else { "" }
         }
         .Tags => {
             if !s.page.tags_got.settle(a, why) { return }
@@ -795,6 +804,8 @@ pub fn State.visit(mut s: State, to: Place, record: bool) -> bool {
     if from is .Pr(pr) { s.pr_tabs.insert(pr.label(), s.tab) }
     s.place = to.clone()
     s.quiet = false
+    // What it says is about the page you leave.
+    s.notice = ""
     s.close_pr()
     let repo = to.repo()
     if !(to is .Pr(_)) && !repo.is_empty() && s.page.name != repo { s.page = RepoPage { name: repo.clone() } }
@@ -876,14 +887,11 @@ pub fn State.page_op(mut s: State, op: PageOp) {
         .PullState(x) => {
             if s.page.pull_state == x { return }
             s.page.pull_state = x.clone()
-            s.page.pulls = []
-            s.page.pulls_next = ""
-            s.page.pulls_got = Fetch {}
-            s.need()
+            s.relist_pulls()
         }
         .MorePulls => {
             if s.page.pulls_got.busy || s.page.pulls_next.is_empty() { return }
-            let j = pulls_job(s.page.name, s.page.pull_state, s.page.pulls_next)
+            let j = s.listed_job(s.page.pulls_next)
             s.page.pulls_got = Fetch { done: true, ..begun(j) }
             s.ask(move j)
         }

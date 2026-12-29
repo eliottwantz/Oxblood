@@ -31,6 +31,18 @@ pub struct ComparePage {
 pub fn State.in_compare(s: State) -> bool { s.pr is .None && s.place is .Compare { .. } }
 /// The page shows changes that aren't a pull request's, so there's nothing to review.
 pub fn State.only_reads(s: State) -> bool { s.in_commit() || s.in_compare() }
+/// GitHub gives no more files than this between two commits, and of one commit.
+const CMP_FILES: u64 = 300
+const COMMIT_FILES: u64 = 3000
+
+/// How many files the open diff has, and whether they're only some of them.
+pub fn State.files_said(s: State) -> str {
+    let n = s.files.len()
+    if s.pr is .Some(_) && !s.since.on {
+        return if s.detail is .Some(d) && d.changed_files > n { "${grouped(n)} of ${plural(d.changed_files, "file")}" } else { plural(n, "file") }
+    }
+    if n >= (if s.in_commit() { COMMIT_FILES } else { CMP_FILES }) { "First ${grouped(n)} files" } else { plural(n, "file") }
+}
 /// The commit whose files that page's diff leads to.
 pub fn State.diff_rev(s: State) -> str { if s.in_compare() { s.cmp.to.clone() } else { s.commit.oid.clone() } }
 
@@ -153,7 +165,7 @@ pub fn compare_page(s: State, mut seen: Sight, repo: str, mut v: ui.View<Msg>) {
                     say(mut v, "behind", "${grouped(c.behind)} behind", 12.0, ui.FACE_REGULAR, FAINT)
                     tip(mut v, "${plural(c.behind, "commit")} of ${rev_label(from)} aren't in ${rev_label(to)}", "")
                 }
-                segment(mut v, "files", plural(s.files.len(), "file"), s.tab != 2, .Tab(1))
+                segment(mut v, "files", s.files_said(), s.tab != 2, .Tab(1))
                 segment(mut v, "commits", plural(c.total, "commit"), s.tab == 2, .Tab(2))
                 make_button(s, mut v)
             }

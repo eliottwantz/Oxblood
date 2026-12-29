@@ -11,7 +11,7 @@ pub struct Item { pub y: f32, pub h: f32, pub runs: Vec<Run> = [], pub pics: Vec
 pub struct Cell { pub x: f32, pub w: f32, pub items: Vec<Item> = [] }
 
 /// What's in front of a block's text, or behind it.
-@derive(Copy, Eq) pub enum Lead { None, Dot { inset: f32 }, Tick { inset: f32, done: bool }, Bar, Rule, Back }
+@derive(Copy, Eq) pub enum Lead { None, Dot { inset: f32 }, Num { inset: f32 }, Tick { inset: f32, done: bool }, Bar, Rule, Back }
 
 /// A paragraph, a list's item, a table's row or a block of code. `top` is the room above it.
 pub struct Block { pub top: f32, pub h: f32 = 0.0, pub lead: Lead = .None, pub apart: bool = false, pub cells: Vec<Cell> = [] }
@@ -41,14 +41,20 @@ priv fn wide(mut all: Vec<Ruler>, text: str, size: f32, face: u8, one: |str, ui.
     w
 }
 
+/// Slanted text, which `main` puts in this place.
+pub const FACE_SLANT: u8 = ui.FACE_USER
+/// The system font's own italic can't be had by name, and from its file only at its thinnest.
+pub const SLANT_FONT: str = "HelveticaNeue-Italic"
+pub fn run_face(r: Run, ink: Print) -> u8 { if r.bold { ui.FACE_SEMIBOLD } else if r.slant && ink.face == ui.FACE_REGULAR { FACE_SLANT } else { ink.face } }
+
 /// The font a run is drawn in on a line of `ink`.
-pub fn run_font(r: Run, ink: Print) -> ui.Font { if r.code { ui.Font.sized(ink.size - 1.0, ui.FACE_MONO) } else { ui.Font.sized(ink.size, if r.bold { ui.FACE_SEMIBOLD } else { ink.face }) } }
+pub fn run_font(r: Run, ink: Print) -> ui.Font { if r.code { ui.Font.sized(ink.size - 1.0, ui.FACE_MONO) } else { ui.Font.sized(ink.size, run_face(r, ink)) } }
 
 /// Puts runs under each other from `y`, and says where they end.
 priv fn lines_in(mut to: Vec<Item>, mut all: Vec<Ruler>, runs: Vec<Run>, y: f32, w: f32, ink: Print, one: |str, ui.Font| -> f32) -> f32 {
     let at = y
     let h = ink.size * 1.25
-    let lines = flow(runs, w) { r => if r.code { wide(mut all, r.text, ink.size - 1.0, ui.FACE_MONO, one) } else { wide(mut all, r.text, ink.size, if r.bold { ui.FACE_SEMIBOLD } else { ink.face }, one) } }
+    let lines = flow(runs, w) { r => if r.code { wide(mut all, r.text, ink.size - 1.0, ui.FACE_MONO, one) } else { wide(mut all, r.text, ink.size, run_face(r, ink), one) } }
     for l in lines { to.push(Item { y: at, h, runs: l.clone(), ink }); at += h }
     at
 }
@@ -97,6 +103,9 @@ pub fn lay_prose(s: State, text: str, width: f32, look: Look, one: |str, ui.Font
     let code: Vec<str> = []
     let fenced = false
     let apart = false
+    // How far in the lists around this line start, and where the text of the last item does.
+    let steps: Vec<u64> = []
+    let item_x: f32 = 0.0
     for raw in plain_body(text).lines() {
         let l = raw.trim()
         let top: f32 = if out.is_empty() { 0.0 } else { 6.0 }
@@ -113,6 +122,14 @@ pub fn lay_prose(s: State, text: str, width: f32, look: Look, one: |str, ui.Font
         while i < clean.len() && clean.byte(i) == '#' { i += 1 }
         let b = Block { top, apart }
         apart = false
+        let deep = indent_of(raw)
+        let number = mark_len(clean)
+        let listed = clean.starts_with("- ") || clean.starts_with("* ") || clean.starts_with("+ ") || number > 0
+        if listed {
+            while steps.len() > 0 && steps[steps.len() - 1] > deep { let _ = (try steps.pop()).ok() }
+            if steps.is_empty() || steps[steps.len() - 1] < deep { steps.push(deep) }
+        } else if deep < 2 { steps = [] }
+        let inset = 2.0 + std.num.min<u64>(steps.len().saturating_sub(1), 6).to_f32() * 18.0
         // `#12` starts a sentence, not a heading.
         if i > 0 && i < 7 && clean[i..].starts_with(" ") {
             let (c, h) = cell(s, mut all, rich_runs(clean[i..].trim(), codes, look.repo), (0.0, width), Print { size: if i == 1 { 20.0 } else if i == 2 { 16.5 } else { 14.5 }, face: ui.FACE_SEMIBOLD, color: usual.color }, look, one)
@@ -123,8 +140,7 @@ pub fn lay_prose(s: State, text: str, width: f32, look: Look, one: |str, ui.Font
         } else if is_rule(l) {
             b.lead = .Rule
             b.h = 17.0
-        } else if clean.starts_with("- ") || clean.starts_with("* ") {
-            let inset: f32 = if raw.starts_with("  ") { 20.0 } else { 2.0 }
+        } else if listed && number == 0 {
             let what = clean[2..].clone()
             let x = inset + 15.0
             b.lead = .Dot { inset }
@@ -132,6 +148,16 @@ pub fn lay_prose(s: State, text: str, width: f32, look: Look, one: |str, ui.Font
             let (c, h) = cell(s, mut all, rich_runs(what, codes, look.repo), (x, width - x - 1.0), usual, look, one)
             b.h = std.num.max<f32>(h, 16.0)
             b.cells = [move c]
+            item_x = x
+        } else if number > 0 {
+            b.lead = .Num { inset }
+            let wide = 9.0 + 7.5 * number.to_f32()
+            item_x = inset + wide
+            let (n, _h) = cell(s, mut all, [Run { code: false, text: clean[0..number].clone(), ends: true }], (inset, wide), Print { color: MUTED, ..usual }, look, one)
+            let what = clean[number + 1..].trim()
+            let (c, h) = cell(s, mut all, rich_runs(what, codes, look.repo), (item_x, width - item_x - 1.0), usual, look, one)
+            b.h = std.num.max<f32>(h, 16.0)
+            b.cells = [move n, move c]
         } else if clean.starts_with("|") {
             if l.replace("|", "").replace("-", "").replace(":", "").trim().is_empty() { b.lead = .Rule; b.h = 1.0 } else {
                 let inner: str = if clean.len() > 1 && clean.ends_with("|") { clean[1..clean.len() - 1].clone() } else { clean[1..].clone() }
@@ -154,7 +180,10 @@ pub fn lay_prose(s: State, text: str, width: f32, look: Look, one: |str, ui.Font
             b.h = std.num.max<f32>(h, 16.0)
             b.cells = [move c]
         } else {
-            let (c, h) = cell(s, mut all, rich_runs(clean, codes, look.repo), (0.0, width), usual, look, one)
+            // More of a list's item stays under its text.
+            let x = if steps.is_empty() { 0.0 } else { item_x }
+            if x > 0.0 { b.lead = .Num { inset: x } }
+            let (c, h) = cell(s, mut all, rich_runs(clean, codes, look.repo), (x, width - x), usual, look, one)
             b.h = h
             b.cells = [move c]
         }
@@ -162,6 +191,20 @@ pub fn lay_prose(s: State, text: str, width: f32, look: Look, one: |str, ui.Font
     }
     if code.len() > 0 { out.push(code_lines(mut all, code, if out.is_empty() { 0.0 } else { 6.0 }, apart, width, one)) }
     out
+}
+
+/// How far in a line starts, with a tab as four spaces.
+priv fn indent_of(l: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..l.len() { if l.byte(i) == ' ' { n += 1 } else if l.byte(i) == '\t' { n += 4 } else { break } }
+    n
+}
+
+/// How long the number of a list's item is with its sign, like `12.` or `3)`, or 0.
+pub fn mark_len(l: str) -> u64 {
+    let i: u64 = 0
+    while i < l.len() && i < 9 && l.byte(i) >= '0' && l.byte(i) <= '9' { i += 1 }
+    if i > 0 && i + 1 < l.len() && (l.byte(i) == '.' || l.byte(i) == ')') && l.byte(i + 1) == ' ' { i + 1 } else { 0 }
 }
 
 priv fn code_lines(mut all: Vec<Ruler>, code: Vec<str>, top: f32, apart: bool, width: f32, one: |str, ui.Font| -> f32) -> Block {

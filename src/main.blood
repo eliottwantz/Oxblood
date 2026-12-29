@@ -82,6 +82,9 @@ priv fn tour(step: u64, s: oxblood.State) -> Option<(Vec<oxblood.Msg>, str)> {
         20 => .Some((hint_tour(s), "hint"))
         21 => .Some(([.Tab(0), .EditTitle(.Some("A clearer title"))], "title"))
         22 => .Some((if oxblood.body_doc(s) is .Some(doc) { [.EditTitle(.None), .MarkDown { doc: doc.clone(), at: (60.0, 5.0), clicks: 1, extend: false }, .MarkMove(300.0, 330.0), .MarkUp] } else { [] }, "marked"))
+        // Twenty lines more after the last change, then every line in two columns.
+        23 => .Some((oxblood.grow_tour(s), "grown"))
+        24 => .Some(([.Grow { from: 1, to: oxblood.NO_LINE }, .Pref(.Split(true))], "whole"))
         _ => .None
     }
 }
@@ -112,6 +115,8 @@ priv fn page_tour(step: u64, name: str, s: oxblood.State) -> Option<(Vec<oxblood
         19 => .Some((if s.page.history.len() > 3 { [oxblood.compare_at(name, s.page.history[3].oid, "")] } else { [] }, "compare"))
         20 => .Some(([.Tab(2)], "ahead"))
         21 => .Some(([.PickIn(.Base)], "base"))
+        22 => .Some(([.ClosePicker, .Go(oxblood.repo_place(name, .Pulls)), .OnPage(.PullState("MERGED")), .SiftText("fix"), .Sift(oxblood.Sift { text: "fix" }), .PickIn(.Tagged)], "labels"))
+        23 => .Some(([.RunPick(.Some(1))], "sifted"))
         _ => .None
     }
 }
@@ -318,6 +323,8 @@ pub fn main() -> u8 {
                 for o in std.mem.take(mut s.orders) { let _ = orders.send(o) }
                 if s.restart {
                     s.restart = false
+                    // The new version may read them before this one is gone.
+                    if !path.is_empty() { s.stash(); if s.save { s.save = false; let _ = oxblood.save_drafts(path, s.book) } }
                     let why: str = try { u.relaunch(if s.here().repo().is_empty() { [] } else { [s.here().url()] })?; "" } catch { e => e.say() }
                     if why.is_empty() { break }
                     let _ = r.send(mut s, ui.app.MAIN, .CantRestart(why), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, looks, answers, path, prefs, saved) })
@@ -348,6 +355,7 @@ pub fn main() -> u8 {
                 if s.icons.is_empty() {
                     let ids: Vec<ui.ImageId> = []
                     let _ = r.with_window(ui.app.MAIN) { mut w =>
+                        let _ = w.font(oxblood.FACE_SLANT, oxblood.SLANT_FONT, 0)
                         for x in oxblood.ICONS {
                             let id = ui.ImageId.none()
                             // Twice the 16 points they're drawn at, for sharp screens.
@@ -396,6 +404,8 @@ pub fn main() -> u8 {
                 shot = name.clone()
                 for m in msgs { let _ = r.send(mut s, ui.app.MAIN, m.clone(), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, looks, answers, path, prefs, saved) }) }
             }
+            // Neither is there time for what was typed in the last moment.
+            if !path.is_empty() { s.stash(); if s.save { s.save = false; let _ = oxblood.save_drafts(path, s.book) } }
             // Quitting right after a resize leaves no time for it to be saved.
             if !prefs.is_empty() {
                 s.keep_size()

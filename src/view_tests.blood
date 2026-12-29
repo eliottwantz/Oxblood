@@ -376,3 +376,29 @@ test "dragging the sidebar's edge resizes it, and a double-click brings its widt
     go(mut s, [.Edge(.Usual)])
     assert s.side_w() == SIDE_W
 }
+
+test "the filter of a repository's pull requests takes typing, and Return lists them at once" {
+    let s = browsing()
+    send(mut s, [.Go(repo_place("o/r", .Pulls))])
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    let n = asked(s, .Pulls)
+    click(mut w, mut s, s.w - 270.0, TOP_H + TABS_H + BAR_H / 2.0)
+    w.input_with(mut s, .Commit { text: "crash" }, draw, on)
+    show(mut w, s)
+    assert s.page.sift_text == "crash" && asked(s, .Pulls) == n
+    key(mut w, mut s, .Enter, ui.Mods {})
+    assert s.page.sift.text == "crash" && asked(s, .Pulls) == n + 1
+    key(mut w, mut s, .Escape, ui.Mods {})
+    assert !s.page.sift.is_on() && s.page.sift_text.is_empty()
+}
+
+test "the arrow on a hunk's header asks for the lines above it" {
+    let s = growing()
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    click(mut w, mut s, SIDE_W + FILES_W + 25.0, TOP_H + HEAD_H + 1.0 + BAR_H + 14.0)
+    assert asked(s, .Whole) == 1 && s.target is .None
+}

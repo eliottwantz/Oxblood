@@ -13,7 +13,7 @@ pub fn is_pic(path: str) -> bool {
 priv fn root_job(repo: str, base: str, head: str) -> Job { read(Job { call: .Root, seq: 0, args: ["api", "-q", "{sha: .merge_base_commit.sha}", "repos/$repo/compare/${enc_path(base)}...$head?per_page=1"] }) }
 
 /// The commits on either side of the diff on screen. Empty while one isn't known.
-priv fn State.sides(s: State) -> (str, str) {
+pub fn State.sides(s: State) -> (str, str) {
     if s.pr is .Some(_) {
         let .Some(d) = s.detail else { return ("", "") }
         if s.since.on { return ((s.reviewed_at() ?? "").clone(), d.head.clone()) }

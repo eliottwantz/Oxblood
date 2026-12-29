@@ -1,0 +1,202 @@
+/// The lines around a change that its diff leaves out. The first time you ask for some, the whole file is
+/// read, and then they go in among the diff's own.
+namespace oxblood
+
+/// How many lines one click shows.
+pub const GROW_BY: u64 = 20
+
+/// First and last of the lines that aren't shown.
+@derive(Copy, Eq) pub struct Hidden { pub from: u64, pub to: u64 }
+
+/// Where a hunk's lines are: the first and one past the last, in the old file and the new one.
+@derive(Copy) priv struct Span { old: u64, old_end: u64, new: u64, new_end: u64 }
+
+/// A number and its count in a header, like `10,4` or `10`, after the sign at `at`.
+priv fn range_at(s: str, at: u64) -> (u64, u64) {
+    let nums: [u64; 2] = [0, 1]
+    let k: u64 = 0
+    let i = at + 1
+    while i < s.len() {
+        let c = s.byte(i)
+        if c == ',' && k == 0 { k = 1; nums[1] = 0 } else if c >= '0' && c <= '9' { nums[k] = nums[k] * 10 + (c - '0').to_u64() } else { break }
+        i += 1
+    }
+    // A side without lines names the one before.
+    let from = if nums[1] == 0 { nums[0] + 1 } else { nums[0] }
+    (from, from + nums[1])
+}
+
+priv fn span_of(header: str) -> Option<Span> {
+    if !header.starts_with("@@ -") { return .None }
+    let plus = header.find(" +") ?? return .None
+    let (a, b) = range_at(header, 3)
+    let (c, d) = range_at(header, plus + 1)
+    .Some(Span { old: a, old_end: b, new: c, new_end: d })
+}
+
+/// The diff's lines with those of `full` that `shown` asks for, each a first and last line of the new file.
+/// Headers stay where lines are still left out, and say which.
+pub fn grown(move lines: Vec<Line>, full: Vec<str>, shown: Vec<(u64, u64)>, lang: str, whole: bool) -> Vec<Line> {
+    // Nothing is left out of a file that's new or gone.
+    if whole || lines.is_empty() { return move lines }
+    let out: Vec<Line> = []
+    let extra = colored(full, shown, lang)
+    // The next line of each file that isn't here yet.
+    let (old, new): (u64, u64) = (1, 1)
+    let i: u64 = 0
+    while i < lines.len() {
+        let end = i + 1
+        while end < lines.len() && !(lines[end].kind is .Hunk) { end += 1 }
+        let .Some(h) = span_of(lines[i].text) else { return move lines }
+        let head = lines[i].clone()
+        fill(mut out, extra, shown, (new, h.new), h.old.to_i64() - h.new.to_i64(), .Some(move head))
+        for k in i + 1..end { out.push(lines[k].clone()) }
+        old = h.old_end
+        new = h.new_end
+        i = end
+    }
+    if full.len() > 0 {
+        fill(mut out, extra, shown, (new, full.len() + 1), old.to_i64() - new.to_i64(), .None)
+    } else {
+        // Git gives three lines after a change, and fewer only where the file ends.
+        let n = out.len()
+        let tail: u64 = 0
+        while tail < 3 && tail < n && out[n - 1 - tail].kind is .Context { tail += 1 }
+        if tail == 3 { out.push(Line { kind: .Hunk, gap: Hidden { from: new, to: NO_LINE } }) }
+    }
+    out
+}
+
+/// Adds the lines from one number up to another that are to show, with one header for those that aren't.
+/// `head` is the hunk's own, which stays when nothing was left out before it.
+priv fn fill(mut out: Vec<Line>, extra: Map<u64, Line>, shown: Vec<(u64, u64)>, at: (u64, u64), off: i64, move head: Option<Line>) {
+    let (from, to) = at
+    let first: u64 = 0
+    let last: u64 = 0
+    for n in from..to { if extra.lookup(n) is .None { if first == 0 { first = n }; last = n } }
+    if first == 0 { if head is .Some(h) && from >= to { out.push(h.clone()) } }
+    for n in from..to {
+        if n == first { out.push(if head is .Some(h) { Line { gap: Hidden { from: first, to: last }, ..h.clone() } } else { Line { kind: .Hunk, gap: Hidden { from: first, to: last } } }) }
+        if extra.lookup(n) is .Some(l) { out.push(Line { old: (n.to_i64() + off).to_u64(), ..l.clone() }) }
+    }
+}
+
+/// The asked for lines of the file, with their colors. What's before a line decides them, so they're worked
+/// out from the top.
+priv fn colored(full: Vec<str>, shown: Vec<(u64, u64)>, lang: str) -> Map<u64, Line> {
+    let out: Map<u64, Line> = Map.new()
+    if full.is_empty() { return out }
+    let last: u64 = 0
+    for x in shown { last = std.num.max(last, std.num.min(x.1, full.len())) }
+    let lex = syntax.start(lang)
+    for n in 1..last + 1 {
+        let text = expand_tabs(full[n - 1])
+        let spans: Vec<syntax.Span> = []
+        syntax.lex_line(mut lex, text, mut spans)
+        let on = false
+        for x in shown { if n >= x.0 && n <= x.1 { on = true } }
+        if on { out.insert(n, Line { kind: .Context, new: n, text: move text, spans: move spans, raw: full[n - 1].clone(), extra: true }) }
+    }
+    out
+}
+
+/// A changed file as it is on the diff's newer side.
+priv fn whole_job(repo: str, rev: str, path: str) -> Job { read(Job { call: .Whole, seq: 0, args: ["api", "-H", "Accept: application/vnd.github.raw+json", contents(repo, rev, path)] }) }
+
+/// Whether the open file has lines its diff leaves out.
+pub fn State.can_grow(s: State) -> bool {
+    if !s.on_diff() || s.file >= s.files.len() { return false }
+    for l in s.files[s.file].lines { if l.gap.from > 0 { return true } }
+    false
+}
+pub fn State.has_grown(s: State) -> bool { s.on_diff() && s.file < s.files.len() && s.files[s.file].shown.len() > 0 }
+
+/// Shows these lines of the open file, counted in its newer side.
+pub fn State.grow(mut s: State, from: u64, to: u64) {
+    if s.file >= s.files.len() { return }
+    let ix = s.file
+    if !s.files[ix].full_key.is_empty() && s.files[ix].full.is_empty() { return }
+    s.files[ix].shown.push((from, to))
+    if s.files[ix].full.len() > 0 { s.regrow(ix); return }
+    let rev = s.sides().1
+    if rev.is_empty() { s.files[ix].shown = []; return }
+    let repo = if s.pr is .Some(pr) { pr.repo.clone() } else { s.place.repo() }
+    let j = whole_job(repo, rev, s.files[ix].path)
+    s.files[ix].full_key = j.key.clone()
+    s.ask(move j)
+}
+
+/// Back to only what changed.
+pub fn State.shrink(mut s: State) {
+    if s.file >= s.files.len() { return }
+    s.files[s.file].shown = []
+    s.regrow(s.file)
+}
+
+pub fn State.take_whole(mut s: State, a: Answer, why: str) {
+    for i in 0..s.files.len() {
+        if s.files[i].full_key != a.key || s.files[i].full.len() > 0 { continue }
+        let lines: Vec<str> = [l.replace("\r", "") for l in a.out.split("\n")]
+        if lines.len() > 0 && lines[lines.len() - 1].is_empty() { let _ = (try lines.pop()).ok() }
+        if !a.ok || lines.is_empty() {
+            s.files[i].full_key = ""
+            s.files[i].shown = []
+            s.notice = "Couldn't read the rest of the file: ${if why.is_empty() { "it's empty" } else { why.clone() }}"
+            return
+        }
+        s.files[i].full = move lines
+        s.regrow(i)
+        return
+    }
+}
+
+/// Lays the file out again. The lines being commented on are the same ones as before, at another place.
+priv fn State.regrow(mut s: State, ix: u64) {
+    s.files[ix].parsed = false
+    if ix != s.file { return }
+    let held: Option<(Option<(Side, u64)>, Option<(Side, u64)>)> = if s.drag is .Some(d) && d.0 < s.files[ix].lines.len() && d.1 < s.files[ix].lines.len() { .Some((s.files[ix].lines[d.0].anchor(), s.files[ix].lines[d.1].anchor())) } else { .None }
+    s.drag = .None
+    s.relist(false)
+    let .Some((a, b)) = held else { return }
+    let at: (Option<u64>, Option<u64>) = (.None, .None)
+    for i in 0..s.files[ix].lines.len() {
+        let x = s.files[ix].lines[i].anchor()
+        if x is .None { continue }
+        if x == a { at.0 = .Some(i) }
+        if x == b { at.1 = .Some(i) }
+    }
+    if at.0 is .Some(x) && at.1 is .Some(y) { s.drag = .Some((x, y)) }
+}
+
+/// What `--shots` does to show some.
+pub fn grow_tour(s: State) -> Vec<Msg> {
+    let out: Vec<Msg> = [.Tab(1)]
+    if s.file < s.files.len() {
+        for l in s.files[s.file].lines { if l.gap.from > 0 && l.gap.to != NO_LINE { out.push(.Grow { from: std.num.max(l.gap.from, l.gap.to + 1 - std.num.min(l.gap.to, GROW_BY)), to: l.gap.to }); break } }
+    }
+    out
+}
+
+// ---- Drawing it ----
+
+/// A hunk's header: buttons for the lines it stands in for, then what it says.
+pub fn hunk_row(s: State, r: u64, l: Line, mut v: ui.View<Msg>) {
+    v.row_ix(r, ui.Box { h: .Fixed(28.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(rgb(v, 0x1B1822)), clip_children: true }) }) { mut v =>
+        let Hidden { from, to } = l.gap
+        let f = s.files[s.file]
+        let busy = !f.full_key.is_empty() && f.full.is_empty()
+        let open_end = to == NO_LINE
+        if from > 0 {
+            v.row("grow", ui.Box { w: .Fixed(76.0), gap: 2.0, align: .Center }) { mut v =>
+                if busy { say(mut v, "b", "Loading…", 11.0, ui.FACE_REGULAR, FAINT); return }
+                if !open_end && to - from < GROW_BY { symbol_button(mut v, "all", "arrow.up.and.line.horizontal.and.arrow.down", "Show ${plural(to - from + 1, "more line")}", true, .Grow { from, to }); return }
+                // The first lines of a file follow nothing, and nothing follows the last.
+                if from > 1 { symbol_button(mut v, "down", "chevron.down", "Show $GROW_BY more lines below", true, .Grow { from, to: from + GROW_BY - 1 }) }
+                if !open_end && !(r + 1 == s.rows.len()) { symbol_button(mut v, "up", "chevron.up", "Show $GROW_BY more lines above", true, .Grow { from: to + 1 - GROW_BY, to }) }
+            }
+        }
+        let left = if open_end || from == 0 { "" } else { "${plural(to - from + 1, "line")} hidden" }
+        clipped(mut v, "h", if l.text.is_empty() { if open_end { "The rest of the file" } else { left.clone() } } else { l.text.clone() }, s.diff_w() - (if from > 0 { 230.0 } else { 30.0 }), 11.5, ui.FACE_MONO, FAINT)
+        if !l.text.is_empty() && !left.is_empty() { v.space(); say(mut v, "n", left, 11.0, ui.FACE_REGULAR, FAINT) }
+    }
+}

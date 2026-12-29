@@ -7,7 +7,7 @@ namespace oxblood
 pub enum Call {
     Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open, Diff, Merge, Status
     Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar, Picture, Folk, News, Commits, CommitInfo, CommitFiles, Update
-    PrCommits, Since, People, Talk, Ask, Compare, Blame, Watch, Upload, More, Drop, Retitle, Words, Sync, Prune, Labels, Behind, Plan, Create, Hints, Root
+    PrCommits, Since, People, Talk, Ask, Compare, Blame, Watch, Upload, More, Drop, Retitle, Words, Sync, Prune, Labels, Behind, Plan, Create, Hints, Root, Whole
 }
 
 /// One command for a worker. `seq` names the pull request view it belongs to, so an answer that
@@ -44,7 +44,7 @@ pub fn read(move j: Job) -> Job {
     j
 }
 
-priv const BRIEF: str = "fragment brief on PullRequest { number title state head_ref: headRefName is_draft: isDraft updated_at: updatedAt additions deletions review_decision: reviewDecision author { login } repo: repository { name: nameWithOwner } commits(last: 1) { nodes { commit { rollup: statusCheckRollup { state } } } } }"
+priv const BRIEF: str = "fragment brief on PullRequest { number title state head_ref: headRefName is_draft: isDraft updated_at: updatedAt additions deletions review_decision: reviewDecision author { login kind: __typename } repo: repository { name: nameWithOwner } commits(last: 1) { nodes { commit { rollup: statusCheckRollup { state } } } } }"
 
 priv const INBOX: str = "query { viewer { login } requested: search(query: \"is:open is:pr archived:false review-requested:@me sort:updated-desc\", type: ISSUE, first: 50) { nodes { ...brief } } mine: search(query: \"is:open is:pr archived:false author:@me sort:updated-desc\", type: ISSUE, first: 30) { nodes { ...brief } } reviewed: search(query: \"is:open is:pr archived:false reviewed-by:@me -author:@me -review-requested:@me sort:updated-desc\", type: ISSUE, first: 30) { nodes { ...brief } } } "
 
@@ -221,6 +221,11 @@ pub fn find_tag_job(repo: str, tag: str) -> Job {
 pub fn pulls_job(repo: str, state: str, after: str) -> Job {
     let at = PrRef { repo: repo.clone(), number: 0 }
     read(graphql(.Pulls, 0, "${PULLS}${BRIEF}", Vars { owner: at.owner(), name: at.name(), after: after.clone(), states: [state.clone()] }))
+}
+
+/// Those a search finds, answered like `pulls_job`.
+pub fn sifted_job(query: str, after: str) -> Job {
+    read(graphql(.Pulls, 0, "query($$q: String!, $$after: String) { found: search(query: $$q, type: ISSUE, first: 50, after: $$after) { page: pageInfo { more: hasNextPage end: endCursor } nodes { ...brief } } } ${BRIEF}", Vars { q: query.clone(), after: after.clone() }))
 }
 
 priv fn get(call: Call, move path: str) -> Job { read(Job { call, seq: 0, args: ["api", move path] }) }

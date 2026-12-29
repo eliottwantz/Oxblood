@@ -60,7 +60,7 @@ priv fn commit_row(s: State, i: u64, name: str, path: str, c: Commit, mut v: ui.
         v.describe_click_label(c.headline)
         face(s, mut v, "f", c.who(), 24.0)
         v.col("t", ui.Box { gap: 3.0 }) { mut v =>
-            clipped(mut v, "t", c.headline, room, 13.5, ui.FACE_MEDIUM, TEXT)
+            titled(mut v, "t", c.headline, room, 13.5, ui.FACE_MEDIUM, TEXT)
             clipped(mut v, "m", "${c.who()} committed ${ago(s.now, c.at)}", room, 11.5, ui.FACE_REGULAR, MUTED)
         }
         if c.rollup is .Some(r) {
@@ -91,7 +91,7 @@ priv fn commit_head(s: State, repo: str, c: CommitInfo, mut v: ui.View<Msg>) {
     let w = s.main_w()
     v.col("head", ui.Box { h: .Fixed(s.commit_h()), style: v.style(ui.Style { bg: .Some(rgb(v, BG)), pad: ui.Insets { left: 18.0, top: 10.0, right: 12.0 } }) }) { mut v =>
         v.row("t", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
-            clipped(mut v, "t", c.title(), w - 190.0, 15.0, ui.FACE_SEMIBOLD, TEXT)
+            titled(mut v, "t", c.title(), w - 190.0, 15.0, ui.FACE_SEMIBOLD, TEXT)
             v.describe_heading()
             v.space()
             push(mut v, "code", "Browse the code", .Soft, true, code_at(repo, c.oid, ""))

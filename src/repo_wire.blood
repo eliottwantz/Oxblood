@@ -82,7 +82,7 @@ pub fn Entry.is_module(e: Entry) -> bool { e.mode == "160000" }
 
 @derive(std.Json) pub struct PullPage { pub page: PageInfo = PageInfo {}, pub nodes: Vec<Option<Brief>> = [] }
 @derive(std.Json) pub struct PullsRepo { pub pulls: PullPage = PullPage {} }
-@derive(std.Json) pub struct PullsData { pub repo: Option<PullsRepo> = .None }
+@derive(std.Json) pub struct PullsData { pub repo: Option<PullsRepo> = .None, pub found: Option<PullPage> = .None }
 @derive(std.Json) pub struct PullsReply { pub data: Option<PullsData> = .None }
 
 /// What a tag points at. An annotated tag names a commit through `of`; a plain one is the commit.

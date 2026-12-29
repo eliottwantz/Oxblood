@@ -174,10 +174,11 @@ priv fn pulls_tab(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     bar(mut v) { mut v =>
         for x in PULL_STATES { segment(mut v, x, match x { "OPEN" => "Open", "MERGED" => "Merged", _ => "Closed" }, p.pull_state == x, .OnPage(.PullState(x.clone()))) }
         v.space()
+        sift_bar(s, mut v)
         push(mut v, "new", "New pull request", .Soft, true, compare_at(p.name, "", ""))
         tip(mut v, "Pick two branches to make one from", "New pull request")
     }
-    if p.pulls.is_empty() { blank(p.pulls_got, "No pull requests here", mut v); return }
+    if p.pulls.is_empty() { blank(p.pulls_got, if p.sift.is_on() { "No pull requests match" } else { "No pull requests here" }, mut v); return }
     v.scroll("pulls:${p.pull_state}", ui.Box { h: .Fill }) { mut v =>
         rows(mut seen, mut v, Vec.filled(p.pulls.len(), 50.0)) { i, mut v =>
             let b = p.pulls[i]
@@ -186,7 +187,7 @@ priv fn pulls_tab(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
                 let state: str = if b.commits.nodes.len() > 0 && b.commits.nodes[0].commit.rollup is .Some(r) { r.state.clone() } else { "" }
                 dot(mut v, "ci", if state.is_empty() { LINE } else { check_color(state) })
                 v.col("t", ui.Box { gap: 3.0 }) { mut v =>
-                    clipped(mut v, "t", b.title, s.main_w() - 300.0, 13.5, ui.FACE_MEDIUM, TEXT)
+                    titled(mut v, "t", b.title, s.main_w() - 300.0, 13.5, ui.FACE_MEDIUM, TEXT)
                     clipped(mut v, "m", "#${b.number} by ${login_of(b.author)} · ${b.head_ref}", s.main_w() - 300.0, 11.5, ui.FACE_REGULAR, MUTED)
                 }
                 if b.state == "OPEN" {
@@ -224,7 +225,7 @@ priv fn actions_tab(s: State, mut seen: Sight, name: str, mut v: ui.View<Msg>) {
                 v.describe_click_label("$label: ${r.display_title}")
                 icon(mut v, "i", symbol, 14.0, color)
                 v.col("t", ui.Box { gap: 3.0 }) { mut v =>
-                    clipped(mut v, "t", r.display_title, s.main_w() - 320.0, 13.5, ui.FACE_MEDIUM, TEXT)
+                    titled(mut v, "t", r.display_title, s.main_w() - 320.0, 13.5, ui.FACE_MEDIUM, TEXT)
                     clipped(mut v, "m", "${r.name ?? "Workflow"} #${r.run_number} · ${r.event.replace("_", " ")} by ${login_of(r.actor)}", s.main_w() - 320.0, 11.5, ui.FACE_REGULAR, MUTED)
                 }
                 if r.head_branch is .Some(b) { clipped(mut v, "b", b, 130.0, 11.5, ui.FACE_MONO, MUTED) }
@@ -300,7 +301,7 @@ priv fn ship_row(s: State, i: u64, x: Shipped, on: bool, latest: str, move go: M
         let r = p.releases[k]
         icon(mut v, "i", "shippingbox.fill", 11.0, if r.tag_name == latest { GREEN } else { MUTED })
         v.col("c", ui.Box { gap: 3.0 }) { mut v =>
-            clipped(mut v, "t", r.title(), FILES_W - 54.0, 13.0, ui.FACE_MEDIUM, TEXT)
+            titled(mut v, "t", r.title(), FILES_W - 54.0, 13.0, ui.FACE_MEDIUM, TEXT)
             v.row("m", ui.Box { gap: 7.0, align: .Center }) { mut v =>
                 say(mut v, "w", ago(s.now, r.published_at ?? r.created_at), 11.5, ui.FACE_REGULAR, FAINT)
                 if r.draft { say(mut v, "x", "Draft", 11.0, ui.FACE_MEDIUM, MUTED) } else if r.prerelease { say(mut v, "x", "Pre-release", 11.0, ui.FACE_MEDIUM, AMBER) } else if r.tag_name == latest { say(mut v, "x", "Latest", 11.0, ui.FACE_MEDIUM, GREEN) }
@@ -335,7 +336,7 @@ priv fn tag_pane(s: State, name: str, t: Tag, mut v: ui.View<Msg>) {
         if !c.oid.is_empty() {
             v.row("c", ui.Box { h: .Fixed(40.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0), style: card(mut v) }) { mut v =>
                 v.on_click(commit_at(name, c.oid))
-                clipped(mut v, "h", c.headline, inner - 190.0, 12.5, ui.FACE_REGULAR, TEXT)
+                titled(mut v, "h", c.headline, inner - 190.0, 12.5, ui.FACE_REGULAR, TEXT)
                 v.space()
                 say(mut v, "o", c.oid[0..std.num.min(c.oid.len(), 7)], 11.5, ui.FACE_MONO, FAINT)
                 if !c.at.is_empty() { say(mut v, "a", ago(s.now, c.at), 11.5, ui.FACE_REGULAR, FAINT) }
@@ -354,7 +355,7 @@ priv fn release_pane(s: State, mut seen: Sight, name: str, r: Release, latest: b
     let inner = s.ship_w()
     middle(mut v, "one:${r.tag_name}", inner, 12.0) { mut v =>
         v.row("t", ui.Box { gap: 9.0, align: .Center }) { mut v =>
-            clipped(mut v, "t", r.title(), inner - 310.0, 20.0, ui.FACE_SEMIBOLD, TEXT)
+            titled(mut v, "t", r.title(), inner - 310.0, 20.0, ui.FACE_SEMIBOLD, TEXT)
             if r.draft { pill(mut v, "x", "Draft", MUTED) } else if r.prerelease { pill(mut v, "x", "Pre-release", AMBER) } else if latest { pill(mut v, "x", "Latest", GREEN) }
             v.space()
             // A draft's tag needn't exist yet.

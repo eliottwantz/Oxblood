@@ -1,0 +1,63 @@
+/// What's being written when the app quits, and how Markdown that used to show its signs reads.
+namespace oxblood
+
+/// The app closed and opened again on the same pull request.
+priv fn again(mut s: State) -> State {
+    s.stash()
+    let t = opened("them")
+    t.book = (std.json.decode<DraftBook>(std.json.encode<DraftBook>(s.book)) ?? DraftBook {}).settled()
+    t
+}
+
+test "a reply you were writing opens again, and a line comment becomes a draft" {
+    let s = opened("them")
+    go(mut s, [.StartTalk, .Type(.Insert("half a thou"))])
+    let t = again(mut s)
+    let cmds = ui.Cmds.new<Msg>()
+    t.reopen_box(mut cmds)
+    assert t.target is .Some(.Talk) && t.box.text == "half a thou" && !t.notice.is_empty()
+    // Once closed it doesn't come back.
+    go(mut t, [.CancelComment])
+    assert t.book.open.is_empty() && t.save
+    let l = opened("them")
+    go(mut l, [.PickFile(0), .Press { row: 3, extend: false }, .Release, .Type(.Insert("why?"))])
+    let m = again(mut l)
+    assert m.book.open.is_empty() && m.draft_count() == 1 && m.book.sets[0].comments[0].body == "why?"
+}
+
+test "nothing is kept of an empty box, nor of an upload that didn't finish" {
+    let s = opened("them")
+    go(mut s, [.StartTalk])
+    s.stash()
+    assert s.book.open.is_empty()
+    go(mut s, [.Type(.Insert("see ![Uploading a.png…](#1) this"))])
+    let t = again(mut s)
+    assert t.book.open[0].text == "see  this"
+}
+
+test "a merged pull request takes comments, but no verdict" {
+    let s = opened("them")
+    let d = s.detail ?? Detail {}
+    s.detail = .Some(Detail { state: "MERGED", ..d.clone() })
+    go(mut s, [.PickFile(0), .Press { row: 3, extend: false }, .Release, .Type(.Insert("late")), .SaveComment, .StartReview, .PickVerdict(.Approve)])
+    assert s.draft_count() == 1 && s.reviewing && s.verdict is .Comment
+}
+
+test "Markdown's signs turn into what they mean" {
+    assert plain_body("Title\n=====\n\nPart\n---\n:+1: `:+1:` :nosuch:") == "# Title\n\n## Part\n👍 `:+1:` :nosuch:"
+    assert named_emoji("at 10:30:45 :tada:") == "at 10:30:45 🎉"
+    let s = opened("me")
+    assert drag_over("an *odd* _thing_ and snake_case_name 2 * 3 * 4", (0.0, 5.0), (900.0, 900.0)) == "an odd thing and snake_case_name 2 * 3 * 4"
+    let slanted: Vec<str> = []
+    for l in note_flow("a *b c* d", 900.0, "o/r") { for r in l { if r.slant { slanted.push(r.text.trim()) } } }
+    assert std.text.join(slanted, " ") == "b c"
+    assert drag_over("1. one\n2. two\n   more", (-5.0, -5.0), (900.0, 900.0)).contains("one")
+    let _ = s
+}
+
+test "an error stays on the page it's about" {
+    let s = browsing()
+    s.notice = "Couldn't do it"
+    send(mut s, [.Go(repo_place("o/r", .Releases))])
+    assert s.notice.is_empty()
+}

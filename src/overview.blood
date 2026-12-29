@@ -119,7 +119,7 @@ priv fn about(s: State, name: str, w: f32, mut v: ui.View<Msg>) {
                 v.on_click(.Go(.Repo { name: name.clone(), tab: .Releases, rev: "", path: t.tag.clone() }))
                 icon(mut v, "i", "tag", 12.0, GREEN)
                 v.col("t", ui.Box { gap: 2.0 }) { mut v =>
-                    clipped(mut v, "t", if title.is_empty() { t.tag } else { title }, w - 60.0, 12.5, ui.FACE_MEDIUM, TEXT)
+                    titled(mut v, "t", if title.is_empty() { t.tag } else { title }, w - 60.0, 12.5, ui.FACE_MEDIUM, TEXT)
                     say(mut v, "a", "${t.tag}, ${ago(s.now, t.at ?? "")}", 11.0, ui.FACE_REGULAR, FAINT)
                 }
             }

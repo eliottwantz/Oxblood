@@ -17,10 +17,16 @@ pub struct Line {
     pub mark_to: u64 = 0
     /// Which line of the patch it's from.
     pub src: u64 = 0
+    /// The line as it is in the file, for one the patch leaves out.
+    pub raw: str = ""
+    pub extra: bool = false
+    /// Lines of the new file that a hunk's header stands in for, first and last. The last is `NO_LINE` until
+    /// the file is here, and both are 0 when there are none.
+    pub gap: Hidden = Hidden { from: 0, to: 0 }
 }
 
 /// A line as it is in the file, from the patch's own `raw` lines. The parsed one has its tabs expanded.
-pub fn raw_line(raw: Vec<str>, l: Line) -> str { if l.src < raw.len() && raw[l.src].len() > 0 { raw[l.src][1..].clone() } else { l.text.clone() } }
+pub fn raw_line(raw: Vec<str>, l: Line) -> str { if l.extra { l.raw.clone() } else if l.src < raw.len() && raw[l.src].len() > 0 { raw[l.src][1..].clone() } else { l.text.clone() } }
 
 /// The line is the one with this number on this side.
 pub fn Line.holds(l: Line, side: Side, n: u64) -> bool {
