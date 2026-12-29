@@ -105,7 +105,7 @@ priv fn ring(mut v: ui.View<Msg>, part: f32) {
 
 priv fn toast(t: Toast, key: str, mut v: ui.View<Msg>) {
     let look = v.style(ui.Style {
-        overlay: true, blocks_input: false, bg: .Some(rgb(v, TOAST).with_alpha(0.9)), frost: 1.0, border_w: 1.0, border: tint(v, TEXT, 0.13), radius: 20.0
+        overlay: true, bg: .Some(rgb(v, TOAST).with_alpha(0.9)), frost: 1.0, border_w: 1.0, border: tint(v, TEXT, 0.13), radius: 20.0
         shadow_blur: 20.0, shadow_dy: 5.0, shadow_alpha: 0.28, fade_enter: true, enter_dy: 14.0, snap_children: true
         pad: ui.Insets { left: 13.0, top: 7.0, right: 7.0, bottom: 7.0 }
     })

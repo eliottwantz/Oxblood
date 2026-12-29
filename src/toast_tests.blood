@@ -23,3 +23,32 @@ test "bad news stays longer, and long texts too" {
     assert stays_ms(.Done, "Copied") == 3500 && stays_ms(.Bad, "Copied") == 8000
     assert stays_ms(.Hint, "Finish or cancel your open reply first, then try this again") > stays_ms(.Hint, "No")
 }
+
+test "a toast keeps the mouse from what's below it, and leaves the keyboard alone" {
+    let s = State { w: 1200.0, h: 800.0 }
+    s.repos.got.done = true
+    s.repos.list = [RepoBrief { name: "o/r$i" } for i in 0..40]
+    let w = ui.Scene.open<Msg>(8192, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    s.tell(.Done, "Updated")
+    s.up = Update { stage: .Found, version: "9.0.0" }
+    show(mut w, s)
+    for key in ["update", "notice"] {
+        let r = w.rect_of(ui.key("root").child("toasts").child(key)) ?? { assert false; return }
+        // On its sign, away from the buttons.
+        w.input_with(mut s, .Move { x: r.x + 20.0, y: r.y + r.h / 2.0 }, draw, on)
+        click(mut w, mut s, r.x + 20.0, r.y + r.h / 2.0)
+        assert s.place is .Home && s.notice_held == (key == "notice")
+    }
+    // Without them, the same place is a repository's row.
+    let r = w.rect_of(ui.key("root").child("toasts").child("notice")) ?? { assert false; return }
+    w.input_with(mut s, .Key { key: .Char { ch: ',' }, mods: ui.Mods { cmd: true } }, draw, on)
+    assert s.place is .Settings
+    send(mut s, [.Go(.Home)])
+    s.up = Update {}
+    s.notice = ""
+    show(mut w, s)
+    click(mut w, mut s, r.x + 20.0, r.y + r.h / 2.0)
+    assert s.place is .Repo { .. }
+}
