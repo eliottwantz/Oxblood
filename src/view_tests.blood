@@ -170,7 +170,7 @@ test "⌘B hides the sidebar and gives the page its room, even while you write a
     let (wide, cols) = (s.diff_w(), s.code_cols())
     w.input_with(mut s, .Key { key: .Char { ch: 'b' }, mods: ui.Mods { cmd: true } }, draw, on)
     show(mut w, s)
-    assert s.prefs.side_hidden && s.save_prefs && s.diff_w() == wide + SIDE_W + GAP + 1.0 && s.code_cols() > cols
+    assert s.prefs.side_hidden && s.save_prefs && s.diff_w() == wide + SIDE_W + GAP && s.code_cols() > cols
 
     // What's drawn moved with it: the diff's fourth row opens the comment box.
     click(mut w, mut s, FILES_W + 200.0, TOP_H + HEAD_H + 1.0 + BAR_H + 28.0 + ROW_H * 2.5)
@@ -346,4 +346,33 @@ test "clicks reach a repository's tabs and its list of releases and tags" {
     // The release takes 48 points, and the plain tag is under it.
     click(mut w, mut s, SIDE_W + 60.0, TOP_H + TABS_H + 1.0 + 48.0 + 17.0)
     assert s.place == Place.Repo { name: "o/r", tab: .Releases, rev: "", path: "nightly" }
+}
+
+test "dragging the sidebar's edge resizes it, and a double-click brings its width back" {
+    let s = opened("them")
+    go(mut s, [.PickFile(0)])
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    let (wide, y) = (s.diff_w(), 400.0f32)
+    w.input_with(mut s, .Move { x: SIDE_W + 1.0, y }, draw, on)
+    assert s.on_edge() && s.side_w() == SIDE_W
+    w.input_with(mut s, .Down { x: SIDE_W + 1.0, y }, draw, on)
+    // It stays under the pointer, wherever on it you took it, and past the edge's own reach.
+    w.input_with(mut s, .Move { x: SIDE_W + 61.0, y }, draw, on)
+    show(mut w, s)
+    assert s.side_w() == SIDE_W + 60.0 && s.diff_w() == wide - 60.0 && !s.save_prefs
+    w.input_with(mut s, .Move { x: 20.0, y }, draw, on)
+    assert s.side_w() == SIDE_MIN
+    w.input_with(mut s, .Move { x: 1300.0, y }, draw, on)
+    assert s.side_w() == SIDE_MAX
+    w.input_with(mut s, .Up { x: 1300.0, y }, draw, on)
+    assert s.save_prefs && s.edge_held is .None && std.json.decode<Prefs>(std.json.encode(s.prefs))?.fixed().side_w == SIDE_MAX.to_u64()
+    // A small window keeps room for the page, and a larger one gives the width back.
+    go(mut s, [.Resize { w: MIN_W, h: MIN_H }])
+    assert s.side_w() == MIN_W - PAGE_MIN && s.prefs.side_w == SIDE_MAX.to_u64()
+    go(mut s, [.Resize { w: 1360.0, h: 860.0 }])
+    assert s.side_w() == SIDE_MAX
+    go(mut s, [.Edge(.Usual)])
+    assert s.side_w() == SIDE_W
 }

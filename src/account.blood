@@ -107,7 +107,6 @@ pub fn get_button(n: NewVersion, mut v: ui.View<Msg>) { push(mut v, "get", "Get 
 
 /// At the foot of the sidebar, in a copy that can't update itself.
 pub fn update_row(n: NewVersion, mut v: ui.View<Msg>) {
-    rule(mut v, "ur")
     v.row("update", ui.Box { h: .Fixed(46.0), gap: 6.0, align: .Center, pad: ui.Insets { left: 16.0, right: 8.0 } }) { mut v =>
         v.system_symbol("i", "arrow.down.circle.fill", 17.0, 14.0, 2, .Color { color: rgb(v, GREEN) })
         say(mut v, "t", "Oxblood ${n.name} is out", 12.5, ui.FACE_MEDIUM, TEXT)
@@ -121,7 +120,7 @@ pub fn update_row(n: NewVersion, mut v: ui.View<Msg>) {
 
 /// A command to run in a terminal, with a button that copies it.
 priv fn command_box(mut v: ui.View<Msg>, key: str, text: str) {
-    let st = v.style(ui.Style { bg: .Some(rgb(v, PANEL)), border_w: 1.0, border: .Some(rgb(v, LINE)), radius: 9.0, pad: ui.Insets { left: 14.0, right: 8.0 } })
+    let st = v.style(ui.Style { bg: .Some(rgb(v, PANEL)), radius: 9.0, pad: ui.Insets { left: 14.0, right: 8.0 } })
     v.row(key, ui.Box { h: .Fixed(44.0), align: .Center, style: st }) { mut v =>
         say(mut v, "t", text, 13.0, ui.FACE_MONO, TEXT)
         v.space()

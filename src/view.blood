@@ -6,14 +6,14 @@ pub fn brief_row(s: State, i: u64, b: Brief, mut v: ui.View<Msg>) {
     let st = ui.Style { pad: ui.Insets.xy(8.0, 8.0), radius: 7.0, bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.28) } else { rgb(v, RAISED) }) }
     v.col_ix(i, ui.Box { gap: 4.0, style: v.style(st) }) { mut v =>
         v.on_click(.OpenPr(PrRef { repo: b.repo.name.clone(), number: b.number }))
-        clipped(mut v, "t", b.title, SIDE_W - 34.0, 13.0, ui.FACE_MEDIUM, TEXT)
+        clipped(mut v, "t", b.title, s.side_w() - 34.0, 13.0, ui.FACE_MEDIUM, TEXT)
         v.row("m", ui.Box { gap: 6.0, align: .Center }) { mut v =>
             let state: str = if b.commits.nodes.len() > 0 && b.commits.nodes[0].commit.rollup is .Some(r) { r.state.clone() } else { "" }
             if !state.is_empty() { dot(mut v, "ci", check_color(state)) }
             // The number tells pull requests of one repository apart, so only the name is ever cut.
             let number = "#${b.number}"
             let font = ui.Font.sized(11.5, ui.FACE_REGULAR)
-            let room = 170.0 - v.measure_text(number, font)
+            let room = s.side_w() - 130.0 - v.measure_text(number, font)
             // A name too long to fit drops its owner first.
             let name: str = if v.measure_text(b.repo.name, font) > room { b.repo.name[(b.repo.name.find("/") ?? 0) + 1..].clone() } else { b.repo.name.clone() }
             v.row("r", ui.Box { w: .Hug }) { mut v =>
@@ -68,7 +68,7 @@ const HEAD_PAD: f32 = 4.0
 
 priv fn header(s: State, d: Detail, mut v: ui.View<Msg>) {
     let mw = s.main_w()
-    v.col("head", ui.Box { h: .Fixed(HEAD_H), style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets { left: 20.0, top: HEAD_PAD, right: 16.0 } }) }) { mut v =>
+    v.col("head", ui.Box { h: .Fixed(HEAD_H), style: v.style(ui.Style { bg: .Some(rgb(v, BG)), pad: ui.Insets { left: 20.0, top: HEAD_PAD, right: 16.0 } }) }) { mut v =>
         v.row("b", ui.Box { h: .Fixed(28.0), align: .Center, gap: 8.0 }) { mut v =>
             state_pill(s, d, mut v)
             let who = login_of(d.author)
@@ -171,7 +171,7 @@ pub fn body_doc(s: State) -> Option<MarkDoc> {
 }
 
 priv fn overview(s: State, mut seen: Sight, d: Detail, mut v: ui.View<Msg>) {
-    let card = v.style(ui.Style { bg: .Some(rgb(v, PANEL)), border_w: 1.0, border: .Some(rgb(v, LINE)), radius: 10.0, pad: ui.Insets.xy(16.0, 14.0) })
+    let card = v.style(ui.Style { bg: .Some(rgb(v, PANEL)), radius: 10.0, pad: ui.Insets.xy(16.0, 14.0) })
     let inner = card_w(s)
     middle(mut v, "over", inner + 32.0, 14.0) { mut v =>
         v.col("desc", ui.Box { max_w: 860.0, gap: 10.0, style: card }) { mut v =>
@@ -572,10 +572,10 @@ pub fn center(key: str, title: str, detail: str, mut v: ui.View<Msg>) {
 priv fn main_pane(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     // Beside the sidebar it's a card with round corners, which cut off what's in it.
     let card = !s.prefs.side_hidden
-    let look = if card { ui.Style { bg: .Some(rgb(v, BG)), border_w: 1.0, border: .Some(rgb(v, LINE)), radius: 12.0, clip_children: true } } else { ui.Style { bg: .Some(rgb(v, BG)) } }
+    let look = if card { ui.Style { bg: .Some(rgb(v, BG)), radius: 12.0, clip_children: true } } else { ui.Style { bg: .Some(rgb(v, BG)) } }
     v.col("main", ui.Box { h: .Fill, style: v.style(look) }) { mut v =>
         // Under the title bar.
-        v.rect("top", ui.Box { h: .Fixed(if card { TOP_H - GAP } else { TOP_H }), style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)) }) })
+        v.rect("top", ui.Box { h: .Fixed(if card { TOP_H - GAP } else { TOP_H }), style: v.style(ui.Style { bg: .Some(rgb(v, BG)) }) })
         if s.trouble is .Some(t) && !(s.here() is .Settings) { sign_in(s, t, mut v); return }
         let .Some(pr) = s.pr else { page(s, mut seen, mut v); if s.find is .Some(f) { find_bar(f, mut v) }; return }
         if !s.error.is_empty() { problem(s, s.error, mut v) }
@@ -584,7 +584,7 @@ priv fn main_pane(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
             return
         }
         header(s, d, mut v)
-        rule(mut v, "hr")
+        seam(mut v, "hr")
         if s.tab == 1 { files_tab(s, mut seen, mut v) } else if s.tab == 2 { pr_commits_tab(s, mut seen, pr, mut v) } else { overview(s, mut seen, d, mut v) }
         if s.is_below() { dock(s, mut v) }
         if s.find is .Some(f) { find_bar(f, mut v) }
@@ -621,6 +621,7 @@ pub fn draw_in(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
             main_pane(s, mut seen, mut v)
         }
         title_bar(s, mut v)
+        if !s.prefs.side_hidden { side_edge(s, mut v) }
         if s.reviewing { review_panel(s, mut v) }
         if s.merge_open { if s.detail is .Some(d) { merge_panel(s, d, mut v) } }
         if s.making is .Some(m) { making_panel(s, m, mut v) }

@@ -343,6 +343,8 @@ pub fn main() -> u8 {
                     }
                     if moved { r.invalidate(ui.app.MAIN) }
                 }
+                let shape: ui.PointerCursor = if s.on_edge() { .ResizeEW } else { .Default }
+                let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.set_cursor(shape) }
                 if s.icons.is_empty() {
                     let ids: Vec<ui.ImageId> = []
                     let _ = r.with_window(ui.app.MAIN) { mut w =>

@@ -2,11 +2,13 @@
 namespace oxblood
 
 // Colors are named by what they are in a dark window. `rgb` in `theme.blood` gives the light one's.
-pub const BG: u32 = 0x100E11
-pub const PANEL: u32 = 0x17141A
+pub const BG: u32 = 0x151217
+pub const PANEL: u32 = 0x1D1A21
+/// What you type in, on any background.
+pub const FIELD: u32 = 0x231F28
 /// Behind the sidebar and around the page.
-pub const SIDE: u32 = 0x0A080B
-pub const RAISED: u32 = 0x211D25
+pub const SIDE: u32 = 0x080609
+pub const RAISED: u32 = 0x27222C
 pub const LINE: u32 = 0x2C2731
 pub const TEXT: u32 = 0xECE7EB
 pub const MUTED: u32 = 0xA39AA3
@@ -59,7 +61,7 @@ pub fn push(mut v: ui.View<Msg>, key: str, label: str, tone: Tone, on: bool, mov
     }
     let st = match tone {
         .Strong => ui.Style { bg: .Some(rgb(v, BLOOD)), hover_bg: .Some(rgb(v, 0xDB2E49)), pressed_bg: .Some(rgb(v, 0xA81830)), color: .Some(rgb(v, 0xFFFFFF)), ..base }
-        .Soft => ui.Style { bg: .Some(rgb(v, RAISED)), hover_bg: .Some(rgb(v, 0x2D2832)), pressed_bg: .Some(rgb(v, 0x38313E)), border_w: 1.0, border: .Some(rgb(v, 0x3A3440)), color: .Some(rgb(v, TEXT)), ..base }
+        .Soft => ui.Style { bg: .Some(rgb(v, RAISED)), hover_bg: .Some(rgb(v, 0x2D2832)), pressed_bg: .Some(rgb(v, 0x38313E)), color: .Some(rgb(v, TEXT)), ..base }
         .Quiet => ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)), pressed_bg: .Some(rgb(v, 0x2D2832)), color: .Some(rgb(v, MUTED)), ..base }
     }
     if on { v.button_styled(key, label, v.style(st), move msg) } else {
@@ -84,6 +86,13 @@ pub fn pill(mut v: ui.View<Msg>, key: str, text: str, color: u32) {
     let st = v.style(ui.Style { bg: .Some(rgb(v, color).with_alpha(0.15)), pad: ui.Insets.xy(8.0, 3.0), corners: .Capsule })
     v.row(key, ui.Box { w: .Hug, style: st }) { mut v => say(mut v, "t", text, 11.0, ui.FACE_MEDIUM, color) }
 }
+
+/// Between a row's round background and the sides of its list.
+pub const ROW_IN: f32 = 6.0
+
+/// Where two parts of the page meet: a point of room, with nothing drawn. They share a background, and what's in them
+/// is enough to tell them apart.
+pub fn seam(mut v: ui.View<Msg>, key: str) { v.row(key, ui.Box { h: .Fixed(1.0) }) { mut _v => } }
 
 pub fn rule(mut v: ui.View<Msg>, key: str) {
     v.rect(key, ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(v, LINE)) }) })
@@ -207,7 +216,7 @@ priv fn markdown_as(s: State, mut seen: Sight, mut v: ui.View<Msg>, text: str, w
                     .Bar => v.row("b", ui.Box { w: .Fixed(b.cells[0].x), h: .Fixed(b.h) }) { mut v => v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, LINE)) }) }) }
                     .Rule => v.col("b", ui.Box { h: .Fixed(b.h), justify: .Center }) { mut v => rule(mut v, "r") }
                     .Back => {
-                        let st = v.style(ui.Style { bg: .Some(rgb(v, BG)), border_w: 1.0, border: .Some(rgb(v, LINE)), radius: 7.0, clip_children: true })
+                        let st = v.style(ui.Style { bg: .Some(rgb(v, BG)), radius: 7.0, clip_children: true })
                         v.col("b", ui.Box { h: .Fixed(b.h), style: st, pad: ui.Insets { left: b.cells[0].x } }) { mut v => cell_items(s, mut v, b.cells[0], mut n, marked, look.base) }
                     }
                 }

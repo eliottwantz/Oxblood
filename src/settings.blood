@@ -16,6 +16,8 @@ pub struct Prefs {
     pub tabs: Vec<Slot> = []
     pub pinned: Vec<str> = []
     pub side_hidden: bool = false
+    /// The sidebar's width in points, as you last dragged it.
+    pub side_w: u64 = 300
     /// Opens where you left off, at `last`, instead of on the list of repositories.
     pub resume: bool = false
     pub last: str = ""

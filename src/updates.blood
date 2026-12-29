@@ -99,13 +99,10 @@ pub fn Update.title(u: Update) -> str {
 /// How much is here, from 0 to 1.
 pub fn Update.part(u: Update) -> f32 { if u.all == 0 { 0.0 } else { std.num.min<f32>(u.got.to_f32() / u.all.to_f32(), 1.0) } }
 
-const BAR_W: f32 = SIDE_W - 33.0
-
 /// At the foot of the sidebar.
 pub fn update_part(s: State, mut v: ui.View<Msg>) {
     let u = s.up
     if u.stage is .None && (u.say.is_empty() || !u.is_bad) { return }
-    rule(mut v, "ur")
     v.col("update", ui.Box { gap: 8.0, pad: ui.Insets { left: 16.0, right: 16.0, top: 11.0, bottom: 12.0 } }) { mut v =>
         if !(u.stage is .None) {
             v.row("top", ui.Box { h: .Fixed(20.0), gap: 6.0, align: .Center }) { mut v =>
@@ -120,8 +117,8 @@ pub fn update_part(s: State, mut v: ui.View<Msg>) {
             }
         }
         if u.stage is .Getting {
-            v.row("bar", ui.Box { w: .Fixed(BAR_W), h: .Fixed(4.0), style: v.style(ui.Style { bg: .Some(rgb(v, LINE)), radius: 2.0, clip_children: true }) }) { mut v =>
-                v.row("on", ui.Box { w: .Fixed(BAR_W * u.part()), h: .Fixed(4.0), style: v.style(ui.Style { bg: .Some(rgb(v, GREEN)), radius: 2.0 }) }) { _v => }
+            v.row("bar", ui.Box { w: .Fixed(s.side_w() - 32.0), h: .Fixed(4.0), style: v.style(ui.Style { bg: .Some(rgb(v, LINE)), radius: 2.0, clip_children: true }) }) { mut v =>
+                v.row("on", ui.Box { w: .Fixed((s.side_w() - 32.0) * u.part()), h: .Fixed(4.0), style: v.style(ui.Style { bg: .Some(rgb(v, GREEN)), radius: 2.0 }) }) { _v => }
             }
         } else if !(u.stage is .None) {
             v.row("act", ui.Box { gap: 8.0, align: .Center }) { mut v =>

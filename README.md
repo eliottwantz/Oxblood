@@ -77,6 +77,7 @@ Everywhere:
 | `⌘[` / `⌘]` | Back or forward |
 | `⌘0` | All repositories, like the house button in the title bar |
 | `⌘B` | Show or hide the sidebar |
+| Drag the sidebar's edge | Resize it. Double-click for the usual width. |
 | Rest the pointer on a button | See what it does, and its shortcut |
 | `⌘,` | Settings. `Esc` goes back. |
 | `⌘O` | Open the page on GitHub |

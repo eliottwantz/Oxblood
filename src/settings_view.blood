@@ -7,7 +7,7 @@ priv fn group(mut v: ui.View<Msg>, key: str, title: str, body: |mut ui.View<Msg>
     v.col(key, ui.Box { gap: 8.0 }) { mut v =>
         say(mut v, "h", title, 13.0, ui.FACE_SEMIBOLD, MUTED)
         v.describe_heading()
-        v.col("card", ui.Box { style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), border_w: 1.0, border: .Some(rgb(v, LINE)), radius: 10.0, pad: ui.Insets.xy(16.0, 4.0) }) }) { mut v => body(mut v) }
+        v.col("card", ui.Box { style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), radius: 10.0, pad: ui.Insets.xy(16.0, 4.0) }) }) { mut v => body(mut v) }
     }
 }
 
@@ -68,20 +68,20 @@ priv fn update_about(s: State) -> str {
 
 pub fn settings_page(s: State, mut v: ui.View<Msg>) {
     let p = s.prefs
-    rule(mut v, "hr")
+    seam(mut v, "hr")
     middle(mut v, "settings", std.num.min<f32>(s.main_w() - 56.0, SET_W), 22.0) { mut v =>
         group(mut v, "general", "General") { mut v =>
             setting(mut v, "start", "Open the app on", "") { mut v => choices(mut v, [("All repositories", !p.resume, .Pref(.Resume(false))), ("Where you left off", p.resume, .Pref(.Resume(true)))]) }
-            rule(mut v, "r8")
+            seam(mut v, "r8")
             setting(mut v, "look", "Colors", "") { mut v =>
                 let now = Colors.of(p.look)
                 choices(mut v, [("Like the Mac", now is .System, .Pref(.Colors(.System))), ("Light", now is .Light, .Pref(.Colors(.Light))), ("Dark", now is .Dark, .Pref(.Colors(.Dark)))])
             }
-            rule(mut v, "r1")
+            seam(mut v, "r1")
             setting(mut v, "refresh", "Refresh the sidebar", "Your pull requests and the ones waiting for you.") { mut v =>
                 choices(mut v, [(match n { 0 => "By hand", _ => "$n min" }, p.refresh == n, .Pref(.Refresh(n))) for n in REFRESHES])
             }
-            rule(mut v, "r7")
+            seam(mut v, "r7")
             let about: str = match s.notes_state {
                 .Off => "macOS keeps notifications from Oxblood off."
                 .Cant => "Only the packaged app can show notifications."
@@ -91,7 +91,7 @@ pub fn settings_page(s: State, mut v: ui.View<Msg>) {
                 if s.notes_state is .Off { push(mut v, "sys", "Open System Settings", .Soft, true, .NoteSettings) }
                 toggle(mut v, "Tell me when someone wants my review", p.notes, .Pref(.Notes))
             }
-            rule(mut v, "r9")
+            seam(mut v, "r9")
             setting(mut v, "update", "Tell me about new versions", update_about(s)) { mut v =>
                 if s.can_install { push(mut v, "look", if s.up.looking { "Checking…" } else { s.up.stage.verb() }, .Soft, !s.up.looking && !(s.up.stage is .Getting), .Install) } else if s.update is .Some(n) { get_button(n, mut v) }
                 toggle(mut v, "Tell me about new versions", p.updates, .Pref(.Updates))
@@ -99,22 +99,22 @@ pub fn settings_page(s: State, mut v: ui.View<Msg>) {
         }
         group(mut v, "code", "Code") { mut v =>
             setting(mut v, "tree", "File tree", "Beside an open file. ⇧⌘E shows and hides it.") { mut v => toggle(mut v, "File tree", p.tree, .Pref(.Tree)) }
-            rule(mut v, "r2")
+            seam(mut v, "r2")
             setting(mut v, "commits", "Last commit of each file", "In the list of files. GitHub takes a second or more to answer.") { mut v => toggle(mut v, "Last commit of each file", p.commits, .Pref(.Commits)) }
-            rule(mut v, "r3")
+            seam(mut v, "r3")
             setting(mut v, "size", "Code text size", "Files, diffs and logs.") { mut v => choices(mut v, [("$n", p.code_size == n, .Pref(.CodeSize(n))) for n in CODE_SIZES]) }
-            rule(mut v, "r4")
+            seam(mut v, "r4")
             setting(mut v, "split", "Diffs", "Side by side needs a wide window.") { mut v => choices(mut v, [("One column", !p.split, .Pref(.Split(false))), ("Side by side", p.split, .Pref(.Split(true)))]) }
-            rule(mut v, "r5")
+            seam(mut v, "r5")
             setting(mut v, "calm", "Hide whitespace changes", "Lines that differ only in spaces count as unchanged.") { mut v => toggle(mut v, "Hide whitespace changes", p.calm, .Pref(.Calm(!p.calm))) }
         }
         group(mut v, "prs", "Pull requests") { mut v =>
             setting(mut v, "first", "Open on", "") { mut v => choices(mut v, [("Overview", !p.files_first, .Pref(.FilesFirst(false))), ("Files", p.files_first, .Pref(.FilesFirst(true)))]) }
-            rule(mut v, "r1")
+            seam(mut v, "r1")
             setting(mut v, "next", "Go to the next file after marking one viewed", "") { mut v => toggle(mut v, "Go to the next file", p.next_file, .Pref(.NextFile)) }
-            rule(mut v, "r2")
+            seam(mut v, "r2")
             setting(mut v, "big", "Load large diffs right away", "GitHub leaves them out at first, and they can take a while.") { mut v => toggle(mut v, "Load large diffs", p.big_diffs, .Pref(.BigDiffs)) }
-            rule(mut v, "r3")
+            seam(mut v, "r3")
             setting(mut v, "method", "Merge with", "When a repository doesn't allow it, its own method is used.") { mut v =>
                 choices(mut v, [("Repository's choice", p.method.is_empty(), .Pref(.Usual(""))), ("Squash", p.method == "squash", .Pref(.Usual("squash"))), ("Merge", p.method == "merge", .Pref(.Usual("merge"))), ("Rebase", p.method == "rebase", .Pref(.Usual("rebase")))])
             }
@@ -129,13 +129,13 @@ pub fn settings_page(s: State, mut v: ui.View<Msg>) {
         }
         group(mut v, "rest", "Account and storage") { mut v =>
             setting(mut v, "who", if s.viewer.is_empty() { "Not signed in yet" } else { "Signed in as ${s.viewer}" }, "Through the GitHub CLI${if s.gh.contains("/") { " at ${s.gh}" } else { "" }}. Use gh auth switch in a terminal to change accounts.") { mut v => if !s.viewer.is_empty() { face(s, mut v, "f", s.viewer, 26.0) } }
-            rule(mut v, "r1")
+            seam(mut v, "r1")
             setting(mut v, "cache", "Cache", "What GitHub answered, so pages open at once. Not your drafts or settings.") { mut v =>
                 if s.cache_size is .Some(n) { say(mut v, "n", size_text(n), 12.0, ui.FACE_REGULAR, MUTED) }
                 push(mut v, "show", "Show in Finder", .Soft, true, .ShowCache)
                 push(mut v, "clear", "Clear", .Soft, (s.cache_size ?? 0) > 0, .ClearCache)
             }
-            rule(mut v, "r2")
+            seam(mut v, "r2")
             setting(mut v, "reset", "Start over", "Puts every setting back. Pinned repositories stay.") { mut v => push(mut v, "b", "Reset settings", .Soft, true, .Pref(.Reset)) }
         }
     }

@@ -82,14 +82,14 @@ pub fn commit_page(s: State, mut seen: Sight, repo: str, mut v: ui.View<Msg>) {
         let p = s.commit
         let .Some(c) = p.info else { blank(p.got, "", mut v); return }
         commit_head(s, repo, c, mut v)
-        rule(mut v, "hr")
+        seam(mut v, "hr")
         if s.files.is_empty() { blank(p.files_got, "This commit changes no files", mut v) } else { files_tab(s, mut seen, mut v) }
     }
 }
 
 priv fn commit_head(s: State, repo: str, c: CommitInfo, mut v: ui.View<Msg>) {
     let w = s.main_w()
-    v.col("head", ui.Box { h: .Fixed(s.commit_h()), style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets { left: 18.0, top: 10.0, right: 12.0 } }) }) { mut v =>
+    v.col("head", ui.Box { h: .Fixed(s.commit_h()), style: v.style(ui.Style { bg: .Some(rgb(v, BG)), pad: ui.Insets { left: 18.0, top: 10.0, right: 12.0 } }) }) { mut v =>
         v.row("t", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
             clipped(mut v, "t", c.title(), w - 190.0, 15.0, ui.FACE_SEMIBOLD, TEXT)
             v.describe_heading()

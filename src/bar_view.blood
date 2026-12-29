@@ -7,19 +7,20 @@ const LIGHTS_W: f32 = 84.0
 const BUTTONS_W: f32 = 294.0
 
 /// The room the page's name and buttons have.
-pub fn State.head_w(s: State) -> f32 { s.w - (if s.prefs.side_hidden { BUTTONS_W } else { SIDE_W }) - s.edge() - 52.0 }
+pub fn State.head_w(s: State) -> f32 { s.w - (if s.prefs.side_hidden { BUTTONS_W } else { s.side_w() }) - s.edge() - 52.0 }
 
 pub fn title_bar(s: State, mut v: ui.View<Msg>) {
     let hidden = s.prefs.side_hidden
     v.row("bar", ui.Box { h: .Fixed(TOP_H), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-        v.row("own", ui.Box { w: .Fixed(if hidden { BUTTONS_W } else { SIDE_W }), h: .Fixed(TOP_H), align: .Center, pad: ui.Insets { left: LIGHTS_W, right: 8.0 } }) { mut v =>
+        v.row("own", ui.Box { w: .Fixed(if hidden { BUTTONS_W } else { s.side_w() }), h: .Fixed(TOP_H), align: .Center, pad: ui.Insets { left: LIGHTS_W, right: 8.0 } }) { mut v =>
             symbol_button(mut v, "side", "sidebar.left", if hidden { "Show the sidebar" } else { "Hide the sidebar" }, true, .Pref(.Side))
             symbol_button(mut v, "home", "house", "All repositories", !(s.here() is .Home), .Go(.Home))
             symbol_button(mut v, "back", "chevron.left", "Back", s.back.len() > 0, .Back)
             symbol_button(mut v, "on", "chevron.right", "Forward", s.ahead.len() > 0, .Forward)
             v.space()
-            symbol_button(mut v, "cmds", "command", "Commands", true, .OpenPicker)
-            if s.inbox_busy {
+            // A narrow sidebar has no room for all of them. ⌘K opens the commands, and refreshing is one of those.
+            if hidden || s.side_w() >= BUTTONS_W { symbol_button(mut v, "cmds", "command", "Commands", true, .OpenPicker) }
+            if !hidden && s.side_w() < BUTTONS_W - 28.0 {} else if s.inbox_busy {
                 turning(mut v, "re", 28.0, "Refreshing the sidebar")
                 tip(mut v, "Refreshing the sidebar…", "")
             } else { symbol_button(mut v, "re", "arrow.clockwise", "Refresh the sidebar", true, .Refresh) }
@@ -49,7 +50,7 @@ priv fn home_title(s: State, mut v: ui.View<Msg>) {
     busy_mark(s, mut v)
     v.space()
     v.col("f", ui.Box { w: .Fixed(240.0) }) { mut v =>
-        let fs = v.style(ui.Style { bg: .Some(rgb(v, BG)), border_w: 1.0, border: .Some(rgb(v, LINE)), radius: 7.0, color: .Some(rgb(v, TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
+        let fs = v.style(ui.Style { bg: .Some(rgb(v, FIELD)), radius: 7.0, color: .Some(rgb(v, TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
         v.field("q", "Filter by name", s.repos.filter, ui.FieldSpec { h: .Fixed(26.0), style: fs }) { move q => .OnPage(.Filter(move q)) }
         v.on_key(.Escape, ui.Mods {}, .OnPage(.Filter("")))
     }

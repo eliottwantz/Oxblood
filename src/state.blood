@@ -2,9 +2,15 @@
 /// requests go into `outbox` and a changed draft sets `save`, and `main.blood` acts on both.
 namespace oxblood
 
+/// The sidebar's width, until you drag its edge.
 pub const SIDE_W: f32 = 300.0
+/// The title bar's buttons have to fit above it.
+pub const SIDE_MIN: f32 = 240.0
+pub const SIDE_MAX: f32 = 520.0
+/// What the page needs at least.
+pub const PAGE_MIN: f32 = 670.0
 pub const FILES_W: f32 = 264.0
-/// Between the page and the window's top, right and bottom, beside the sidebar. The page has a line around it.
+/// Between the page and the window's top, right and bottom, beside the sidebar.
 pub const GAP: f32 = 8.0
 /// The strip with the window's own close, minimize and zoom buttons, the page's title and what it
 /// can do; it also drags the window.
@@ -114,6 +120,17 @@ pub struct Merging {
     pub misses: u64 = 0
 }
 
+/// What happens to the sidebar's edge. Places are counted from the window's left.
+@derive(Copy, Eq)
+pub enum EdgeOp {
+    Over(bool)
+    Grab(f32)
+    To(f32)
+    Done
+    /// Back to the width it first had.
+    Usual
+}
+
 pub enum Msg {
     Tick
     /// The pointer moved over a button with a label, and left it.
@@ -121,6 +138,8 @@ pub enum Msg {
     Unpoint { rect: ui.Rect, at: u64 }
     ShowTip(u64)
     Resize { w: f32, h: f32 }
+    /// The edge between the sidebar and the page.
+    Edge(EdgeOp)
     /// The window has held this size for a moment, so it's the one to open at.
     KeepSize { w: f32, h: f32 }
     Refresh
@@ -296,6 +315,9 @@ pub struct Face { pub login: str, pub url: str, pub file: str = "", pub image: u
 pub struct State {
     pub w: f32 = 1360.0
     pub h: f32 = 860.0
+    /// The pointer is over the sidebar's edge, and how far from it the edge was when you grabbed it.
+    pub edge_over: bool = false
+    pub edge_held: Option<f32> = .None
     /// The window fills the screen, which isn't a size to open at.
     pub full: bool = false
     /// Seconds since 1970, for "3h ago".
@@ -659,11 +681,14 @@ pub fn State.viewed_count(s: State) -> u64 {
     n
 }
 
-/// The sidebar's width with its rule, or nothing while it's hidden.
-pub fn State.side_w(s: State) -> f32 { if s.prefs.side_hidden { 0.0 } else { SIDE_W } }
+/// The sidebar's width, or nothing while it's hidden.
+pub fn State.side_w(s: State) -> f32 { if s.prefs.side_hidden { 0.0 } else { s.side_fit(s.prefs.side_w.to_f32()) } }
 
-/// What the page leaves free on the right and at the bottom: its line and the gap. It fills the window without the sidebar.
-pub fn State.edge(s: State) -> f32 { if s.prefs.side_hidden { 0.0 } else { GAP + 1.0 } }
+/// The width nearest to `w` that the sidebar can have in this window.
+pub fn State.side_fit(s: State, w: f32) -> f32 { std.num.clamp<f32>(w, SIDE_MIN, std.num.clamp<f32>(s.w - PAGE_MIN, SIDE_MIN, SIDE_MAX)) }
+
+/// What the page leaves free on the right and at the bottom: the gap. It fills the window without the sidebar.
+pub fn State.edge(s: State) -> f32 { if s.prefs.side_hidden { 0.0 } else { GAP } }
 pub fn State.main_w(s: State) -> f32 { s.w - s.side_w() - s.edge() }
 
 pub fn State.diff_w(s: State) -> f32 { std.num.max<f32>(s.main_w() - FILES_W, 320.0) }
@@ -1136,6 +1161,9 @@ priv fn State.range_target(s: State, a: u64, b: u64) -> Option<Target> {
     .Some(.New { path: s.files[s.file].path.clone(), side, line: hi, start: if lo == hi { 0 } else { lo } })
 }
 
+/// The pointer has the shape for dragging the sidebar's edge.
+pub fn State.on_edge(s: State) -> bool { !s.prefs.side_hidden && (s.edge_held is .Some(_) || (s.edge_over && !s.is_covered())) }
+
 /// Remembers the window's size for the next time it opens.
 pub fn State.keep_size(mut s: State) {
     let (w, h) = (std.f32.round(s.w).to_u64(), std.f32.round(s.h).to_u64())
@@ -1166,6 +1194,17 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 s.lay_docs(false)
                 cmds.after(std.time.millis(400), .KeepSize { w, h })
             }
+        }
+        .Edge(op) => {
+            let was = s.side_w()
+            match op {
+                .Over(on) => s.edge_over = on
+                .Grab(x) => s.edge_held = .Some(was - x)
+                .To(x) => if s.edge_held is .Some(d) { s.prefs.side_w = std.f32.round(s.side_fit(x + d)).to_u64() }
+                .Usual => { s.edge_held = .None; s.prefs.side_w = SIDE_W.to_u64(); s.save_prefs = true }
+                .Done => { s.edge_held = .None; s.save_prefs = true }
+            }
+            if s.side_w() != was { s.menu = .None; s.relist(false); s.lay_docs(false) }
         }
         // Another size since means the edge is still being dragged.
         .KeepSize { w, h } => if w == s.w && h == s.h { s.keep_size(); s.need_news() }

@@ -144,5 +144,5 @@ pub fn since_bar(s: State, mut v: ui.View<Msg>) {
         segment(mut v, "new", "Since your review", s.since.on, .Since(true))
         tip(mut v, if s.since.rewritten { "The branch was rewritten since, so this can show more than what's new" } else { "Only what changed after you last reviewed it" }, "Show only what's new since your review")
     }
-    rule(mut v, "sr")
+    seam(mut v, "sr")
 }

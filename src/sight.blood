@@ -78,7 +78,7 @@ pub fn rows(mut k: Sight, mut v: ui.View<Msg>, heights: Vec<f32>, body: |u64, mu
     let i = k.seen_of(v.scope_id().child("rows"))
     let tops = tops_of(heights)
     let (from, to) = part_of(tops, k.seen[i].from, k.seen[i].to)
-    v.col("rows", ui.Box { h: .Fixed(tops[heights.len()]), pad: ui.Insets { top: tops[from] } }) { mut v => for r in from..to { body(r, mut v) } }
+    v.col("rows", ui.Box { h: .Fixed(tops[heights.len()]), pad: ui.Insets { left: ROW_IN, top: tops[from], right: ROW_IN } }) { mut v => for r in from..to { body(r, mut v) } }
 }
 
 /// The height to leave for a part of the page that's out of sight, or `None` to draw it. `rev` changes

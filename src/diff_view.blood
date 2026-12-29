@@ -27,15 +27,15 @@ pub fn split_path(p: str) -> (str, str) {
 const FILE_H: f32 = 44.0
 
 priv fn file_list(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
-    let quiet = v.style(ui.Style { hover_bg: .Some(rgb(v, RAISED)), bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(12.0, 6.0) })
-    let on = v.style(ui.Style { bg: .Some(rgb(v, BLOOD).with_alpha(0.22)), pad: ui.Insets.xy(12.0, 6.0) })
-    v.col("files", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)) }) }) { mut v =>
+    let quiet = v.style(ui.Style { hover_bg: .Some(rgb(v, RAISED)), bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(6.0, 6.0), radius: 7.0 })
+    let on = v.style(ui.Style { bg: .Some(rgb(v, BLOOD).with_alpha(0.22)), pad: ui.Insets.xy(6.0, 6.0), radius: 7.0 })
+    v.col("files", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)) }) }) { mut v =>
         v.row("sum", ui.Box { h: .Fixed(BAR_H), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
             say(mut v, "n", plural(s.files.len(), "file"), 12.0, ui.FACE_MEDIUM, MUTED)
             v.space()
             if !s.only_reads() { say(mut v, "seen", "${s.viewed_count()} viewed", 12.0, ui.FACE_REGULAR, FAINT) }
         }
-        rule(mut v, "r")
+        seam(mut v, "r")
         since_bar(s, mut v)
         thread_bar(s, mut v)
         v.scroll("list", ui.Box { h: .Fill }) { mut v =>
@@ -316,7 +316,7 @@ pub fn files_tab(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
                 return
             }
             let f = s.files[s.file]
-            v.row("bar", ui.Box { h: .Fixed(BAR_H), gap: 10.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets.xy(16.0, 0.0) }) }) { mut v =>
+            v.row("bar", ui.Box { h: .Fixed(BAR_H), gap: 10.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(v, BG)), pad: ui.Insets.xy(16.0, 0.0) }) }) { mut v =>
                 let name: str = if f.old_path.is_empty() { f.path.clone() } else { "${f.old_path} → ${f.path}" }
                 clipped(mut v, "p", name, s.diff_w() - 330.0, 12.5, ui.FACE_MEDIUM, TEXT)
                 say(mut v, "a", "+${f.additions}", 12.0, ui.FACE_MEDIUM, GREEN)

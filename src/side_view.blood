@@ -30,7 +30,7 @@ priv fn repo_row(s: State, i: u64, name: str, note: str, mut v: ui.View<Msg>) {
     v.row_ix(i, ui.Box { gap: 8.0, align: .Center, style: v.style(st) }) { mut v =>
         v.on_click(.Go(s.repo_start(name)))
         v.system_symbol("s", "book.closed", 15.0, 11.5, 1, .Color { color: rgb(v, FAINT) })
-        repo_name(mut v, "n", name, if note.is_empty() { SIDE_W - 60.0 } else { SIDE_W - 110.0 }, 12.5, ui.FACE_MEDIUM)
+        repo_name(mut v, "n", name, if note.is_empty() { s.side_w() - 60.0 } else { s.side_w() - 110.0 }, 12.5, ui.FACE_MEDIUM)
         v.space()
         if !note.is_empty() { say(mut v, "w", note, 11.0, ui.FACE_REGULAR, FAINT) }
     }
@@ -104,9 +104,9 @@ priv fn side_slot(s: State, ix: u64, slot: Slot, mut v: ui.View<Msg>) {
 }
 
 pub fn sidebar(s: State, mut v: ui.View<Msg>) {
-    v.col("side", ui.Box { w: .Fixed(SIDE_W - 1.0), h: .Fill, pad: ui.Insets { top: TOP_H - GAP }, style: v.style(ui.Style { bg: .Some(rgb(v, SIDE)) }) }) { mut v =>
+    v.col("side", ui.Box { w: .Fixed(s.side_w()), h: .Fill, pad: ui.Insets { top: TOP_H - GAP }, style: v.style(ui.Style { bg: .Some(rgb(v, SIDE)) }) }) { mut v =>
         v.col("find", ui.Box { pad: ui.Insets { left: 12.0, right: 12.0, top: 4.0, bottom: 10.0 } }) { mut v =>
-            let fs = v.style(ui.Style { bg: .Some(rgb(v, BG)), border_w: 1.0, border: .Some(rgb(v, LINE)), radius: 7.0, color: .Some(rgb(v, TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
+            let fs = v.style(ui.Style { bg: .Some(rgb(v, FIELD)), radius: 7.0, color: .Some(rgb(v, TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
             v.field("q", "Find pull requests, or owner/repo", s.query, ui.FieldSpec { h: .Fixed(32.0), style: fs }) { move q => .Query(move q) }
             v.on_key(.Enter, ui.Mods {}, .Search)
             v.on_key(.Escape, ui.Mods {}, .ClearSearch)
@@ -125,5 +125,25 @@ pub fn sidebar(s: State, mut v: ui.View<Msg>) {
             }
         }
         if s.can_install { update_part(s, mut v) } else if s.news_of_app() is .Some(n) { update_row(n, mut v) }
+    }
+}
+
+/// How far from the edge the pointer can be to drag it.
+const REACH: f32 = 4.0
+
+/// Lies over the sidebar's edge, under the title bar, which moves the window.
+pub fn side_edge(s: State, mut v: ui.View<Msg>) {
+    v.row("edge", ui.Box { h: .Fill, pad: ui.Insets { left: s.side_w() - REACH, top: TOP_H }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        v.col("grip", ui.Box { w: .Fixed(REACH * 2.0), h: .Fill }) { mut _v => }
+        v.on_input { move ev =>
+            let x = ev.rect.x + ev.x
+            match ev.kind {
+                .Down { button: .Left, clicks } => .Send(.Edge(if clicks == 2 { .Usual } else { .Grab(x) }))
+                .Move => if s.edge_held is .Some(_) { .Send(.Edge(.To(x))) } else if !s.edge_over { .Send(.Edge(.Over(true))) } else { .Pass }
+                .Up { .. } | .Cancel if s.edge_held is .Some(_) => .Send(.Edge(.Done))
+                .Leave => .Send(.Edge(.Over(false)))
+                _ => .Pass
+            }
+        }
     }
 }

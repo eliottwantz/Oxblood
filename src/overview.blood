@@ -13,9 +13,8 @@ pub fn overview_tab(s: State, mut seen: Sight, name: str, rev: str, mut v: ui.Vi
             let w = std.num.min<f32>(room - side - 1.0 - 56.0, READ_MAX)
             read_me(s, mut seen, link_base(s, name, rev), w, mut v)
         }
-        rule_v(mut v, "vr")
         // Its own scroll, so it stays in sight however long the README is.
-        v.col("side", ui.Box { w: .Fixed(side), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)) }) }) { mut v =>
+        v.col("side", ui.Box { w: .Fixed(side), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)) }) }) { mut v =>
             v.scroll("about", ui.Box { h: .Fill }) { mut v =>
                 v.col("in", ui.Box { pad: ui.Insets { left: 20.0, top: 18.0, right: 20.0, bottom: 6.0 } }) { mut v => about(s, name, side - 40.0, mut v) }
             }

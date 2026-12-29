@@ -7,7 +7,7 @@ pub fn icon(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, color: u32) {
 
 /// A row that lights up under the pointer.
 pub fn row_style(v: ui.View<Msg>, on: bool, pad_x: f32) -> ui.Style {
-    ui.Style { pad: ui.Insets.xy(pad_x, 0.0), bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.28) } else { rgb(v, RAISED) }) }
+    ui.Style { pad: ui.Insets.xy(pad_x - ROW_IN, 0.0), radius: 7.0, bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.28) } else { rgb(v, RAISED) }) }
 }
 
 /// Text that works as a link inside the app.
@@ -17,7 +17,7 @@ pub fn crumb(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, colo
 
 /// A button that opens the picker on one kind of thing.
 pub fn chooser(mut v: ui.View<Msg>, key: str, symbol: str, label: str, room: f32, move msg: Msg) {
-    let st = v.style(ui.Style { radius: 7.0, border_w: 1.0, border: .Some(rgb(v, 0x3A3440)), bg: .Some(rgb(v, RAISED)), hover_bg: .Some(rgb(v, 0x2D2832)), pad: ui.Insets.xy(9.0, 0.0) })
+    let st = v.style(ui.Style { radius: 7.0, bg: .Some(rgb(v, RAISED)), hover_bg: .Some(rgb(v, 0x2D2832)), pad: ui.Insets.xy(9.0, 0.0) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed(27.0), gap: 6.0, align: .Center, style: st }) { mut v =>
         v.on_click(move msg)
         icon(mut v, "s", symbol, 11.0, MUTED)
@@ -27,8 +27,8 @@ pub fn chooser(mut v: ui.View<Msg>, key: str, symbol: str, label: str, room: f32
 }
 
 pub fn bar(mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
-    v.row("bar", ui.Box { h: .Fixed(BAR_H), gap: 8.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets { left: 16.0, right: 12.0 } }) }) { mut v => body(mut v) }
-    rule(mut v, "br")
+    v.row("bar", ui.Box { h: .Fixed(BAR_H), gap: 8.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(v, BG)), pad: ui.Insets { left: 16.0, right: 12.0 } }) }) { mut v => body(mut v) }
+    seam(mut v, "br")
 }
 
 /// Loading, empty or broken, when there's nothing else to draw.
@@ -64,7 +64,7 @@ pub fn page(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
 priv fn home(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     let list = s.repo_matches()
     v.col("home", ui.Box { h: .Fill }) { mut v =>
-        rule(mut v, "hr")
+        seam(mut v, "hr")
         if list.is_empty() { blank(s.repos.got, "No repositories match", mut v); return }
         v.scroll("list", ui.Box { h: .Fill }) { mut v =>
             rows(mut seen, mut v, Vec.filled(list.len(), 48.0)) { i, mut v =>
@@ -94,7 +94,7 @@ priv fn home(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
 // ---- One repository ----
 
 priv fn repo_tabs(s: State, name: str, tab: RepoTab, mut v: ui.View<Msg>) {
-    v.row("tabs", ui.Box { h: .Fixed(TABS_H), gap: 4.0, align: .End, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets { left: 6.0, right: 10.0 } }) }) { mut v =>
+    v.row("tabs", ui.Box { h: .Fixed(TABS_H), gap: 4.0, align: .End, style: v.style(ui.Style { bg: .Some(rgb(v, BG)), pad: ui.Insets { left: 6.0, right: 10.0 } }) }) { mut v =>
         let tabs = s.prefs.shown_tabs()
         // A link can lead to a tab you've hidden.
         if !tabs.contains(tab) { tabs.push(tab) }
@@ -104,7 +104,7 @@ priv fn repo_tabs(s: State, name: str, tab: RepoTab, mut v: ui.View<Msg>) {
         }
     }
     menu_on(mut v, .Repo_(name.clone()))
-    rule(mut v, "hr")
+    seam(mut v, "hr")
 }
 
 priv fn repo_page(s: State, mut seen: Sight, name: str, tab: RepoTab, rev: str, path: str, mut v: ui.View<Msg>) {
@@ -266,20 +266,19 @@ priv fn releases_tab(s: State, mut seen: Sight, name: str, path: str, mut v: ui.
     let latest: str = if p.info is .Some(i) && i.latest is .Some(t) { t.tag.clone() } else { "" }
     let open = p.open_tag(path)
     v.row("rel", ui.Box { h: .Fill }) { mut v =>
-        v.col("side", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)) }) }) { mut v =>
+        v.col("side", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)) }) }) { mut v =>
             if p.info is .Some(i) && i.releases.total > 0 && i.tags.total > i.releases.total {
                 v.row("which", ui.Box { h: .Fixed(BAR_H), gap: 4.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
                     segment(mut v, "all", "All", !p.rel_only, .OnPage(.OnlyReleases(false)))
                     segment(mut v, "rel", "Only releases  ${i.releases.total}", p.rel_only, .OnPage(.OnlyReleases(true)))
                 }
-                rule(mut v, "wr")
+                seam(mut v, "wr")
             }
             v.scroll("list", ui.Box { h: .Fill }) { mut v =>
                 rows(mut seen, mut v, [if x.release is .Some(_) { 48.0 } else { 34.0 } for x in list]) { i, mut v => ship_row(s, i, list[i], list[i].tag == open, latest, .Go(.Repo { name: name.clone(), tab: .Releases, rev: "", path: list[i].tag.clone() }), mut v) }
                 if p.ships_more() { more(mut v, p.rel_got.busy || p.tags_got.busy, .OnPage(.MoreShipped)) }
             }
         }
-        rule_v(mut v, "vr")
         for r in p.releases { if r.tag_name == open { release_pane(s, mut seen, name, r, r.tag_name == latest, mut v); return } }
         for t in p.tags { if t.name == open { tag_pane(s, name, t, mut v); return } }
         if p.tag_found is .Some(t) && t.name == open { tag_pane(s, name, t, mut v); return }
@@ -387,7 +386,7 @@ priv fn release_pane(s: State, mut seen: Sight, name: str, r: Release, latest: b
 priv fn run_head(s: State, repo: str, r: WfRun, mut v: ui.View<Msg>) {
     let mw = s.main_w()
     let (_, label, color) = run_look(r.status ?? "", r.conclusion)
-    v.col("head", ui.Box { h: .Fixed(HEAD_H), gap: 4.0, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets { left: 20.0, top: 6.0, right: 16.0 } }) }) { mut v =>
+    v.col("head", ui.Box { h: .Fixed(HEAD_H), gap: 4.0, style: v.style(ui.Style { bg: .Some(rgb(v, BG)), pad: ui.Insets { left: 20.0, top: 6.0, right: 16.0 } }) }) { mut v =>
         v.row("b", ui.Box { h: .Fixed(26.0), align: .Center, gap: 8.0 }) { mut v =>
             pill(mut v, "st", label, color)
             crumb(mut v, "repo", repo, 12.0, ui.FACE_MEDIUM, LINK, .Go(repo_place(repo, .Actions)))
@@ -402,12 +401,12 @@ priv fn run_head(s: State, repo: str, r: WfRun, mut v: ui.View<Msg>) {
         }
     }
     menu_on(mut v, .Run_ { repo: repo.clone(), id: r.id })
-    rule(mut v, "hr")
+    seam(mut v, "hr")
 }
 
 priv fn job_list(s: State, mut v: ui.View<Msg>) {
-    v.col("jobs", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)) }) }) { mut v =>
-        v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
+    v.col("jobs", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)) }) }) { mut v =>
+        v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets.xy(ROW_IN, 6.0) }) { mut v =>
             for i in 0..s.run.jobs.len() {
                 let j = s.run.jobs[i]
                 let on = j.id == s.run.job
@@ -425,7 +424,7 @@ priv fn job_list(s: State, mut v: ui.View<Msg>) {
                 v.col("s$i", ui.Box { pad: ui.Insets { bottom: 6.0 } }) { mut v =>
                     for x in j.steps ?? [] {
                         let (sym, slabel, scolor) = run_look(x.status, x.conclusion)
-                        v.row_ix(x.number, ui.Box { h: .Fixed(26.0), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 30.0, right: 12.0 }, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)) }) }) { mut v =>
+                        v.row_ix(x.number, ui.Box { h: .Fixed(26.0), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 24.0, right: 6.0 }, radius: 6.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)) }) }) { mut v =>
                             v.on_click(.OnPage(.GoStep { job: j.id, step: x.number }))
                             v.describe_click_label("$slabel: ${x.name}")
                             icon(mut v, "i", sym, 10.0, scolor)
@@ -447,7 +446,6 @@ priv fn run_page(s: State, repo: str, mut v: ui.View<Msg>) {
         if s.run.jobs.is_empty() { blank(s.run.jobs_got, "This run has no jobs", mut v); return }
         v.row("body", ui.Box { h: .Fill }) { mut v =>
             job_list(s, mut v)
-            rule_v(mut v, "vr")
             v.col("pane", ui.Box { h: .Fill }) { mut v =>
                 let job: Option<RunJob> = .None
                 for j in s.run.jobs { if j.id == s.run.job { job = .Some(j.clone()) } }

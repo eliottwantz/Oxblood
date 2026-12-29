@@ -301,5 +301,5 @@ pub fn thread_bar(s: State, mut v: ui.View<Msg>) {
         symbol_button(mut v, "up", "chevron.up", "Previous open conversation", true, .StepThread { down: false })
         symbol_button(mut v, "down", "chevron.down", "Next open conversation", true, .StepThread { down: true })
     }
-    rule(mut v, "or")
+    seam(mut v, "or")
 }

@@ -27,6 +27,7 @@ pub fn light_of(c: u32) -> u32 {
     match c {
         BG | 0x1E1A22 => 0xFFFFFF
         PANEL => 0xF6F3F5
+        FIELD => 0xE2DBE0
         SIDE => 0xEDE8EC
         RAISED => 0xEAE5E9
         LINE => 0xE1DADF
