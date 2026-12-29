@@ -49,6 +49,7 @@ fi
 if $DRAFT; then
   COMMIT=$(git rev-parse HEAD)
   REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || die "gh can't find this repository on GitHub"
+  [[ -s assets/sparkle-public-key.txt ]] || die "there's no key to sign updates with yet, so nobody could install the next version from the app. Run: mise run release:key"
   gh api "repos/$REPO/commits/$COMMIT" --silent 2>/dev/null || die "push commit ${COMMIT:0:12} to $REPO first"
   # Lists drafts too, which looking a release up by its tag wouldn't find.
   TAGS=$(gh api --paginate "repos/$REPO/releases" --jq '.[].tag_name') || die "can't read the releases of $REPO"
@@ -90,11 +91,10 @@ rm -f "$DMG" "$DMG.sha256"
 # Apple only notarizes apps with the hardened runtime.
 if $REHEARSE; then
   DMG=$OUT/Oxblood-$VERSION-rehearsal.dmg
-  codesign --force --options runtime --sign - "$APP"
+  scripts/sign.sh "$APP" --options runtime --sign -
 else
-  codesign --force --options runtime --timestamp --sign "$ID" "$APP"
+  scripts/sign.sh "$APP" --options runtime --timestamp --sign "$ID"
 fi
-codesign --verify --strict --verbose=2 "$APP"
 if ! $REHEARSE; then
   codesign --verify --strict -R "=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists \
       and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = $TEAM" "$APP" ||
@@ -118,7 +118,9 @@ say "Making the DMG"
 mkdir "$TMP/files" "$TMP/mount"
 ditto "$APP" "$TMP/files/Oxblood.app"
 ln -s /Applications "$TMP/files/Applications"
-hdiutil create -quiet -ov -volname Oxblood -fs HFS+ -format UDZO -srcfolder "$TMP/files" "$DMG"
+# On macOS 27, every other HFS+ image comes out corrupt, and hdiutil calls it a success.
+hdiutil create -quiet -ov -volname Oxblood -fs APFS -format UDZO -srcfolder "$TMP/files" "$DMG"
+hdiutil verify -quiet "$DMG" || die "macOS made a corrupt DMG. Try again"
 if ! $REHEARSE; then codesign --timestamp --sign "$ID" "$DMG"; fi
 
 # What people will copy out of it has to be intact.
@@ -126,7 +128,22 @@ hdiutil attach -quiet -readonly -nobrowse -mountpoint "$TMP/mount" "$DMG"
 codesign --verify --strict "$TMP/mount/Oxblood.app" || die "the app inside the DMG has a broken signature"
 hdiutil detach -quiet "$TMP/mount"
 
+# The feed has the DMG's signature, so it's made last. Stapling changes the DMG.
+feed() {
+  [[ -s assets/sparkle-public-key.txt ]] || { echo "No assets/sparkle-public-key.txt, so no appcast.xml"; return; }
+  [[ $("$(scripts/sparkle.sh)/bin/generate_keys" --account dev.oxblood.app -p) == "$(tr -d '[:space:]' < assets/sparkle-public-key.txt)" ]] ||
+    die "the key in your keychain isn't the one the app trusts. See scripts/release-key.sh"
+  scripts/appcast.sh "$DMG" "$APP" "https://github.com/eliottwantz/Oxblood/releases/download/$TAG/${DMG##*/}" > "$TMP/appcast.xml"
+  local sum
+  sum=$(sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p' "$TMP/appcast.xml")
+  "$(scripts/sparkle.sh)/bin/sign_update" --account dev.oxblood.app --verify "$DMG" "$sum" || die "the update's signature is wrong"
+  xmllint --noout "$TMP/appcast.xml"
+  mv "$TMP/appcast.xml" "$OUT/appcast.xml"
+}
+rm -f "$OUT/appcast.xml"
+
 if $REHEARSE; then
+  feed
   DONE=true
   say "Rehearsal done: $DMG. Don't share it: other Macs will block it."
   exit 0
@@ -138,11 +155,13 @@ xcrun stapler staple "$DMG"
 xcrun stapler validate "$DMG"
 spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
 (cd "$OUT" && shasum -a 256 "${DMG##*/}" > "${DMG##*/}.sha256")
+feed
 DONE=true
 say "Ready to share: $DMG"
 
 if $DRAFT; then
   say "Uploading a draft release"
-  gh release create "$TAG" "$DMG" "$DMG.sha256" --repo "$REPO" --draft --target "$COMMIT" --title "Oxblood $VERSION" --generate-notes
+  # Copies of the app look for appcast.xml in the latest release.
+  gh release create "$TAG" "$DMG" "$DMG.sha256" "$OUT/appcast.xml" --repo "$REPO" --draft --target "$COMMIT" --title "Oxblood $VERSION" --generate-notes
   echo "Read it over and publish it there. That also creates the $TAG tag."
 fi

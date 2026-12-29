@@ -12,6 +12,8 @@ case "${1:-}" in
   *) echo "usage: scripts/package.sh [--install | --out DIR]" >&2; exit 2 ;;
 esac
 APP=$OUT/Oxblood.app
+FEED=https://github.com/eliottwantz/Oxblood/releases/latest/download/appcast.xml
+KEY_FILE=assets/sparkle-public-key.txt
 BIN=$OUT/oxblood
 VERSION=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
 grep -q "^pub const VERSION: str = \"$VERSION\"" src/account.blood || { echo "package: VERSION in src/account.blood isn't $VERSION, the one in package.blood" >&2; exit 1; }
@@ -28,12 +30,23 @@ if [[ ! -f assets/icon.icns ]]; then
   iconutil -c icns "$set_dir" -o assets/icon.icns
 fi
 
+SPARKLE=$(scripts/sparkle.sh)
 blood build --release -o "$BIN"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN" "$APP/Contents/MacOS/Oxblood"
 cp assets/icon.icns "$APP/Contents/Resources/icon.icns"
 cp assets/pierre-icons/LICENSE.md "$APP/Contents/Resources/pierre-icons-license.md"
+# Sparkle installs updates. Its helpers for sandboxed apps, and what's only for building with it, stay out.
+FRAMEWORK=$APP/Contents/Frameworks/Sparkle.framework
+ditto "$SPARKLE/Sparkle.framework" "$FRAMEWORK"
+rm -rf "$FRAMEWORK"/{XPCServices,Headers,PrivateHeaders,Modules} "$FRAMEWORK"/Versions/B/{XPCServices,Headers,PrivateHeaders,Modules}
+cp "$SPARKLE/LICENSE" "$APP/Contents/Resources/sparkle-license.txt"
+# Without a key to check updates with, the app only tells about them. See scripts/release-key.sh.
+UPDATES=
+if [[ -s $KEY_FILE ]]; then
+  UPDATES="<key>SUFeedURL</key><string>$FEED</string><key>SUPublicEDKey</key><string>$(tr -d '[:space:]' < "$KEY_FILE")</string>"
+fi
 MIN=$(otool -l "$BIN" | awk '/minos/ {print $2; exit}')
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -49,13 +62,19 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>$MIN</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>dev.oxblood.app</string>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>CFBundleURLSchemes</key><array><string>oxblood</string></array>
+  </dict></array>
+  <key>SUEnableAutomaticChecks</key><false/>
+  $UPDATES
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
 </dict></plist>
 PLIST
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
-codesign --force --sign - "$APP"
-codesign --verify --strict "$APP"
+scripts/sign.sh "$APP" --sign -
 echo "Built $APP"
 if $INSTALL; then
   rm -rf /Applications/Oxblood.app

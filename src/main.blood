@@ -147,6 +147,7 @@ priv fn step(
         .MarkDown { doc, at, clicks, extend } => s.mark_down(doc, at, clicks, extend) { t, f => text_width(host, t, f) }
         .MarkMove(x, y) => s.mark_move((x, y)) { t, f => text_width(host, t, f) }
         .SelectAll if s.has_mark() => s.mark_all() { t, f => text_width(host, t, f) }
+        .Install => if oxblood.Mac.update() == 0 { oxblood.update(mut s, .OpenUrl(if s.update is .Some(n) { n.url.clone() } else { oxblood.RELEASES_URL }), mut cmds) }
         .CopyPicked => {
             let text = s.picked_text()
             if text.is_empty() { return }
@@ -223,6 +224,7 @@ pub fn main() -> u8 {
         // Shots draw GitHub's pages, not the app's own news.
         if !shots.is_empty() { s.prefs.updates = false; s.prefs.look = if args.len() > 3 { args[3].clone() } else { "dark" } }
         let news = if shots.is_empty() { oxblood.Mac.start() } else { -1 }
+        if news >= 0 { s.can_install = oxblood.Mac.can_update() == 1 }
         if news >= 0 { s.mac_light = oxblood.Mac.light() == 1; s.notes_state = oxblood.NotesState.of(oxblood.Mac.notes()) }
         if !path.is_empty() { s.book = oxblood.load_drafts(if std.sys.Fs.exists(path) ?? false { path } else { oxblood.old_drafts_path() }) }
         let prefs = if shots.is_empty() { oxblood.prefs_path() } else { "" }

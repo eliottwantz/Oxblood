@@ -53,3 +53,25 @@ test "light colors turn dark ones around, and follow the setting or the Mac" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(s, mut v); assert in_light(v) && rgb(v, BG) == ui.Color.from_rgb(0xFFFFFF, 1.0) })
 }
+
+test "oxblood:// links lead where the github.com ones do" {
+    let pr = Place.Pr(PrRef { repo: "o/r", number: 12 })
+    for l in ["oxblood://github.com/o/r/pull/12", "oxblood://o/r/pull/12", "oxblood://o/r#12", "oxblood:o/r#12", "Oxblood://www.GitHub.com/o/r/pull/12/files", "oxblood://https://github.com/o/r/pull/12"] { assert app_link(l) == .Some(pr.clone()) }
+    assert app_link("oxblood://o/r") == .Some(repo_place("o/r", .Overview)) && app_link("oxblood://o/r/releases") == .Some(repo_place("o/r", .Releases))
+    assert app_link("oxblood://") == .Some(Place.Home) && app_link("oxblood://github.com") == .Some(Place.Home)
+    assert app_link("oxblood://o/r/issues/3") is .None && app_link("https://github.com/o/r") is .None && app_link("oxblood://../../etc") is .None
+    let s = State {}
+    send(mut s, [.OpenNote("oxblood://o/r#12")])
+    assert s.here() == pr
+    send(mut s, [.OpenNote("oxblood://nothing")])
+    assert s.here() == pr && s.notice == "Oxblood has no page for that link"
+}
+
+test "a copy that can install updates offers to, and any other leads to the download" {
+    let s = State {}
+    assert !labels(s.commands()).contains("Check for a new version")
+    s.can_install = true
+    assert find_cmd(s.commands(), "Check for a new version") is .Install
+    s.update = .Some(NewVersion { name: "9.0.0", url: "https://github.com/x" })
+    assert find_cmd(s.commands(), "Install Oxblood 9.0.0") is .Install
+}

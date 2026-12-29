@@ -17,7 +17,7 @@ uint32_t ox_in_front(void);
 uint32_t ox_notes(void);
 /// Shows a notification, asking you first the first time. One with the same `link` is replaced.
 void ox_note(const uint8_t *title, size_t title_n, const uint8_t *body, size_t body_n, const uint8_t *link, size_t link_n);
-/// The link of the notification you clicked, or 0 bytes. Taking it forgets it.
+/// The link of the notification you clicked, or the oxblood:// one that was opened, or 0 bytes. Taking it forgets it.
 size_t ox_clicked(uint8_t *out, size_t cap);
 
 /// Asks which images and videos to attach. The answer is news.
@@ -26,3 +26,8 @@ void ox_choose(void);
 uint32_t ox_paste(void);
 /// The next file you chose, pasted or dropped on the window, or 0 bytes. Taking it forgets it.
 size_t ox_file(uint8_t *out, size_t cap);
+
+/// This copy of the app can replace itself with a newer one.
+uint32_t ox_can_update(void);
+/// Looks for a newer one and, once you agree, installs it, in Sparkle's own window. 0 when it can't.
+uint32_t ox_update(void);

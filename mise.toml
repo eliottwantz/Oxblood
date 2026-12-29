@@ -53,6 +53,10 @@ arg "<part>" help="Which part of the version to raise" {
 '''
 run = "scripts/bump.sh ${usage_part?}"
 
+[tasks."release:key"]
+description = "Make the key that updates are signed with, once, and keep its private half in your keychain"
+run = "scripts/release-key.sh"
+
 [tasks.release]
 description = "Make the signed and notarized DMG in build/release"
 run = "scripts/release.sh"

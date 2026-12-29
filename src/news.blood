@@ -14,6 +14,8 @@ pub extern service Mac {
     fn choose() = "ox_choose"
     fn paste() -> u32 = "ox_paste"
     fn file(mut out: [u8]) -> u64 = "ox_file"
+    fn can_update() -> u32 = "ox_can_update"
+    fn update() -> u32 = "ox_update"
 }
 
 /// One notification. `link` is the page a click on it opens.
@@ -91,7 +93,27 @@ priv fn join_names(all: Vec<str>) -> str {
     out
 }
 
-/// A click on a notification: goes to its page.
+const SCHEME: str = "oxblood:"
+
+/// The page of an `oxblood://` link: what follows is a github.com address with or without its
+/// `github.com`, or `owner/repo#12`.
+pub fn app_link(link: str) -> Option<Place> {
+    if !link.lower().starts_with(SCHEME) { return .None }
+    let rest = link[SCHEME.len()..].clone()
+    while rest.starts_with("/") { rest = rest[1..].clone() }
+    if rest.lower().starts_with("https://") { rest = rest[8..].clone() }
+    if rest.lower().starts_with("www.") { rest = rest[4..].clone() }
+    if rest.lower().starts_with("github.com") { rest = rest[10..].clone(); while rest.starts_with("/") { rest = rest[1..].clone() } }
+    if rest.is_empty() { return .Some(.Home) }
+    if parse_ref(rest) is .Some(pr) { return .Some(.Pr(pr.clone())) }
+    parse_place("https://github.com/$rest")
+}
+
+/// A click on a notification, or on an `oxblood://` link anywhere on the Mac: goes to its page.
 pub fn State.open_note(mut s: State, link: str) {
+    if link.lower().starts_with(SCHEME) {
+        if app_link(link) is .Some(p) { let _ = s.visit(p, true) } else { s.notice = "Oxblood has no page for that link" }
+        return
+    }
     if parse_place(link) is .Some(p) { let _ = s.visit(p, true) } else if link == "https://github.com" { let _ = s.visit(.Home, true) }
 }

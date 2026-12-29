@@ -11,7 +11,10 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
   or drop them on the window. They show as previews while you write. See its commits one by one, only what's new since
   you last reviewed it, and who reviews it, and ask someone to. Merge, make it a draft, close it or reopen it. A pull request in a GitHub
   stack shows the whole stack, and merging it takes the open ones below it along. Large diffs load when
-  you ask for them. Unsent comments are kept on disk until you send or delete them.
+  you ask for them. What checks say about a line shows under it, and changed images show before and after.
+  Edit, delete and react to comments, edit the title, set labels and assignees, and step through the conversations
+  that are still open. A branch that's behind can be updated, the merge commit's message edited, and the branch deleted
+  once it's merged. Open a new pull request from a comparison. Unsent comments are kept on disk until you send or delete them.
   The ones you've opened are kept on disk, so they open at once and catch up with GitHub a moment later.
 - **Repositories.** Overview has the whole README, the newest commit with how its checks went, and beside
   them what there is to know: topics, stars, license, latest release, contributors and languages. Code is
@@ -29,6 +32,11 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
   cancel it. A check on a pull request opens its run. The bell on a run that's going on tells you when it ends.
 - **Releases and tags.** One list, newest first, with the tags that aren't releases among those that are.
   Read the notes, download the files in your browser, or browse the code as it was.
+
+`oxblood://` links open a page from anywhere on the Mac: `oxblood://owner/repo#12`, or any github.com address after
+`oxblood://`, like `oxblood://github.com/owner/repo/pull/12`. They only open pages.
+
+When a new version is out, the sidebar says so, and **Install** downloads it, checks its signature and reopens the app.
 
 A notification tells you when someone asks for your review. Clicking one opens its page. The app has to be
 open for them, and macOS asks for your permission at the first one.
@@ -64,7 +72,7 @@ Everywhere:
 | `⌘F` | Find text in the open diff, file or log. Anywhere else, search pull requests. |
 | `⌘G` / `⇧⌘G` | Next or previous one found. In a diff it goes on in the other files. |
 | `⇧⌘F` | Search pull requests while a diff, file or log is open |
-| Drag over code or a log | Select text. `⌘C` copies it and `⌘A` selects all. Double-click picks a word. |
+| Drag over code, a log, a description or a comment | Select text. `⌘C` copies it and `⌘A` selects all. Double-click picks a word, and in a description or comment a triple-click picks the paragraph. |
 | `⌘[` / `⌘]` | Back or forward |
 | `⌘0` | All repositories, like the house button in the title bar |
 | `⌘B` | Show or hide the sidebar |
@@ -83,6 +91,7 @@ In a repository or a run:
 | `⌘D` | Pin or unpin the repository |
 | `T` | Go to a file, like `⌘P` |
 | `⇧⌘E` | Show or hide the file tree beside a file |
+| `C` | Start a new pull request, from Pull requests |
 | `H` | Show the open file's history |
 | `A` | Show or hide who last changed each line of the file |
 | `X` | Compare branches or tags, from Code or Commits |
@@ -109,6 +118,7 @@ In a comparison:
 | `X` | Swap the two |
 | `N` | Show the commits or the changed files |
 | `J` / `K` | Next or previous file |
+| `P` | Create a pull request from it, or open the one it has |
 | `Esc` | Close the comparison, back to the page you opened it from |
 
 In a pull request:
@@ -130,7 +140,9 @@ In a pull request:
 | `⌘G` | Suggest a change, while writing a comment on new lines |
 | `N` | Show only what's new since your review, or all changes |
 | `C` | Write a comment on the whole pull request |
-| `E` | Edit the description |
+| `E` / `⇧E` | Edit the description or the title |
+| `U` / `⇧U` | Go to the next or previous open conversation |
+| `L` / `⇧A` | Set labels, or who it's assigned to |
 | `⇧⌘A` | Attach images or videos, while writing. `⌘V` pastes them, and dropping them works too. |
 | `A` | Ask someone to review |
 | `⌘1` / `⌘2` / `⌘3` | Overview, Files or Commits |
@@ -144,7 +156,7 @@ GitHub link opens that page.
 ## Work on it
 
 ```sh
-mise run dev                      # builds and opens the app; add owner/repo#12 to open a page
+mise run app:dev                  # builds and opens the app; add owner/repo#12 to open a page
 mise run verify                   # check, test and lint
 mise run test -k tags             # only the tests with that in their name
 mise run shots 'owner/repo#12'    # draws the main screens to PNG files, sends nothing
@@ -167,11 +179,16 @@ logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code 
 `compare.blood` compares two branches or tags, and `blame.blood` shows who last changed each line.
 `split.blood` holds side-by-side diffs, hidden whitespace and suggested changes.
 `attach.blood` uploads what you attach and keeps its place in the text.
+`rest.blood` loads what doesn't fit GitHub's first answer. `said.blood` edits, deletes and reacts to comments, `land.blood`
+updates, words and cleans up a merge, `meta.blood` holds labels and assignees, and `create.blood` makes pull requests.
+`hints.blood` shows checks' messages in the diff and `images.blood` changed images.
+`lay.blood` works out where each line of Markdown goes, `pictures.blood` its pictures, and `mark.blood` selects text in it.
 `news.blood` decides what's worth a notification, and `mac/oxblood_mac.m` shows it.
 `theme.blood` holds the colors: each is written as its dark one, and `rgb(v, …)` turns it light when needed.
 `tip.blood` the labels on buttons, `side_view.blood` the sidebar and `settings_view.blood` the settings, which
 `settings.blood` holds.
-`account.blood` helps with signing in and looks for newer versions.
+`account.blood` helps with signing in and looks for newer versions. [Sparkle](https://sparkle-project.org) installs them:
+`scripts/sparkle.sh` downloads it when the app is packaged, so `app:dev` has no Install button.
 `cache.blood` keeps answers and avatars in `~/Library/Caches/Oxblood`, for a month and up to 300 MB. It's safe to
 delete.
 
@@ -189,6 +206,10 @@ Once per Mac, with a paid Apple Developer account:
 2. Save a login for Apple's notary service, using an [app-specific password](https://support.apple.com/102654):
    `xcrun notarytool store-credentials notary-profile`
 
+Then once for the app, run `mise run release:key` and commit `assets/sparkle-public-key.txt`. This makes the key that
+updates are signed with. Its private half stays in your keychain; back it up the way the script says. Do this
+before the first release, because a copy released without it can't install updates.
+
 To sign with another team, set `OXBLOOD_TEAM_ID`.
 
 For each release, raise the version with `mise run bump patch` (or `minor`, `major`), commit, and push if you want the
@@ -200,6 +221,9 @@ mise run release            # builds build/release/Oxblood-VERSION.dmg
 mise run release:draft      # also uploads it to a draft release on GitHub, for you to publish
 ```
 
+The draft also has `appcast.xml`, which tells copies of the app about the version. They see it once you publish the
+release, as long as it's the latest one.
+
 People who use the app need `gh`, signed in.
 
 ## Limits
@@ -210,14 +234,14 @@ People who use the app need `gh`, signed in.
 - A suggested change can be read and written, but not applied: GitHub's API has no way to.
 - Attachments need write access to the repository, and only images (up to 10 MB) and videos (up to 100 MB) work.
   That's GitHub's rule for `gh`. An uploaded file stays on GitHub even if you don't send the comment.
-- Conversations, reviews and viewed marks load one page each: 60 to 100, depending on the kind.
 - GitHub sends no full diff past 20,000 lines or 300 files, so a large file in a pull request that size
   can't be loaded.
-- Merging can't bypass branch rules or edit the commit message.
-- Text can be selected in diffs, files and logs, but not in descriptions and comments. The right-click menu
-  copies a whole comment. Diffs don't show images.
+- Merging can't bypass branch rules or wait for checks.
+- Selecting text stays within one description or comment, and doesn't scroll the page along.
 - VoiceOver doesn't see the comment boxes as text fields. Blood's UI package has no way to say so yet.
 
 ## Credits
+
+Updates are installed by [Sparkle](https://sparkle-project.org), under its [license](https://github.com/sparkle-project/Sparkle/blob/2.x/LICENSE).
 
 The file icons are [Pierre's](https://github.com/pierrecomputer/vscode-icons), under the [MIT License](assets/pierre-icons/LICENSE.md).

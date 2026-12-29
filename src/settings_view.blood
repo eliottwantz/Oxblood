@@ -88,7 +88,7 @@ pub fn settings_page(s: State, mut v: ui.View<Msg>) {
             }
             rule(mut v, "r9")
             setting(mut v, "update", "Tell me about new versions", if s.update is .Some(n) { "This is Oxblood $VERSION, and ${n.name} is out." } else { "This is Oxblood $VERSION." }) { mut v =>
-                if s.update is .Some(n) { push(mut v, "get", "Get it", .Soft, true, .OpenUrl(n.url.clone())) }
+                if s.update is .Some(n) { get_button(s, n, mut v) } else if s.can_install { push(mut v, "look", "Check now", .Soft, true, .Install) }
                 toggle(mut v, "Tell me about new versions", p.updates, .Pref(.Updates))
             }
         }

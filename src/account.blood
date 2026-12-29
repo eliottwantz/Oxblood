@@ -55,6 +55,7 @@ pub struct NewVersion { pub name: str, pub url: str }
 @derive(std.Json) priv struct Latest { pub tag_name: str = "", pub html_url: str = "" }
 
 const HOME_REPO: str = "eliottwantz/Oxblood"
+pub const RELEASES_URL: str = "https://github.com/$HOME_REPO/releases"
 const UPDATE_EVERY_S: i64 = 6 * 3600
 
 pub fn update_job() -> Job { Job { call: .Update, seq: 0, args: ["api", "repos/$HOME_REPO/releases/latest"] } }
@@ -100,14 +101,17 @@ pub fn State.news_of_app(s: State) -> Option<NewVersion> {
     if s.prefs.updates && s.prefs.skipped != n.name { .Some(n.clone()) } else { .None }
 }
 
+/// Installs it, or opens its page when this copy of the app can't do that.
+pub fn get_button(s: State, n: NewVersion, mut v: ui.View<Msg>) { if s.can_install { push(mut v, "get", "Install", .Soft, true, .Install) } else { push(mut v, "get", "Get it", .Soft, true, .OpenUrl(n.url.clone())) } }
+
 /// At the foot of the sidebar.
-pub fn update_row(n: NewVersion, mut v: ui.View<Msg>) {
+pub fn update_row(s: State, n: NewVersion, mut v: ui.View<Msg>) {
     rule(mut v, "ur")
     v.row("update", ui.Box { h: .Fixed(46.0), gap: 6.0, align: .Center, pad: ui.Insets { left: 16.0, right: 8.0 } }) { mut v =>
         v.system_symbol("i", "arrow.down.circle.fill", 17.0, 14.0, 2, .Color { color: rgb(v, GREEN) })
         say(mut v, "t", "Oxblood ${n.name} is out", 12.5, ui.FACE_MEDIUM, TEXT)
         v.space()
-        push(mut v, "get", "Get it", .Soft, true, .OpenUrl(n.url.clone()))
+        get_button(s, n, mut v)
         symbol_button(mut v, "no", "xmark", "Not this version", true, .Pref(.Skip(n.name.clone())))
     }
 }

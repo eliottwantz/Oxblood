@@ -146,6 +146,8 @@ pub enum Msg {
     MarkDown { doc: MarkDoc, at: (f32, f32), clicks: u32, extend: bool }
     MarkMove(f32, f32)
     MarkUp
+    /// Looks for a newer version, and installs it.
+    Install
     SelectAll
     CopyPicked
     /// Finds text in the open diff, file or log.
@@ -342,6 +344,8 @@ pub struct State {
     pub grab: Option<Grab> = .None
     /// Selected text of a description or comment.
     pub mark: Option<Mark> = .None
+    /// This copy of the app can install a newer one itself.
+    pub can_install: bool = false
     pub find: Option<Find> = .None
 
     pub target: Option<Target> = .None
@@ -1286,7 +1290,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .SelectAll => s.select_all()
         // The clipboard is `main`'s.
         .CopyPicked => {}
-        .MarkDown { .. } | .MarkMove(_, _) => {}
+        .MarkDown { .. } | .MarkMove(_, _) | .Install => {}
         .MarkUp => s.mark_up()
         .FindText => { s.open_find(); if s.find is .Some(_) { cmds.focus(find_id()) } }
         .FindQuery(q) => s.find_query(q)
