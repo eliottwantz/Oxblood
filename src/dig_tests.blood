@@ -50,6 +50,8 @@ test "the menu bar has what the page offers, and nothing twice" {
     for x in m { assert x.1.is_empty() || !x.1[0].gap; for c in x.1 { assert !names.contains(c.label); names.push(c.label.clone()) } }
     let text = s.write_bar()
     assert text.starts_with("=update\t117\t3\n=settings\t44\t1\nGo\n0\t0\t") && text.contains("\t99\t0\tNew pull request\n") && s.bar.len() == names.len()
+    // Without a pull request, that menu still says what it's for.
+    assert text.contains("\nPull Request\n-\t0\t114\t0\tFinish your review\n") && !text.contains("\nRepository\n-")
     let cmds = ui.Cmds.new<Msg>()
     s.reviewing = true
     assert s.write_bar().contains("\nGo\n-\t")

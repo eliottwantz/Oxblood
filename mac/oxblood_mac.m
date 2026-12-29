@@ -153,8 +153,6 @@ static void fill_menus(void) {
         item.enabled = ![f[0] isEqualToString:@"-"];
         [menu addItem:item];
     }
-    // One without a pull request or a repository has nothing to offer.
-    for (NSMenuItem *top in bar.itemArray) if ([top.submenu isKindOfClass:OxMenu.class]) top.enabled = top.submenu.numberOfItems > 0;
 }
 
 // Outside of an app bundle, asking for the center ends the program.

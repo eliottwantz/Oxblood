@@ -60,6 +60,26 @@ pub fn State.bar_menus(s: State) -> Vec<(str, Vec<Cmd>)> {
     [("Go", shelved(go)), ("Pull Request", shelved(pull)), ("Repository", shelved(repo))]
 }
 
+priv fn State.gray(s: State, label: str, id: str, gap: bool) -> Cmd { Cmd { label: label.clone(), key: s.key(id), msg: .Tick, gap } }
+
+/// What a menu shows in gray while no pull request or repository is open, so that it says what it's for.
+priv fn State.resting(s: State, menu: str) -> Vec<Cmd> {
+    match menu {
+        "Pull Request" => [
+            s.gray("Finish your review", "review", false), s.gray("Merge", "merge", false), s.gray("Write a comment", "comment", false), s.gray("Edit the description", "body", false), s.gray("Edit the title", "title", false)
+            s.gray("Ask someone to review", "reviewers", true), s.gray("Edit labels", "labels", false), s.gray("Assign someone", "assign", false)
+            s.gray("Copy link", "copy_link", true), s.gray("Copy link as Markdown", "copy_md", false), s.gray("Copy branch name", "copy_branch", false)
+            s.gray("Open on GitHub", "github", true)
+        ]
+        "Repository" => [
+            s.gray("New pull request", "new_pr", false), s.gray("Compare branches or tags", "compare", false)
+            s.gray("Switch branch or tag", "rev", true), s.gray("Pin repository", "pin", true)
+            s.gray("Copy link", "copy_link", true), s.gray("Copy gh clone command", "", false), s.gray("Open on GitHub", "github", true)
+        ]
+        _ => []
+    }
+}
+
 /// A key and its modifiers as `mac/oxblood_mac.m` reads them, with a tab between.
 priv fn menu_key(k: Option<(ui.KeyIn, ui.Mods)>) -> str {
     let .Some(x) = k else { return "0\t0" }
@@ -67,6 +87,9 @@ priv fn menu_key(k: Option<(ui.KeyIn, ui.Mods)>) -> str {
     let bits: u64 = (if x.1.cmd { 1 } else { 0 }) + (if x.1.shift { 2 } else { 0 }) + (if x.1.opt { 4 } else { 0 }) + (if x.1.ctrl { 8 } else { 0 })
     "$code\t$bits"
 }
+
+/// One item. A `number` of "-" is one that can't be chosen now.
+priv fn bar_line(number: str, c: Cmd) -> str { "$number\t${if c.gap { "1" } else { "0" }}\t${menu_key(c.key)}\t${c.label.replace("\n", " ").replace("\t", " ")}\n" }
 
 /// Writes the menus down for `mac/oxblood_mac.m`, and keeps what each item does. A line is a menu's
 /// title, or an item's number, line above, key, modifiers and label, with tabs between. The two at the start are the keys of
@@ -78,8 +101,9 @@ pub fn State.write_bar(mut s: State) -> str {
     let does: Vec<Msg> = []
     for m in s.bar_menus() {
         out.push("${m.0}\n")
+        for c in s.resting(m.0) { if m.1.is_empty() { out.push(bar_line("-", c)) } }
         for c in m.1 {
-            out.push("${if rest { "-" } else { "${does.len()}" }}\t${if c.gap { "1" } else { "0" }}\t${menu_key(c.key)}\t${c.label.replace("\n", " ").replace("\t", " ")}\n")
+            out.push(bar_line(if rest { "-" } else { "${does.len()}" }, c))
             does.push(c.msg.clone())
         }
     }
