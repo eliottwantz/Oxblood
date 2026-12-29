@@ -1,0 +1,61 @@
+/// Random texts through everything that reads what GitHub sends. A slice in the middle of a letter ends the app,
+/// so these only have to get to the end.
+namespace oxblood
+
+/// Up to 12 pieces of text in a row that start, end or break something. The same `seed` gives the same text.
+priv fn jumble(mut seed: u64) -> str {
+    let bits: [str; 48] = [
+        "<!--", "-->", "<", ">", "`", "``", "```", "\n", "\n\n", "é", "🎉", "›", "\u{a0}", " ", "- ", "- [x] "
+        "# ", "[", "]", "](", ")", "![", "<img src=\"", "\"", "<b>", "</b>", "<br>", "&", ":", ":tada:", "@", "#12"
+        "https://x.y/é", "**", "_", "~~", "|", "\\", "> [!NOTE]", "a", "word", "<é", "]: ", "[^1]", ASSETS, "\t", "@@ -1 +1 @@", "\n1. "
+    ]
+    let out: str = ""
+    for _i in 0..1 + roll(mut seed) % 12 { out.push(bits[roll(mut seed) % 48]) }
+    out
+}
+
+priv fn roll(mut seed: u64) -> u64 {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    seed / 65536
+}
+
+test "random comments can be read" {
+    let seed: u64 = 7
+    for _i in 0..8000 {
+        let t = jumble(mut seed)
+        read_all(t)
+        assert plain_body(t) == plain_body(t).trim()
+        let _ = unlink(t)
+        let _ = inline_refs(t)
+        let _ = asset_in(t)
+    }
+}
+
+test "random diffs, logs and files can be read" {
+    let seed: u64 = 11
+    for _i in 0..8000 {
+        let (a, b) = (jumble(mut seed), jumble(mut seed))
+        assert parse_patch("@@ -1,2 +1,2 @@ $b\n-$a\n+$b", "blood").len() >= 3
+        let _ = split_diff("diff --git a/$a b/$a\n--- $a\n+++ $b\n@@ -1 +1 @@\n-$a")
+        let _ = log_doc("2026-12-27T17:12:56.9837757Z $a\n$b", "x")
+        let _ = places(a, b)
+    }
+}
+
+test "random links and addresses can be read" {
+    let seed: u64 = 12
+    for _i in 0..8000 {
+        let t = jumble(mut seed)
+        assert is_repo((parse_ref(t) ?? PrRef { repo: "a/b", number: 1 }).repo)
+        let _ = parse_place(t)
+        let _ = parse_place("https://github.com/$t/b/$t")
+        let _ = app_link("oxblood://$t")
+        let _ = path_from("a/é", t)
+        let _ = next_page(t)
+        let _ = file_rank(t, "é")
+    }
+}
+
+test "a name can start with any letter" {
+    for (name, letter) in [("", "?"), ("ann", "a"), ("Émile", "É"), ("李", "李"), ("🎉!", "🎉")] { assert first_letter(name) == letter }
+}

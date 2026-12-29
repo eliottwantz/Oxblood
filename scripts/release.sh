@@ -59,6 +59,8 @@ if $DRAFT; then
   for tool in packslip zstd; do command -v "$tool" >/dev/null || die "$tool isn't installed. Get it with: mise use -g $tool"; done
   [[ $KEY_COMMAND != op\ * ]] || command -v op >/dev/null || die "1Password's op isn't installed, and it has the update key"
   grep -qE "^## \[?$VERSION\]?( |$)" CHANGELOG.md 2>/dev/null || die "CHANGELOG.md has no notes for $VERSION. Draft them with: mise run notes"
+  # Oxblood 0.2.0 and older close when they show notes with this in them, and an update shows the notes of every version since.
+  ! grep -qF -e '<!--' CHANGELOG.md || die "CHANGELOG.md has the start of an HTML comment, which closes Oxblood 0.2.0 and older. Say it in words"
   gh api "repos/$REPO/commits/$COMMIT" --silent 2>/dev/null || die "push commit ${COMMIT:0:12} to $REPO first"
   # Lists drafts too, which looking a release up by its tag wouldn't find.
   TAGS=$(gh api --paginate "repos/$REPO/releases" --jq '.[].tag_name') || die "can't read the releases of $REPO"

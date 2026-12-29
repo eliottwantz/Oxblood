@@ -25,7 +25,10 @@ pub struct Line {
 }
 
 /// A line as it is in the file, from the patch's own `raw` lines. The parsed one has its tabs expanded.
-pub fn raw_line(raw: Vec<str>, l: Line) -> str { if l.extra { l.raw.clone() } else if l.src < raw.len() && raw[l.src].len() > 0 { raw[l.src][1..].clone() } else { l.text.clone() } }
+pub fn raw_line(raw: Vec<str>, l: Line) -> str { if l.extra { l.raw.clone() } else if l.src < raw.len() && raw[l.src].len() > 0 { without_sign(raw[l.src]) } else { l.text.clone() } }
+
+/// A patch's line without the sign in front.
+priv fn without_sign(l: str) -> str { if l.starts_with(" ") || l.starts_with("+") || l.starts_with("-") { l[1..].clone() } else { l.clone() } }
 
 /// The line is the one with this number on this side.
 pub fn Line.holds(l: Line, side: Side, n: u64) -> bool {
@@ -228,7 +231,7 @@ pub fn parse_patch(patch: str, lang: str) -> Vec<Line> {
         } else if sign == '\\' {
             out.push(Line { kind: .Meta, src, text: "No newline at end of file" })
         } else {
-            let text = expand_tabs(patch[std.num.min(at + 1, end)..end].clone())
+            let text = expand_tabs(without_sign(patch[at..end].clone()))
             let spans: Vec<syntax.Span> = []
             if sign == '-' {
                 syntax.lex_line(mut lex_old, text, mut spans)
@@ -258,7 +261,7 @@ pub fn parse_patch(patch: str, lang: str) -> Vec<Line> {
 /// bytes in octal.
 priv fn diff_path(s: str) -> str {
     let raw = s.trim()
-    if !raw.starts_with("\"") { return if raw.len() > 2 { raw[2..].clone() } else { "" } }
+    if !raw.starts_with("\"") { return without_side(raw) }
     let out: Vec<u8> = []
     let i: u64 = 1
     while i + 1 < raw.len() {
@@ -275,9 +278,11 @@ priv fn diff_path(s: str) -> str {
             out.push(match e { 'n' => 10, 't' => 9, 'r' => 13, _ => e })
         }
     }
-    let path = std.text.from_utf8_lossy(out.view_of())
-    if path.len() > 2 { path[2..].clone() } else { "" }
+    without_side(std.text.from_utf8_lossy(out.view_of()))
 }
+
+/// A path without the `a/` or `b/` in front.
+priv fn without_side(path: str) -> str { if path.starts_with("a/") || path.starts_with("b/") { path[2..].clone() } else { path.clone() } }
 
 /// Splits a whole diff into each file's path and hunks. Files without hunks are left out.
 pub fn split_diff(diff: str) -> Vec<(str, str)> {

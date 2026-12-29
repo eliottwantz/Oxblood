@@ -1,8 +1,13 @@
 # Changelog
 
+## 0.3.1 - 2026-12-29
+
+- Fixed: a commit by someone without a GitHub account, whose name starts with a letter like É, closed the app.
+- Fixed: opening the notes of 0.3.0 in Oxblood 0.2.0 or older closed the app.
+
 ## 0.3.0 - 2026-12-29
 
-- Fixed: a description or comment with a hidden `<!-- -->` note and an emoji or accented letter could close the app.
+- Fixed: a description or comment with a hidden HTML comment and an emoji or accented letter could close the app.
 - Fixed: `⇧E`, `⇧U` and `⇧A` did nothing.
 - Change any shortcut in Settings › Shortcuts, and put one or all of them back.
 - Search a repository's code with `/`. A result opens at its line.
