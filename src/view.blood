@@ -424,7 +424,7 @@ pub fn keycap(c: Cmd, mut v: ui.View<Msg>) {
 }
 
 priv fn pick_hint(from: From) -> str {
-    match from { .All => "Command, pull request or file", .Revs => "Branch or tag", .Files => "File", .Flows => "Workflow", .People => "Who should review this", .Labels => "Labels", .Assignees => "Assign to", .Base => "Compare with which branch, tag or commit", .Head => "Compare which branch, tag or commit", .Authors => "Whose pull requests", .Tagged => "Label" }
+    match from { .All => "Command, pull request or file", .Revs => "Branch or tag", .Files => "File", .Flows => "Workflow", .People => "Who should review this", .Labels => "Labels", .Assignees => "Assign to", .Base => "Compare with which branch, tag or commit", .Head => "Compare which branch, tag or commit", .Authors => "Whose pull requests", .Tagged => "Label", .Code => "Search the code" }
 }
 
 priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
@@ -452,7 +452,7 @@ priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
                 rule(mut v, "r")
                 v.col("list", ui.Box { pad: ui.Insets.all(6.0) }) { mut v =>
                     let wait = s.wants_files() && !s.on_diff() && s.page.tree_got.error.is_empty() && ((s.page.tree.is_empty() && !s.page.cut) || s.page.tree_got.busy)
-                    if picks.is_empty() { v.row("no", ui.Box { h: .Fixed(PICK_ROW_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say(mut v, "t", if wait { "Loading the files…" } else if (p.from is .People || p.from is .Assignees || p.from is .Authors) && s.people_got.busy { "Loading people…" } else if (p.from is .Labels || p.from is .Tagged) && s.labels_got.busy { "Loading the labels…" } else if (p.from is .Labels || p.from is .Tagged) && p.query.is_empty() { "This repository has no labels" } else if p.from is .People && p.query.is_empty() { "Nobody else here can be asked" } else { "Nothing matches" }, 13.0, ui.FACE_REGULAR, FAINT) } }
+                    if picks.is_empty() { v.row("no", ui.Box { h: .Fixed(PICK_ROW_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v => say(mut v, "t", if p.from is .Code { s.dig_note(p.query) } else if wait { "Loading the files…" } else if (p.from is .People || p.from is .Assignees || p.from is .Authors) && s.people_got.busy { "Loading people…" } else if (p.from is .Labels || p.from is .Tagged) && s.labels_got.busy { "Loading the labels…" } else if (p.from is .Labels || p.from is .Tagged) && p.query.is_empty() { "This repository has no labels" } else if p.from is .People && p.query.is_empty() { "Nobody else here can be asked" } else { "Nothing matches" }, 13.0, ui.FACE_REGULAR, FAINT) } }
                     for i in first..std.num.min(first + PICK_ROWS, picks.len()) {
                         let on = i == p.at
                         let st = v.style(ui.Style { radius: 7.0, pad: ui.Insets.xy(10.0, 0.0), bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.3) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.36) } else { rgb(v, RAISED) }) })
@@ -474,6 +474,10 @@ priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
                 if p.from is .Files && s.page.cut && !s.on_diff() {
                     rule(mut v, "cr")
                     v.row("cut", ui.Box { h: .Fixed(32.0), align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v => say(mut v, "t", "GitHub lists only ${grouped(s.page.part.len())} of this repository's files. The others are in Code.", 12.0, ui.FACE_REGULAR, FAINT) }
+                }
+                if p.from is .Code && picks.len() > 0 {
+                    rule(mut v, "cr")
+                    v.row("cut", ui.Box { h: .Fixed(32.0), align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v => say(mut v, "t", s.dig_foot(), 12.0, ui.FACE_REGULAR, MUTED) }
                 }
                 v.on_input { move ev => if ev.kind is .Wheel { dy, .. } { .Send(.ScrollPicks(dy)) } else { .Pass } }
             }

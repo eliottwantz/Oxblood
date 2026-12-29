@@ -29,7 +29,7 @@ pub struct Picker {
 
 /// What the picker looks through.
 @derive(Copy, Eq, Show)
-pub enum From { All, Revs, Files, Flows, People, Base, Head, Labels, Assignees, Authors, Tagged }
+pub enum From { All, Revs, Files, Flows, People, Base, Head, Labels, Assignees, Authors, Tagged, Code }
 /// Picking one leaves the picker open for more.
 pub fn From.stays(f: From) -> bool { f is .Labels || f is .Assignees }
 
@@ -145,6 +145,14 @@ priv fn viewed_cmd(f: File, move msg: Msg) -> Cmd { Cmd { label: if f.viewed { "
 
 /// What can be done right now, most useful first. Every shortcut but `Space` is one of these.
 pub fn State.commands(s: State) -> Vec<Cmd> {
+    let out = s.pr_cmds()
+    for c in s.page_cmds() { out.push(c.clone()) }
+    for c in s.app_cmds() { out.push(c.clone()) }
+    out
+}
+
+/// Those of the open pull request.
+pub fn State.pr_cmds(s: State) -> Vec<Cmd> {
     let out: Vec<Cmd> = []
     if s.pr is .Some(pr) {
         if s.detail is .Some(d) {
@@ -189,7 +197,12 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
         }
         out.push(Cmd { label: "Go to ${pr.repo}", msg: .Go(repo_place(pr.repo, .Pulls)) })
     }
-    for c in s.page_cmds() { out.push(c.clone()) }
+    out
+}
+
+/// Those that are there on every page.
+pub fn State.app_cmds(s: State) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
     out.push(Cmd { label: "Open on GitHub", key: cmd('o'), msg: .OpenInBrowser })
     out.push(Cmd { label: "Reload", key: cmd('r'), msg: .Reload })
     if s.back.len() > 0 { out.push(Cmd { label: "Back", key: cmd('['), msg: .Back }) }
@@ -209,6 +222,7 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
         out.push(Cmd { label: "Find previous", key: if free { cmd_shift('g') } else { .None }, msg: .FindStep { down: false } })
         out.push(Cmd { label: "Close find", key: if free { .Some((.Escape, ui.Mods {})) } else { .None }, msg: .CloseFind })
     }
+    if !s.here().repo().is_empty() { out.push(Cmd { label: "Search the code", key: plain('/'), msg: .PickIn(.Code) }) }
     out.push(Cmd { label: "Search pull requests", key: if pane is .None { cmd('f') } else { cmd_shift('f') }, msg: .FindPr })
     out.push(Cmd { label: if s.prefs.side_hidden { "Show the sidebar" } else { "Hide the sidebar" }, key: cmd('b'), msg: .Pref(.Side) })
     out.push(Cmd { label: "Refresh the sidebar", msg: .Refresh })

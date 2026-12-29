@@ -6,7 +6,7 @@ namespace oxblood
 @derive(Copy, Eq, Show)
 pub enum Call {
     Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open, Diff, Merge, Status
-    Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar, Picture, Folk, FindFolk, Stir, News, Commits, CommitInfo, CommitFiles, Update
+    Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar, Picture, Folk, FindFolk, Stir, Dig, News, Commits, CommitInfo, CommitFiles, Update
     PrCommits, Since, People, Talk, Ask, Compare, Blame, Watch, Upload, More, Drop, Retitle, Words, Sync, Prune, Labels, Behind, Plan, Create, Hints, Root, Whole
 }
 

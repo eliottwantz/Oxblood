@@ -7,6 +7,10 @@ pub extern service Mac {
     fn start() -> i32 = "ox_start"
     fn drain() = "ox_drain"
     fn wants_update() -> u32 = "ox_wants_update"
+    /// The menus Go, Pull Request and Repository, as `State.write_bar` writes them.
+    fn menus(text: [u8]) = "ox_menus"
+    /// The item you chose, or -1. Taking it forgets it.
+    fn chosen() -> i32 = "ox_chosen"
     fn badge(n: u32) = "ox_badge"
     fn light() -> u32 = "ox_mac_light"
     fn in_front() -> u32 = "ox_in_front"

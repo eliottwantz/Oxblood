@@ -24,6 +24,14 @@ priv fn State.pin_cmd(s: State, repo: str) -> Cmd {
     Cmd { label: if on { "Unpin repository" } else { "Pin repository" }, msg: .Pref(.Pin { repo: repo.clone(), on: !on }) }
 }
 
+/// A repository's pages, and the ways to clone it, from a pull request of it.
+pub fn State.repo_cmds(s: State, repo: str) -> Vec<Cmd> {
+    let out: Vec<Cmd> = [Cmd { key: .None, ..c.clone() } for c in s.tab_cmds(repo)]
+    for c in clone_cmds(repo) { out.push(c.clone()) }
+    out.push(s.pin_cmd(repo))
+    out
+}
+
 /// A link that stays right when the branch moves on: it names the commit.
 priv fn State.blob_url(s: State, path: str, line: u64) -> str {
     let at: str = if s.page.commit is .Some(c) { c.oid.clone() } else { "HEAD" }
@@ -143,6 +151,7 @@ pub fn State.picks_in(s: State, from: From, q: str) -> Vec<Cmd> {
         .Assignees => return s.assignee_picks(q)
         .Authors => return s.author_picks(q)
         .Tagged => return s.sift_labels(q)
+        .Code => return s.dig_picks(q)
         .Base | .Head => return s.compare_picks(from is .Base, q)
         .Revs => {
             let .Repo { name, tab, path, .. } = s.place else { return [] }

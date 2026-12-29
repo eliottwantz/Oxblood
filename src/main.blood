@@ -122,6 +122,8 @@ priv fn page_tour(step: u64, name: str, s: oxblood.State) -> Option<(Vec<oxblood
         21 => .Some(([.PickIn(.Base)], "base"))
         22 => .Some(([.ClosePicker, .Go(oxblood.repo_place(name, .Pulls)), .OnPage(.PullState("MERGED")), .SiftText("fix"), .Sift(oxblood.Sift { text: "fix" }), .PickIn(.Tagged)], "labels"))
         23 => .Some(([.RunPick(.Some(1))], "sifted"))
+        24 => .Some(([.PickIn(.Code), .PickQuery("main"), .RunPick(.None)], "dig"))
+        25 => .Some(([.RunPick(.Some(2))], "dug"))
         _ => .None
     }
 }
@@ -145,6 +147,8 @@ priv fn step(
     mut s: oxblood.State, move msg: oxblood.Msg, mut cmds: ui.Cmds<oxblood.Msg>, host: u64
     jobs: std.sync.Channel<oxblood.Job>, looks: std.sync.Channel<oxblood.Job>, answers: std.sync.Channel<oxblood.Answer>, path: str, prefs: str, cache: str
 ) needs { std.sys.Clock, std.sys.Fs, ui.WindowHost, oxblood.Mac } {
+    // The mouse alone changes nothing in the menus.
+    let idle = msg is .Point { .. } || msg is .Unpoint { .. } || msg is .ShowTip(_) || msg is .Hover(_) || msg is .Wheel(_) || msg is .MarkMove(_, _) || msg is .Stretch { .. } || msg is .Drag { .. }
     match move msg {
         .Tick => {
             s.now = now_s()
@@ -186,6 +190,8 @@ priv fn step(
             let n = oxblood.Mac.clicked(mut link)
             if n > 0 { oxblood.update(mut s, .OpenNote(std.text.from_utf8_lossy(link[0..n])), mut cmds) }
             if oxblood.Mac.wants_update() == 1 { oxblood.update(mut s, .LookForUpdate, mut cmds) }
+            let item = oxblood.Mac.chosen()
+            if item >= 0 { oxblood.update(mut s, .RunBar(item.to_u64()), mut cmds) }
             let files = picked_files()
             if files.len() > 0 { oxblood.update(mut s, .Attach(move files), mut cmds) }
         }
@@ -238,6 +244,10 @@ priv fn step(
     }
     s.time_notice(mut cmds)
     if s.badge() != s.badged { s.badged = s.badge(); oxblood.Mac.badge(s.badged.to_u32()) }
+    if !idle {
+        let bar = s.write_bar()
+        if bar != s.bar_text { oxblood.Mac.menus(std.bytes.of_str(bar)); s.bar_text = move bar }
+    }
 }
 
 pub fn main() -> u8 {

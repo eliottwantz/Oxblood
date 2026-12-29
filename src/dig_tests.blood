@@ -1,0 +1,58 @@
+namespace oxblood
+
+priv fn digging() -> State {
+    let s = State { w: 1200.0, h: 800.0 }
+    send(mut s, [.Go(repo_place("o/r", .Pulls)), .PickIn(.Code)])
+    s
+}
+
+const DUG: str = "{\"total_count\":70,\"items\":[{\"path\":\"src/a.rs\",\"text_matches\":[{\"property\":\"path\",\"fragment\":\"src/a.rs\",\"matches\":[{\"text\":\"a\"}]},{\"property\":\"content\",\"fragment\":\"one\\n  let Main = 2;\\nthree\",\"matches\":[{\"text\":\"Main\"}]}]},{\"path\":\"main.rs\",\"text_matches\":[]}]}"
+
+test "code is searched on Return, once, and a result opens at its line" {
+    let s = digging()
+    send(mut s, [.PickQuery("main & co")])
+    assert asked(s, .Dig) == 0 && s.dig_note("main & co") == "Press Return to search"
+    send(mut s, [.RunPick(.None), .RunPick(.None)])
+    assert asked(s, .Dig) == 1 && s.picker is .Some(_) && s.dig_note("main & co") == "Searching…"
+    assert dig_job("o/r", "main & co").args[3] == "search/code?q=main%20%26%20co+repo:o/r&per_page=50"
+    reply(mut s, .Dig, DUG)
+    assert [c.label.clone() for c in s.picks()] == ["let Main = 2;", "main.rs"]
+    assert s.dig_foot() == "The first 2 of 70 files. GitHub searches the default branch only."
+    // Something else that's typed isn't what these answer.
+    send(mut s, [.PickQuery("mai")])
+    assert s.picks().is_empty()
+    send(mut s, [.PickQuery("main & co"), .LeapTo { path: "src/a.rs", line: "let Main = 2;" }])
+    assert s.place == Place.Repo { name: "o/r", tab: .Code, rev: "", path: "src/a.rs" } && s.leap is .Some(_)
+    s.page.blob_path = "src/a.rs"
+    s.page.doc = file_doc("one\n  let Main = 2;\nthree\n", "src/a.rs", "k")
+    s.page.doc.lay(80, 400.0, true)
+    s.sync_leap()
+    assert s.page.doc.mark == .Some(1) && s.leap is .None
+}
+
+test "a search that fails says why, and can be tried again" {
+    let s = digging()
+    send(mut s, [.PickQuery("x"), .RunPick(.None)])
+    let cmds = ui.Cmds.new<Msg>()
+    answer(mut s, Answer { call: .Dig, seq: 0, ok: false, out: "", err: "gh: API rate limit exceeded for user ID 1. (HTTP 403)", key: dig_job("o/r", "x").key }, mut cmds)
+    assert s.dig_note("x").starts_with("GitHub allows ten")
+    send(mut s, [.RunPick(.None)])
+    assert asked(s, .Dig) == 2
+}
+
+test "the menu bar has what the page offers, and nothing twice" {
+    let s = digging()
+    send(mut s, [.ClosePicker])
+    let m = s.bar_menus()
+    assert [x.0.clone() for x in m] == ["Go", "Pull Request", "Repository"] && m[1].1.is_empty()
+    assert !(find_cmd(m[0].1, "Search the code") is .Tick) && !(find_cmd(m[2].1, "New pull request") is .Tick)
+    let names: Vec<str> = []
+    for x in m { assert x.1.is_empty() || !x.1[0].gap; for c in x.1 { assert !names.contains(c.label); names.push(c.label.clone()) } }
+    let text = s.write_bar()
+    assert text.starts_with("Go\n0\t0\t") && text.contains("\t99\t0\tNew pull request\n") && s.bar.len() == names.len()
+    let cmds = ui.Cmds.new<Msg>()
+    s.reviewing = true
+    assert s.write_bar().starts_with("Go\n-\t")
+    s.run_bar(0, mut cmds)
+    assert cmds.is_empty()
+}

@@ -19,8 +19,17 @@ static void tell(void) {
 @property (atomic, copy) NSString *clicked;
 @end
 
+// Only shows its shortcuts. The window handles them, since what's open there decides what they do.
+@interface OxMenu : NSMenu
+@end
+@implementation OxMenu
+- (BOOL)performKeyEquivalent:(NSEvent *)event { return NO; }
+@end
+
 static OxListener *g_listener = nil;
 static bool g_wants_update = false;
+static int32_t g_chosen = -1;
+static NSString *g_menus = nil;
 static NSMutableArray<NSString *> *g_files = nil;
 
 static NSArray<NSURL *> *files_on(NSPasteboard *board) {
@@ -54,6 +63,8 @@ static void take_drops(NSWindow *w) {
     [w registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
 }
 
+static void fill_menus(void);
+
 // Blood makes the menu bar with its window. Its first menu only has Hide and Quit, so these go above them.
 static void add_menu_items(void) {
     static bool added = false;
@@ -66,6 +77,53 @@ static void add_menu_items(void) {
     [menu insertItem:about atIndex:0];
     [menu insertItem:check atIndex:1];
     [menu insertItem:NSMenuItem.separatorItem atIndex:2];
+    NSMenuItem *settings = [[NSMenuItem alloc] initWithTitle:@"Settings…" action:@selector(choose:) keyEquivalent:@","];
+    settings.target = g_listener;
+    settings.tag = 9999;
+    [menu insertItem:settings atIndex:3];
+    [menu insertItem:NSMenuItem.separatorItem atIndex:4];
+    // Blood names these after the window's title.
+    menu.title = @"Oxblood";
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.action == @selector(hide:)) item.title = @"Hide Oxblood";
+        if ([item.keyEquivalent isEqualToString:@"q"]) item.title = @"Quit Oxblood";
+    }
+    fill_menus();
+}
+
+// Menus that are there already are filled again, and the others go before Window.
+static void fill_menus(void) {
+    NSMenu *bar = NSApplication.sharedApplication.mainMenu;
+    if (!bar || !g_menus) return;
+    NSMenu *menu = nil;
+    for (NSString *line in [g_menus componentsSeparatedByString:@"\n"]) {
+        if (line.length == 0) continue;
+        NSArray<NSString *> *f = [line componentsSeparatedByString:@"\t"];
+        if (f.count < 5) {
+            menu = nil;
+            for (NSMenuItem *top in bar.itemArray) if ([top.submenu.title isEqualToString:line]) menu = top.submenu;
+            if (!menu) {
+                menu = [[OxMenu alloc] initWithTitle:line];
+                menu.autoenablesItems = NO;
+                NSMenuItem *top = [[NSMenuItem alloc] initWithTitle:line action:nil keyEquivalent:@""];
+                top.submenu = menu;
+                [bar insertItem:top atIndex:MAX(bar.numberOfItems - 1, 0)];
+            }
+            [menu removeAllItems];
+            continue;
+        }
+        if (f[1].intValue) [menu addItem:NSMenuItem.separatorItem];
+        unichar key = (unichar)f[2].intValue;
+        int mods = f[3].intValue;
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:f[4] action:@selector(choose:) keyEquivalent:key ? [NSString stringWithCharacters:&key length:1] : @""];
+        item.keyEquivalentModifierMask = (mods & 1 ? NSEventModifierFlagCommand : 0) | (mods & 2 ? NSEventModifierFlagShift : 0) | (mods & 4 ? NSEventModifierFlagOption : 0) | (mods & 8 ? NSEventModifierFlagControl : 0);
+        item.target = g_listener;
+        item.tag = f[0].intValue;
+        item.enabled = ![f[0] isEqualToString:@"-"];
+        [menu addItem:item];
+    }
+    // One without a pull request or a repository has nothing to offer.
+    for (NSMenuItem *top in bar.itemArray) if ([top.submenu isKindOfClass:OxMenu.class]) top.enabled = top.submenu.numberOfItems > 0;
 }
 
 // Outside of an app bundle, asking for the center ends the program.
@@ -105,6 +163,8 @@ static void read_settings(void) {
         NSAboutPanelOptionVersion: @"",
     }];
 }
+
+- (void)choose:(NSMenuItem *)item { g_chosen = (int32_t)item.tag; tell(); }
 
 - (void)checkForUpdates:(id)sender { g_wants_update = true; tell(); }
 
@@ -189,6 +249,17 @@ size_t ox_clicked(uint8_t *out, size_t cap) {
     NSString *s = g_listener.clicked;
     g_listener.clicked = nil;
     return give(s, out, cap);
+}
+
+void ox_menus(const uint8_t *text, size_t n) {
+    g_menus = text_of(text, n);
+    fill_menus();
+}
+
+int32_t ox_chosen(void) {
+    int32_t n = g_chosen;
+    g_chosen = -1;
+    return n;
 }
 
 uint32_t ox_wants_update(void) {

@@ -1,0 +1,90 @@
+/// The menus Go, Pull Request and Repository of the menu bar: what the picker lists, sorted into three.
+namespace oxblood
+
+/// What `Settings…` answers with, which is always there.
+pub const BAR_SETTINGS: u64 = 9999
+
+/// Where in the Go menu it is, or `None` for a menu of its own.
+priv fn go_shelf(c: Cmd) -> Option<u64> {
+    if c.key is .Some((.Escape, _)) { return .Some(0) }
+    match c.msg {
+        .Back | .Forward | .Go(.Home) => .Some(0)
+        .Tab(_) => .Some(1)
+        // Oxblood's own menu has that one.
+        .Go(.Settings) => .None
+        .Go(_) => if c.key is .Some((_, m)) && m.cmd { .Some(1) } else if c.label.starts_with("Go to ") { .Some(2) } else { .None }
+        .PickIn(.Files) | .StepFile { .. } | .StepThread { .. } | .StepStack { .. } => .Some(2)
+        .PickIn(.Code) | .FindText | .FindPr | .OpenPicker => .Some(3)
+        .Reload | .Refresh => .Some(4)
+        _ => .None
+    }
+}
+
+priv fn own_shelf(c: Cmd) -> u64 {
+    match c.msg {
+        .PickIn(_) | .Sync { .. } | .Prune | .Sift(_) | .WatchRun(_) => 1
+        .SetStatus(_) => 2
+        .Since(_) | .ToggleViewed | .LoadDiff | .Pref(_) | .Grow { .. } | .Shrink | .OnPage(_) => 3
+        .CopyText { .. } => 4
+        .OpenUrl(_) | .OpenInBrowser => 5
+        _ => 0
+    }
+}
+
+/// Sorted by shelf, with a line between two of them.
+priv fn shelved(all: Vec<(u64, Cmd)>) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    for n in 0..6 {
+        let first = out.len() > 0
+        for x in all { if x.0 == n { out.push(Cmd { gap: first, ..x.1.clone() }); first = false } }
+    }
+    out
+}
+
+/// Go, Pull Request and Repository.
+pub fn State.bar_menus(s: State) -> Vec<(str, Vec<Cmd>)> {
+    let go: Vec<(u64, Cmd)> = []
+    let pull: Vec<(u64, Cmd)> = []
+    let repo: Vec<(u64, Cmd)> = []
+    let page: Cmd = Cmd { label: "Open on GitHub", key: cmd('o'), msg: .OpenInBrowser }
+    // The menu lists each status by itself.
+    for c in s.pr_cmds() { if c.msg is .ToggleStatus { continue }; if go_shelf(c) is .Some(n) { go.push((n, c.clone())) } else { pull.push((own_shelf(c), c.clone())) } }
+    if pull.len() > 0 { pull.push((5, page.clone())) }
+    for c in s.page_cmds() { if go_shelf(c) is .Some(n) { go.push((n, c.clone())) } else { repo.push((own_shelf(c), c.clone())) } }
+    if repo.len() > 0 { repo.push((5, page.clone())) }
+    if s.pr is .Some(pr) { for c in s.repo_cmds(pr.repo) { repo.push((own_shelf(c), c.clone())) } }
+    for c in s.app_cmds() { if go_shelf(c) is .Some(n) { go.push((n, c.clone())) } }
+    go.push((3, Cmd { label: "Search commands", key: cmd('k'), msg: .OpenPicker }))
+    for r in s.prefs.pinned { go.push((5, Cmd { label: r.clone(), msg: .Go(s.repo_start(r)) })) }
+    [("Go", shelved(go)), ("Pull Request", shelved(pull)), ("Repository", shelved(repo))]
+}
+
+/// Writes the menus down for `mac/oxblood_mac.m`, and keeps what each item does. A line is a menu's
+/// title, or an item's number, line above, key, modifiers and label, with tabs between.
+pub fn State.write_bar(mut s: State) -> str {
+    let out: str = ""
+    // A panel over the window rests everything else, like it does the shortcuts.
+    let rest = s.is_covered() && s.picker is .None && s.menu is .None
+    let does: Vec<Msg> = []
+    for m in s.bar_menus() {
+        out.push("${m.0}\n")
+        for c in m.1 {
+            let (key, mods) = if c.key is .Some((.Char { ch }, k)) { (ch, k) } else if c.key is .Some((.Escape, k)) { (27u32, k) } else { (0u32, ui.Mods {}) }
+            let bits: u64 = (if mods.cmd { 1 } else { 0 }) + (if mods.shift { 2 } else { 0 }) + (if mods.opt { 4 } else { 0 }) + (if mods.ctrl { 8 } else { 0 })
+            out.push("${if rest { "-" } else { "${does.len()}" }}\t${if c.gap { "1" } else { "0" }}\t$key\t$bits\t${c.label.replace("\n", " ").replace("\t", " ")}\n")
+            does.push(c.msg.clone())
+        }
+    }
+    s.bar = move does
+    out
+}
+
+/// You chose item `i`.
+pub fn State.run_bar(mut s: State, i: u64, mut cmds: ui.Cmds<Msg>) {
+    s.picker = .None
+    s.menu = .None
+    if s.is_covered() { return }
+    s.refocus(mut cmds)
+    // Sent rather than run here, because copying needs the clipboard.
+    if i == BAR_SETTINGS { cmds.send(.Go(.Settings)) } else if i < s.bar.len() { cmds.send(s.bar[i].clone()) }
+}

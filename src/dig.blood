@@ -1,0 +1,107 @@
+/// Searching the code of a repository, in the picker. GitHub does the searching, on the default branch
+/// only, and allows ten a minute, so it waits for Return.
+namespace oxblood
+
+@derive(std.Json) priv struct DigMatch { pub text: str = "" }
+@derive(std.Json) priv struct DigPart { pub property: str = "", pub fragment: str = "", pub matches: Vec<DigMatch> = [] }
+@derive(std.Json) priv struct DigItem { pub path: str = "", pub text_matches: Vec<DigPart> = [] }
+@derive(std.Json) priv struct DigReply { pub total_count: u64 = 0, pub items: Vec<DigItem> = [] }
+
+/// The last search, and what it found.
+pub struct Dig { pub repo: str = "", pub q: str = "", pub got: Fetch = Fetch {}, pub hits: Vec<Cmd> = [], pub files: u64 = 0, pub total: u64 = 0 }
+
+/// The line to show once its file is here.
+pub struct Leap { pub repo: str, pub path: str, pub line: str }
+
+pub fn dig_job(repo: str, q: str) -> Job {
+    let words = enc_path(q).replace("/", "%2F")
+    read(Job { call: .Dig, seq: 0, args: ["api", "-H", "Accept: application/vnd.github.text-match+json", "search/code?q=$words+repo:$repo&per_page=50"] })
+}
+
+/// What's typed has been searched for, here.
+priv fn State.has_dug(s: State, q: str) -> bool { !q.is_empty() && s.dug.q == q && s.dug.repo == s.here().repo() }
+
+/// Searches for what's typed. False when that's done, so that Return opens a result.
+pub fn State.dig(mut s: State, typed: str) -> bool {
+    let q = typed.trim()
+    if q.is_empty() { return true }
+    if s.has_dug(q) && s.dug.got.error.is_empty() { return s.dug.got.busy }
+    let repo = s.here().repo()
+    let j = dig_job(repo, q)
+    s.dug = Dig { repo: move repo, q: move q, got: Fetch { key: j.key.clone(), busy: true } }
+    s.ask(move j)
+    true
+}
+
+/// The end of a path that's too long for its row.
+priv fn short_path(path: str) -> str {
+    let at: u64 = 0
+    while path.len() - at > 44 { at = (path.find_from("/", at) ?? break) + 1 }
+    if at == 0 { path.clone() } else { "…/${path[at..]}" }
+}
+
+pub fn State.take_dig(mut s: State, a: Answer) {
+    let got = std.json.decode<DigReply>(a.out) ?? { s.dug.got.error = UNREAD.clone(); return }
+    s.dug.total = got.total_count
+    s.dug.files = got.items.len()
+    s.dug.hits = []
+    for x in got.items {
+        let had: Vec<str> = []
+        for p in x.text_matches {
+            if p.property != "content" || p.matches.is_empty() || p.matches[0].text.is_empty() { continue }
+            for l in p.fragment.split("\n") {
+                let line = l.trim()
+                if places(line, p.matches[0].text).is_empty() || had.contains(line) { continue }
+                had.push(line.clone())
+                break
+            }
+        }
+        // Only its name has it.
+        if had.is_empty() { had.push("") }
+        for line in had {
+            s.dug.hits.push(Cmd { label: if line.is_empty() { name_of(x.path) } else { line.clone() }, note: short_path(x.path), icon: .Some(icon_of(name_of(x.path))), msg: .LeapTo { path: x.path.clone(), line: line.clone() } })
+        }
+    }
+}
+
+pub fn State.dig_picks(s: State, q: str) -> Vec<Cmd> { if s.has_dug(q) { s.dug.hits.clone() } else { [] } }
+
+/// Why there's nothing in the list.
+pub fn State.dig_note(s: State, typed: str) -> str {
+    let q = typed.trim()
+    if q.is_empty() { return "Type what to look for, then press Return" }
+    if !s.has_dug(q) { return "Press Return to search" }
+    if s.dug.got.busy { return "Searching…" }
+    if s.dug.got.error.lower().contains("rate limit") { return "GitHub allows ten of these searches a minute. Try again shortly." }
+    if s.dug.got.error.is_empty() { "Nothing matches" } else { s.dug.got.error.clone() }
+}
+
+/// What's said under the list.
+pub fn State.dig_foot(s: State) -> str {
+    let some: str = if s.dug.total > s.dug.files { "The first ${s.dug.files} of ${grouped(s.dug.total)} files. " } else { "" }
+    "${some}GitHub searches the default branch only."
+}
+
+/// Opens a result. The page scrolls to its line in `sync_leap`.
+pub fn State.leap_to(mut s: State, path: str, line: str, mut cmds: ui.Cmds<Msg>) {
+    let repo = s.here().repo()
+    if repo.is_empty() { return }
+    s.leap = if line.is_empty() { .None } else { .Some(Leap { repo: repo.clone(), path: path.clone(), line: line.clone() }) }
+    update(mut s, code_at(repo, "", path), mut cmds)
+}
+
+/// Runs after every change, since the file can take a while to come.
+pub fn State.sync_leap(mut s: State) {
+    let .Some(l) = s.leap.clone() else { return }
+    let .Repo { name, tab: .Code, path, .. } = s.place else { s.leap = .None; return }
+    if s.pr is .Some(_) || name != l.repo || path != l.path { s.leap = .None; return }
+    if s.page.blob_path != l.path || s.page.doc.rows.is_empty() { return }
+    s.leap = .None
+    for i in 0..s.page.doc.lines.len() {
+        if s.page.doc.lines[i].line.text.trim() != l.line { continue }
+        // A Markdown file shows its text rather than the page it makes.
+        s.page.raw = true
+        s.page.doc.go_to(i)
+        return
+    }
+}

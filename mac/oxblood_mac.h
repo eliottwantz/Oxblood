@@ -1,5 +1,5 @@
 // What Oxblood asks of macOS that Blood's window library has no way to: notifications, files to
-// attach, two items of the menu bar, and whether the Mac is set to light. Everything here is called from the main thread,
+// attach, its part of the menu bar, and whether the Mac is set to light. Everything here is called from the main thread,
 // except `ox_poke`.
 #pragma once
 #include <stddef.h>
@@ -25,6 +25,11 @@ uint32_t ox_notes(void);
 void ox_note(const uint8_t *title, size_t title_n, const uint8_t *body, size_t body_n, const uint8_t *link, size_t link_n);
 /// The link of the notification you clicked, or the oxblood:// one that was opened, or 0 bytes. Taking it forgets it.
 size_t ox_clicked(uint8_t *out, size_t cap);
+
+/// Fills the menus Go, Pull Request and Repository, as `State.write_bar` in `src/menus.blood` writes them.
+void ox_menus(const uint8_t *text, size_t n);
+/// The number of the item you chose in one of those, 9999 for "Settings…", or -1. Taking it forgets it.
+int32_t ox_chosen(void);
 
 /// Whether you chose "Check for Updates…" in the menu bar. Taking it forgets it.
 uint32_t ox_wants_update(void);

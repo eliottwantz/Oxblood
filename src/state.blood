@@ -287,6 +287,10 @@ pub enum Msg {
     Icons(Vec<ui.ImageId>)
     /// Opens the picker on one kind of thing.
     PickIn(From)
+    /// Opens a result of a code search at its line.
+    LeapTo { path: str, line: str }
+    /// An item of the menu bar.
+    RunBar(u64)
     AllChecks
     StartMerge
     CancelMerge
@@ -436,6 +440,12 @@ pub struct State {
     pub people_got: Fetch = Fetch {}
     /// Whom GitHub found for the name you're typing.
     pub found_people: Vec<Person> = []
+    /// The code you searched for, and the result to scroll to.
+    pub dug: Dig = Dig {}
+    pub leap: Option<Leap> = .None
+    /// What each item of the menu bar does, and how the menus were last written.
+    pub bar: Vec<Msg> = []
+    pub bar_text: str = ""
     /// The comments, reviews and failed commits already known, since when, and when they were last asked for.
     pub stirred: Map<str, bool> = Map.new()
     pub stir_from: i64 = 0
@@ -1272,7 +1282,7 @@ pub fn State.box_at(s: State) -> ui.Id {
 }
 
 /// Gives it the keyboard back.
-priv fn State.refocus(s: State, mut cmds: ui.Cmds<Msg>) { cmds.focus(s.box_at()) }
+pub fn State.refocus(s: State, mut cmds: ui.Cmds<Msg>) { cmds.focus(s.box_at()) }
 
 pub fn summary_id() -> ui.Id { ui.key("root").child("review").child("panel").child("box") }
 
@@ -1318,6 +1328,7 @@ pub fn State.keep_size(mut s: State) {
 
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     s.change(move msg, mut cmds)
+    s.sync_leap()
     s.sync_text()
     s.sync_box()
 }
@@ -1682,7 +1693,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if s.is_covered() { return }
             // Without files to go to, everything else is a fair answer.
             let none = from is .Files && s.here().repo().is_empty()
-            s.picker = .Some(Picker { from: if none { .All } else { from } })
+            s.picker = .Some(Picker { from: if none { .All } else { from }, query: if from is .Code && s.dug.repo == s.here().repo() { s.dug.q.clone() } else { "" } })
             s.fill_picker()
             s.need()
             cmds.focus(picker_id())
@@ -1703,6 +1714,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .RunPick(row) => {
             let .Some(p) = s.picker.clone() else { return }
+            if p.from is .Code && row is .None { if s.dig(p.query) { return } }
             let picks = s.picks()
             let at = row ?? p.at
             if at >= picks.len() { return }
@@ -1726,6 +1738,8 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let .Some(m) = s.menu.clone() else { return }
             s.menu = .Some(Menu { at: .Some(step_row(m.at, m.items.len(), down)), ..m.clone() })
         }
+        .LeapTo { path, line } => s.leap_to(path, line, mut cmds)
+        .RunBar(i) => s.run_bar(i, mut cmds)
         .RunMenu(row) => {
             let .Some(m) = s.menu.clone() else { return }
             let at = row ?? m.at ?? return
@@ -1852,6 +1866,7 @@ pub fn answer(mut s: State, a: Answer, mut cmds: ui.Cmds<Msg>) {
     s.note_trouble(a)
     let same = s.keep(a)
     s.take(a, same, mut cmds)
+    s.sync_leap()
     s.sync_text()
     s.sync_box()
     s.reopen_box(mut cmds)

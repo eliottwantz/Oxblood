@@ -42,11 +42,15 @@ When a new version is out, a toast in the bottom right corner says so. **Downloa
 **Restart** reopens the app. The ✕ hides it until the next day, and **What's new** can skip that version for good. To look yourself, choose
 **Check for Updates…** in the Oxblood menu.
 
-A notification tells you when someone asks for your review. Clicking one opens its page. The app has to be
+A notification tells you when someone asks for your review, reviews or comments on your pull request, replies to you
+in a conversation about code, or when your checks fail. Each has a switch in the settings. The Dock icon counts the reviews
+waiting for you. Clicking a notification opens its page. The app has to be
 open for them, and macOS asks for your permission at the first one.
 
 `⌘K` opens a picker with every command, listed pull request and file, and a right-click opens a menu on
 nearly everything. `⌘P` goes to a file by its name, or by some of its letters. Pin the repositories you use most with `⌘D`.
+`/` searches a repository's code when you press Return: GitHub looks through the default branch only, ten times a minute at most.
+The same commands are in the menu bar, under Go, Pull Request and Repository. Typing `@` in a comment suggests names.
 
 `⌘,` opens the settings: where the app starts, light or dark colors or the Mac's own, notifications, how often the sidebar refreshes, the file tree, the code's text size, how pull requests open and merge, which sidebar sections and tabs show and in what order, and
 whether it tells you about new versions, and the cache, which it can also show in the Finder or clear.
@@ -96,6 +100,7 @@ In a repository or a run:
 | `⌘1` to `⌘6` | The repository's tabs, in your order |
 | `⌘D` | Pin or unpin the repository |
 | `T` | Go to a file, like `⌘P` |
+| `/` | Search the code of the repository |
 | `⇧⌘E` | Show or hide the file tree beside a file |
 | `C` | Start a new pull request, from Pull requests |
 | `A` / `L` | List one author's pull requests, or those with a label |
@@ -194,7 +199,8 @@ logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code 
 updates, words and cleans up a merge, `meta.blood` holds labels and assignees, and `create.blood` makes pull requests.
 `hints.blood` shows checks' messages in the diff and `images.blood` changed images.
 `lay.blood` works out where each line of Markdown goes, `pictures.blood` its pictures, and `mark.blood` selects text in it.
-`news.blood` decides what's worth a notification, and `mac/oxblood_mac.m` shows it. That file also adds to the Oxblood menu.
+`dig.blood` searches code, `names.blood` suggests names after an `@`, and `menus.blood` sorts the commands into the menu bar.
+`news.blood` and `stir.blood` decide what's worth a notification, and `mac/oxblood_mac.m` shows it. That file also fills the menu bar.
 `toast.blood` draws the notices in the corner: `State.tell` shows one, and `State.update_toast` says what an update's shows.
 `theme.blood` holds the colors: each is written as its dark one, and `rgb(v, …)` turns it light when needed.
 `tip.blood` the labels on buttons, `side_view.blood` the sidebar and `settings_view.blood` the settings, which
@@ -247,7 +253,7 @@ People who use the app need `gh`, signed in.
 
 ## Limits
 
-- No issues, notifications inbox, code search or profiles. `⌘O` opens the page on GitHub.
+- No issues, notifications inbox, search across repositories or profiles. `⌘O` opens the page on GitHub.
 - GitHub sends a job's log only once the job ends.
 - github.com only.
 - A suggested change can be read and written, but not applied: GitHub's API has no way to.
