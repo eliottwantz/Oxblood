@@ -54,7 +54,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>Oxblood</string>
   <key>CFBundleDisplayName</key><string>Oxblood</string>
-  <key>CFBundleIdentifier</key><string>dev.oxblood.app</string>
+  <key>CFBundleIdentifier</key><string>com.develiott.Oxblood</string>
   <key>CFBundleExecutable</key><string>Oxblood</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
@@ -63,7 +63,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>$MIN</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>CFBundleURLTypes</key><array><dict>
-    <key>CFBundleURLName</key><string>dev.oxblood.app</string>
+    <key>CFBundleURLName</key><string>com.develiott.Oxblood</string>
     <key>CFBundleTypeRole</key><string>Viewer</string>
     <key>CFBundleURLSchemes</key><array><string>oxblood</string></array>
   </dict></array>

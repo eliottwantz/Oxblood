@@ -131,12 +131,12 @@ hdiutil detach -quiet "$TMP/mount"
 # The feed has the DMG's signature, so it's made last. Stapling changes the DMG.
 feed() {
   [[ -s assets/sparkle-public-key.txt ]] || { echo "No assets/sparkle-public-key.txt, so no appcast.xml"; return; }
-  [[ $("$(scripts/sparkle.sh)/bin/generate_keys" --account dev.oxblood.app -p) == "$(tr -d '[:space:]' < assets/sparkle-public-key.txt)" ]] ||
+  [[ $("$(scripts/sparkle.sh)/bin/generate_keys" --account com.develiott.Oxblood -p) == "$(tr -d '[:space:]' < assets/sparkle-public-key.txt)" ]] ||
     die "the key in your keychain isn't the one the app trusts. See scripts/release-key.sh"
   scripts/appcast.sh "$DMG" "$APP" "https://github.com/eliottwantz/Oxblood/releases/download/$TAG/${DMG##*/}" > "$TMP/appcast.xml"
   local sum
   sum=$(sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p' "$TMP/appcast.xml")
-  "$(scripts/sparkle.sh)/bin/sign_update" --account dev.oxblood.app --verify "$DMG" "$sum" || die "the update's signature is wrong"
+  "$(scripts/sparkle.sh)/bin/sign_update" --account com.develiott.Oxblood --verify "$DMG" "$sum" || die "the update's signature is wrong"
   xmllint --noout "$TMP/appcast.xml"
   mv "$TMP/appcast.xml" "$OUT/appcast.xml"
 }

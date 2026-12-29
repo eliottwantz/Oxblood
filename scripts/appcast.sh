@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DMG=${1:?which dmg?} APP=${2:?which app?} URL=${3:?where will the dmg be?}
 shift 3
-[[ $# -gt 0 ]] || set -- --account dev.oxblood.app
+[[ $# -gt 0 ]] || set -- --account com.develiott.Oxblood
 info() { plutil -extract "$1" raw -o - "$APP/Contents/Info.plist"; }
 VERSION=$(info CFBundleShortVersionString)
 # The signature and the length, as attributes.

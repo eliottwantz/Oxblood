@@ -5,7 +5,7 @@
 # the next version by hand.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ACCOUNT=dev.oxblood.app
+ACCOUNT=com.develiott.Oxblood
 FILE=assets/sparkle-public-key.txt
 TOOL=$(scripts/sparkle.sh)/bin/generate_keys
 if ! KEY=$("$TOOL" --account "$ACCOUNT" -p 2>/dev/null); then

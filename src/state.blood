@@ -1597,7 +1597,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .MacNews => {}
         .WatchRun(on) => s.watch_run(on)
         .OpenNote(link) => s.open_note(link)
-        .NoteSettings => s.outbox.push(folder_job("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=dev.oxblood.app"))
+        .NoteSettings => s.outbox.push(folder_job("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.develiott.Oxblood"))
         .Pictured { key, image, w, h } => {
             let here = false
             for p in mut s.pics { if p.key == key { p.file = ""; p.image = image; p.w = w; p.h = h; p.lost = image.is_none(); here = true } }
