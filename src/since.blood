@@ -126,12 +126,12 @@ pub fn State.can_note(s: State, path: str, side: Side, line: u64) -> bool {
 // ---- Drawing it ----
 
 /// The pull request's commits, oldest first as on GitHub.
-pub fn pr_commits_tab(s: State, pr: PrRef, mut v: ui.View<Msg>) {
+pub fn pr_commits_tab(s: State, mut seen: Sight, pr: PrRef, mut v: ui.View<Msg>) {
     let p = s.pr_commits
     if p.list.is_empty() { blank(p.got, "No commits", mut v); return }
     v.scroll("commits", ui.Box { h: .Fill }) { mut v =>
         if p.total > p.list.len() { v.row("cut", ui.Box { h: .Fixed(34.0), align: .End, pad: ui.Insets { left: 18.0 } }) { mut v => say(mut v, "t", "The last ${p.list.len()} of ${grouped(p.total)}", 12.0, ui.FACE_REGULAR, FAINT) } }
-        commit_rows(s, pr.repo, "", p.list, mut v)
+        commit_rows(s, mut seen, pr.repo, "", p.list, mut v)
         v.row("end", ui.Box { h: .Fixed(12.0) }) { _v => }
     }
 }

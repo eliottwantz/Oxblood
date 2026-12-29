@@ -190,7 +190,9 @@ updates, words and cleans up a merge, `meta.blood` holds labels and assignees, a
 `account.blood` helps with signing in and looks for newer versions. [Sparkle](https://sparkle-project.org) installs them:
 `scripts/sparkle.sh` downloads it when the app is packaged, so `app:dev` has no Install button.
 `cache.blood` keeps answers and avatars in `~/Library/Caches/Oxblood`, for a month and up to 300 MB. It's safe to
-delete.
+delete. What a commit holds never changes, so files, folders and commit diffs aren't asked for again while they're kept.
+`sight.blood` keeps long pages fast: only what's near the visible part is drawn. A list in a page that scrolls goes
+through `rows`, and Markdown does by itself.
 
 `icons.blood` is written by `scripts/icons.py` from a checkout of
 [Pierre's icons](https://github.com/pierrecomputer/vscode-icons).

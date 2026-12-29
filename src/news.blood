@@ -18,6 +18,9 @@ pub extern service Mac {
     fn update() -> u32 = "ox_update"
 }
 
+/// The one part a worker calls: it wakes the window.
+pub shareable extern service Waker { fn poke() = "ox_poke" }
+
 /// One notification. `link` is the page a click on it opens.
 pub struct Note { pub title: str, pub body: str, pub link: str }
 

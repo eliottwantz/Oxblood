@@ -1,6 +1,9 @@
 /// Sends real pointer and key input through the drawn window, so a click that lands on nothing fails.
 namespace oxblood
 
+/// Draws the window as it first opens.
+fn draw(s: State, mut v: ui.View<Msg>) { let seen = Sight.new(); draw_in(s, mut seen, mut v) }
+
 priv fn on(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { update(mut s, move m, mut cmds); cmds }
 
 priv fn show(mut w: ui.Scene<Msg>, s: State) {

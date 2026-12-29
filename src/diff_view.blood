@@ -24,7 +24,9 @@ pub fn split_path(p: str) -> (str, str) {
     (p[cut..].clone(), p[0..cut].clone())
 }
 
-priv fn file_list(s: State, mut v: ui.View<Msg>) {
+const FILE_H: f32 = 44.0
+
+priv fn file_list(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     let quiet = v.style(ui.Style { hover_bg: .Some(rgb(v, RAISED)), bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(12.0, 6.0) })
     let on = v.style(ui.Style { bg: .Some(rgb(v, BLOOD).with_alpha(0.22)), pad: ui.Insets.xy(12.0, 6.0) })
     v.col("files", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)) }) }) { mut v =>
@@ -37,13 +39,13 @@ priv fn file_list(s: State, mut v: ui.View<Msg>) {
         since_bar(s, mut v)
         thread_bar(s, mut v)
         v.scroll("list", ui.Box { h: .Fill }) { mut v =>
-            for i in 0..s.files.len() {
+            rows(mut seen, mut v, Vec.filled(s.files.len(), FILE_H)) { i, mut v =>
                 let (name, dir) = split_path(s.files[i].path)
                 let (mark, color) = status_mark(s.files[i])
                 let notes: u64 = 0
                 if s.detail is .Some(d) { for t in d.threads.nodes { if !t.is_resolved && t.path == s.files[i].path { notes += 1 } } }
                 if s.draft_set() is .Some(k) { for c in s.book.sets[k].comments { if c.path == s.files[i].path { notes += 1 } } }
-                v.row_ix(i, ui.Box { h: .Fixed(44.0), align: .Center, gap: 9.0, style: if i == s.file { on } else { quiet } }) { mut v =>
+                v.row_ix(i, ui.Box { h: .Fixed(FILE_H), align: .Center, gap: 9.0, style: if i == s.file { on } else { quiet } }) { mut v =>
                     v.on_click(.PickFile(i))
                     if s.files[i].viewed { say(mut v, "m", "✓", 12.0, ui.FACE_BOLD, FAINT) } else { say(mut v, "m", mark, 11.0, ui.FACE_BOLD, color) }
                     file_icon(s, mut v, "i", icon_of(name), 16.0)
@@ -302,9 +304,9 @@ pub fn dock(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-pub fn files_tab(s: State, mut v: ui.View<Msg>) {
+pub fn files_tab(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     v.row("body", ui.Box { h: .Fill }) { mut v =>
-        file_list(s, mut v)
+        file_list(s, mut seen, mut v)
         v.col("pane", ui.Box { h: .Fill }) { mut v =>
             if s.file >= s.files.len() {
                 v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>

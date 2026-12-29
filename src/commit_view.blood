@@ -3,7 +3,7 @@ namespace oxblood
 
 const COMMIT_ROW_H: f32 = 52.0
 
-pub fn commits_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
+pub fn commits_tab(s: State, mut seen: Sight, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
     let p = s.page
     bar(mut v) { mut v =>
         rev_chooser(s, rev, 220.0, mut v)
@@ -19,21 +19,22 @@ pub fn commits_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>
     }
     if p.history.is_empty() { blank(p.history_got, if path.is_empty() { "No commits yet" } else { "No commits changed this" }, mut v); return }
     v.scroll("commits:$rev:$path", ui.Box { h: .Fill }) { mut v =>
-        commit_rows(s, name, path, p.history, mut v)
+        commit_rows(s, mut seen, name, path, p.history, mut v)
         if !p.history_next.is_empty() { more(mut v, p.history_got.busy, .OnPage(.MoreCommits)) }
         if !p.history_got.error.is_empty() { v.row("bad", ui.Box { justify: .Center, pad: ui.Insets.all(8.0) }) { mut v => clipped(mut v, "t", p.history_got.error, 600.0, 12.0, ui.FACE_REGULAR, RED) } }
     }
 }
 
+const DAY_H: f32 = 34.0
+
 /// Commits under the day they were made.
-pub fn commit_rows(s: State, name: str, path: str, list: Vec<Commit>, mut v: ui.View<Msg>) {
+pub fn commit_rows(s: State, mut seen: Sight, name: str, path: str, list: Vec<Commit>, mut v: ui.View<Msg>) {
     let day: str = ""
-    for i in 0..list.len() {
-        let on = day_of(list[i].at, s.zone)
-        if on != day {
-            v.row("day$i", ui.Box { h: .Fixed(34.0), align: .End, pad: ui.Insets { left: 18.0, bottom: 6.0 } }) { mut v => say(mut v, "t", on, 12.0, ui.FACE_SEMIBOLD, MUTED) }
-            day = on
-        }
+    // The day over a commit, unless it's the one before's.
+    let days: Vec<str> = []
+    for c in list { let on = day_of(c.at, s.zone); days.push(if on == day { "" } else { on.clone() }); day = on }
+    rows(mut seen, mut v, [COMMIT_ROW_H + (if d.is_empty() { 0.0 } else { DAY_H }) for d in days]) { i, mut v =>
+        if !days[i].is_empty() { v.row("day$i", ui.Box { h: .Fixed(DAY_H), align: .End, pad: ui.Insets { left: 18.0, bottom: 6.0 } }) { mut v => say(mut v, "t", days[i], 12.0, ui.FACE_SEMIBOLD, MUTED) } }
         commit_row(s, i, name, path, list[i], mut v)
     }
 }
@@ -75,14 +76,14 @@ priv fn commit_row(s: State, i: u64, name: str, path: str, c: Commit, mut v: ui.
 
 // ---- One commit ----
 
-pub fn commit_page(s: State, repo: str, mut v: ui.View<Msg>) {
+pub fn commit_page(s: State, mut seen: Sight, repo: str, mut v: ui.View<Msg>) {
     v.col("commit", ui.Box { h: .Fill }) { mut v =>
         repo_tabs(s, repo, .Commits, mut v)
         let p = s.commit
         let .Some(c) = p.info else { blank(p.got, "", mut v); return }
         commit_head(s, repo, c, mut v)
         rule(mut v, "hr")
-        if s.files.is_empty() { blank(p.files_got, "This commit changes no files", mut v) } else { files_tab(s, mut v) }
+        if s.files.is_empty() { blank(p.files_got, "This commit changes no files", mut v) } else { files_tab(s, mut seen, mut v) }
     }
 }
 

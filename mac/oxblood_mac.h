@@ -1,5 +1,6 @@
 // What Oxblood asks of macOS that Blood's window library has no way to: notifications, files to
-// attach, and whether the Mac is set to light. Everything here is called from the main thread.
+// attach, and whether the Mac is set to light. Everything here is called from the main thread,
+// except `ox_poke`.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -8,6 +9,8 @@
 int32_t ox_start(void);
 /// Empties that file, so that it waits for the next news.
 void ox_drain(void);
+/// Makes it readable, from any thread.
+void ox_poke(void);
 
 uint32_t ox_mac_light(void);
 /// Oxblood is the app in front.

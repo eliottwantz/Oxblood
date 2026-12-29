@@ -122,26 +122,43 @@ priv fn check_state(c: Check) -> str {
     "PENDING"
 }
 
-priv struct Event { at: str, who: str, what: str, color: u32, said: Said }
+/// A review or a comment, by its place in its list.
+priv struct Event { at: str, review: bool, ix: u64 }
 
 /// Reviews and comments as one conversation, oldest first.
 priv fn timeline(d: Detail) -> Vec<Event> {
     let out: Vec<Event> = []
-    for r in d.reviews.nodes {
-        let (what, color): (str, u32) = match r.state {
-            "APPROVED" => ("approved", GREEN)
-            "CHANGES_REQUESTED" => ("requested changes", RED)
-            "DISMISSED" => ("had a review dismissed", FAINT)
-            _ => ("reviewed", MUTED)
-        }
+    for i in 0..d.reviews.nodes.len() {
+        let r = d.reviews.nodes[i]
         // A plain review with no summary is only its line comments, which the Files tab shows.
         if r.state == "PENDING" || (r.state == "COMMENTED" && r.body.trim().is_empty()) { continue }
-        out.push(Event { at: r.created_at.clone(), who: login_of(r.author), what: what.clone(), color, said: Said { id: r.id.clone(), kind: .Review, url: r.url.clone(), body: r.body.clone(), can_update: r.can_update, reactions: r.reactions.clone() } })
+        out.push(Event { at: r.created_at.clone(), review: true, ix: i })
     }
-    for c in d.comments.nodes { out.push(Event { at: c.created_at.clone(), who: login_of(c.author), what: "commented", color: MUTED, said: Said { kind: .Talk, ..said_line(c) } }) }
+    for i in 0..d.comments.nodes.len() { out.push(Event { at: d.comments.nodes[i].created_at.clone(), review: false, ix: i }) }
     // RFC 3339 times in UTC sort as text.
     out.sort_by { a, b => a.at.cmp(b.at) }
     out
+}
+
+/// Who did it, what it was and in which color, and what they said.
+priv fn Event.told(e: Event, d: Detail) -> (str, str, u32, Said) {
+    if !e.review { let c = d.comments.nodes[e.ix]; return (login_of(c.author), "commented", MUTED, Said { kind: .Talk, ..said_line(c) }) }
+    let r = d.reviews.nodes[e.ix]
+    let (what, color): (str, u32) = match r.state {
+        "APPROVED" => ("approved", GREEN)
+        "CHANGES_REQUESTED" => ("requested changes", RED)
+        "DISMISSED" => ("had a review dismissed", FAINT)
+        _ => ("reviewed", MUTED)
+    }
+    (login_of(r.author), what, color, Said { id: r.id.clone(), kind: .Review, url: r.url.clone(), body: r.body.clone(), can_update: r.can_update, reactions: r.reactions.clone() })
+}
+
+/// What makes a card higher: its text, its reactions and the room it has.
+priv fn Event.rev(e: Event, d: Detail, inner: f32, pics: u64) -> u64 {
+    let (body, reactions) = if e.review { (d.reviews.nodes[e.ix].body.len(), d.reviews.nodes[e.ix].reactions.clone()) } else { (d.comments.nodes[e.ix].body.len(), d.comments.nodes[e.ix].reactions.clone()) }
+    let many: u64 = 0
+    for r in reactions { if r.who.total > 0 { many += 1 } }
+    mixed(mixed(mixed(body, many), inner.to_u64()), pics)
 }
 
 /// The room in the overview's cards: the page's, less its padding and their own.
@@ -153,7 +170,7 @@ pub fn body_doc(s: State) -> Option<MarkDoc> {
     .Some(MarkDoc { id: ui.key("root").child("app").child("main").child("over").child("all").child("w").child("desc"), text: d.body.clone(), width: card_w(s), kind: .Prose(Look { repo: s.pr_repo() }) })
 }
 
-priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
+priv fn overview(s: State, mut seen: Sight, d: Detail, mut v: ui.View<Msg>) {
     let card = v.style(ui.Style { bg: .Some(rgb(v, PANEL)), border_w: 1.0, border: .Some(rgb(v, LINE)), radius: 10.0, pad: ui.Insets.xy(16.0, 14.0) })
     let inner = card_w(s)
     middle(mut v, "over", inner + 32.0, 14.0) { mut v =>
@@ -169,7 +186,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                     symbol_button(mut v, "edit", "pencil", "Edit the description", true, .EditBody)
                 }
             }
-            if plain_body(d.body).is_empty() { say(mut v, "no", "No description", 13.0, ui.FACE_REGULAR, FAINT) } else { markdown(s, mut v, d.body, inner, s.pr_repo(), .Here) }
+            if plain_body(d.body).is_empty() { say(mut v, "no", "No description", 13.0, ui.FACE_REGULAR, FAINT) } else { markdown(s, mut seen, mut v, d.body, inner, s.pr_repo(), .Here) }
             reaction_row(mut v, Said { id: d.id.clone(), kind: .Body, reactions: d.reactions.clone() }, true)
         }
         if s.is_open() && s.reviewed_at() is .Some(_) {
@@ -209,19 +226,21 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
         let events = timeline(d)
         let talking = s.is_below()
         for i in 0..events.len() {
+            if seen.room(v.scope_id().index(i), events[i].rev(d, inner, seen.pics)) is .Some(h) { v.col_ix(i, ui.Box { max_w: 860.0, h: .Fixed(h), style: card }) { _v => }; continue }
+            let (who, what, color, said) = events[i].told(d)
             v.col_ix(i, ui.Box { max_w: 860.0, gap: 8.0, style: card }) { mut v =>
                 v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                    face(s, mut v, "f", events[i].who, 20.0)
-                    say(mut v, "n", events[i].who, 13.0, ui.FACE_SEMIBOLD, TEXT)
-                    say(mut v, "w", events[i].what, 12.0, ui.FACE_MEDIUM, events[i].color)
+                    face(s, mut v, "f", who, 20.0)
+                    say(mut v, "n", who, 13.0, ui.FACE_SEMIBOLD, TEXT)
+                    say(mut v, "w", what, 12.0, ui.FACE_MEDIUM, color)
                     say(mut v, "t", ago(s.now, events[i].at), 12.0, ui.FACE_REGULAR, FAINT)
                     v.space()
-                    menu_button(mut v, "more", "ellipsis", "More", .Said(events[i].said.clone()))
+                    menu_button(mut v, "more", "ellipsis", "More", .Said(said.clone()))
                 }
-                if !plain_body(events[i].said.body).is_empty() { markdown(s, mut v, events[i].said.body, inner, s.pr_repo(), .Said(events[i].said.clone())) }
-                reaction_row(mut v, events[i].said, true)
+                if !plain_body(said.body).is_empty() { markdown(s, mut seen, mut v, said.body, inner, s.pr_repo(), .Said(said.clone())) }
+                reaction_row(mut v, said, true)
             }
-            menu_on(mut v, .Said(events[i].said.clone()))
+            menu_on(mut v, .Said(said.clone()))
         }
         if !talking {
             v.row("talk", ui.Box {}) { mut v =>
@@ -550,10 +569,10 @@ pub fn center(key: str, title: str, detail: str, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn main_pane(s: State, mut v: ui.View<Msg>) {
+priv fn main_pane(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     v.col("main", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)) }) }) { mut v =>
         if s.trouble is .Some(t) && !(s.here() is .Settings) { sign_in(s, t, mut v); return }
-        let .Some(pr) = s.pr else { page(s, mut v); if s.find is .Some(f) { find_bar(f, mut v) }; return }
+        let .Some(pr) = s.pr else { page(s, mut seen, mut v); if s.find is .Some(f) { find_bar(f, mut v) }; return }
         if !s.error.is_empty() { problem(s, s.error, mut v) }
         let .Some(d) = s.detail else {
             if s.error.is_empty() { center("wait", "Opening ${pr.label()}…", "", mut v) }
@@ -561,7 +580,7 @@ priv fn main_pane(s: State, mut v: ui.View<Msg>) {
         }
         header(s, d, mut v)
         rule(mut v, "hr")
-        if s.tab == 1 { files_tab(s, mut v) } else if s.tab == 2 { pr_commits_tab(s, pr, mut v) } else { overview(s, d, mut v) }
+        if s.tab == 1 { files_tab(s, mut seen, mut v) } else if s.tab == 2 { pr_commits_tab(s, mut seen, pr, mut v) } else { overview(s, mut seen, d, mut v) }
         if s.is_below() { dock(s, mut v) }
         if s.find is .Some(f) { find_bar(f, mut v) }
     }
@@ -577,7 +596,9 @@ pub fn problem(s: State, why: str, mut v: ui.View<Msg>) {
     }
 }
 
-pub fn draw(s: State, mut v: ui.View<Msg>) {
+/// Draws the window. `k` says what of the page is in sight.
+pub fn draw_in(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
+    seen.start(s)
     let none = ui.Mods {}
     mark_light(mut v, s.is_light())
     v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)), color: .Some(rgb(v, TEXT)) }) }) { mut v =>
@@ -594,7 +615,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                 sidebar(s, mut v)
                 rule_v(mut v, "vr")
             }
-            main_pane(s, mut v)
+            main_pane(s, mut seen, mut v)
         }
         title_bar(s, mut v)
         if s.reviewing { review_panel(s, mut v) }

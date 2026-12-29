@@ -183,19 +183,20 @@ pub fn lit_line(mut v: ui.View<Msg>, ix: u64, line: Vec<Run>, h: f32, ink: Print
 
 /// Markdown from outside a repository's files, whose links are all whole addresses. A bare `#12` in it
 /// is one of `repo`. `on` is what a right-click on it is about.
-pub fn markdown(s: State, mut v: ui.View<Msg>, text: str, width: f32, repo: str, on: Spot) { markdown_as(s, mut v, text, width, Look { repo: repo.clone() }, on) }
+pub fn markdown(s: State, mut seen: Sight, mut v: ui.View<Msg>, text: str, width: f32, repo: str, on: Spot) { markdown_as(s, mut seen, mut v, text, width, Look { repo: repo.clone() }, on) }
 
 /// Markdown from a repository's file. As on github.com, a bare `#12` in it is only text.
-pub fn markdown_in(s: State, mut v: ui.View<Msg>, text: str, width: f32, base: LinkBase) { markdown_as(s, mut v, text, width, Look { base: .Some(base.clone()) }, .Here) }
+pub fn markdown_in(s: State, mut seen: Sight, mut v: ui.View<Msg>, text: str, width: f32, base: LinkBase) { markdown_as(s, mut seen, mut v, text, width, Look { base: .Some(base.clone()) }, .Here) }
 
-priv fn markdown_as(s: State, mut v: ui.View<Msg>, text: str, width: f32, look: Look, on: Spot) {
+priv fn markdown_as(s: State, mut seen: Sight, mut v: ui.View<Msg>, text: str, width: f32, look: Look, on: Spot) {
     let doc = MarkDoc { id: v.scope_id(), text: text.clone(), width, kind: .Prose(look.clone()) }
-    let blocks = lay_prose(s, text, width, look) { t, f => v.measure_text(t, f) }
+    let (at, from, to) = seen.lay(s, doc.id.child("md"), text, width, look) { t, f => v.measure_text(t, f) }
+    let laid = seen.laid[at]
     let marked = s.is_marked(doc)
-    v.col("md", ui.Box { w: .Fixed(width) }) { mut v =>
-        let n: u64 = 0
-        for i in 0..blocks.len() {
-            let b = blocks[i]
+    v.col("md", ui.Box { w: .Fixed(width), h: .Fixed(laid.tops[laid.blocks.len()]), pad: ui.Insets { top: laid.tops[from] } }) { mut v =>
+        let n = laid.lines[from]
+        for i in from..to {
+            let b = laid.blocks[i]
             v.row_ix(i, ui.Box { h: .Fixed(b.top + b.h), pad: ui.Insets { top: b.top } }) { mut v =>
                 match b.lead {
                     .None => {}

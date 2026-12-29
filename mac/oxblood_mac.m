@@ -125,6 +125,8 @@ void ox_drain(void) {
     while (g_pipe[0] >= 0 && read(g_pipe[0], junk, sizeof junk) > 0) {}
 }
 
+void ox_poke(void) { tell(); }
+
 uint32_t ox_mac_light(void) {
     NSAppearanceName n = [NSApplication.sharedApplication.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
     return [n isEqualToString:NSAppearanceNameAqua];

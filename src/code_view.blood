@@ -1,7 +1,7 @@
 /// The Code tab: the file tree, which makes room for a file when you open one.
 namespace oxblood
 
-pub fn code_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
+pub fn code_tab(s: State, mut seen: Sight, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
     if !s.beside() { wide_tree(s, name, rev, path, mut v); return }
     v.row("body", ui.Box { h: .Fill }) { mut v =>
         if s.prefs.tree {
@@ -10,7 +10,7 @@ pub fn code_tab(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
         }
         v.col("pane", ui.Box { h: .Fill }) { mut v =>
             path_bar(s, name, rev, path, mut v)
-            content(s, name, rev, path, mut v)
+            content(s, mut seen, name, rev, path, mut v)
         }
     }
 }
@@ -153,7 +153,7 @@ priv fn path_bar(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) 
     }
 }
 
-priv fn content(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
+priv fn content(s: State, mut seen: Sight, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
     let p = s.page
     if !p.got.error.is_empty() { blank(p.got, "", mut v); return }
     if p.commit is .None || p.tree_of.is_empty() { blank(if p.tree_got.key.is_empty() { p.got } else { p.tree_got }, "", mut v); return }
@@ -170,7 +170,7 @@ priv fn content(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
         if s.shows_doc() { doc_view(s, p.doc, s.file_h(), false, mut v); return }
         if p.text.trim().is_empty() { blank(p.blob_got, "This file is empty", mut v); return }
         let w = std.num.min<f32>(s.code_w() - 56.0, 860.0)
-        middle(mut v, "read:$path", w, 0.0) { mut v => markdown_in(s, mut v, p.prose, w, link_base(s, name, rev)) }
+        middle(mut v, "read:$path", w, 0.0) { mut v => markdown_in(s, mut seen, mut v, p.prose, w, link_base(s, name, rev)) }
         return
     }
     blank(p.level_got, "", mut v)

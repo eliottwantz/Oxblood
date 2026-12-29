@@ -1,0 +1,136 @@
+/// Draws only what's near the part of a page you see. A long README or conversation has thousands of
+/// lines, and declaring all of them for every frame is most of what a frame would cost.
+///
+/// `Sight` lives beside the state, for as long as the window. Drawing asks it what to leave out, and
+/// `look` moves that along after each turn, from where things are in the window.
+namespace oxblood
+
+/// How far past the visible part is drawn, and how near its end is too near.
+const AHEAD: f32 = 1400.0
+const SOON: f32 = 500.0
+/// What's drawn of something before it's known where it is.
+const FIRST: f32 = 3000.0
+/// This much too much may stay drawn, so scrolling doesn't draw the page again for every row it passes.
+const SPARE: f32 = 6000.0
+const SEEN_MAX: u64 = 20_000
+
+/// The part of something to draw, in points from its top. `h` is its height once it was drawn whole.
+@derive(Copy) priv struct Seen { id: ui.Id, from: f32 = 0.0, to: f32 = FIRST, h: f32 = -1.0, rev: u64 = 0, whole: bool = false, used: u64 = 0 }
+
+/// A text that's laid out already. `tops` and `lines` have where each block starts, and the total last.
+pub struct Laid { id: ui.Id, text: str, width: f32, pics: u64, base: str, pub blocks: Vec<Block>, pub tops: Vec<f32>, pub lines: Vec<u64> }
+
+pub struct Sight {
+    priv seen: Vec<Seen> = []
+    priv seen_at: Map<ui.Id, u64> = Map.new()
+    priv laid: Vec<Laid> = []
+    priv laid_at: Map<ui.Id, u64> = Map.new()
+    priv page: Place = .Home
+    priv turn: u64 = 0
+    /// Changes with the sizes of the page's pictures.
+    pub pics: u64 = 0
+}
+
+pub fn Sight.new() -> Sight { Sight {} }
+
+/// A number for two numbers, to tell when either changed.
+pub fn mixed(a: u64, b: u64) -> u64 { a.wrapping_mul(1_000_003).wrapping_add(b) }
+
+/// A drawing starts. What was laid out for another page is let go of.
+pub fn Sight.start(mut k: Sight, s: State) {
+    k.turn += 1
+    let here = s.here()
+    if here != k.page { k.page = here; k.laid.clear(); k.laid_at.clear() }
+    if k.seen.len() > SEEN_MAX { k.seen.clear(); k.seen_at.clear() }
+    let n: u64 = s.pics.len()
+    for p in s.pics { n = mixed(n, (p.w * 7.0 + p.h).to_u64() * 2 + (if p.lost { 1 } else { 0 })) }
+    k.pics = n
+}
+
+priv fn Sight.seen_of(mut k: Sight, id: ui.Id) -> u64 {
+    let i = k.seen_at.get_cloned(id) ?? k.seen.len()
+    if i == k.seen.len() { k.seen.push(Seen { id }); k.seen_at.insert(id, i) }
+    k.seen[i].used = k.turn
+    i
+}
+
+/// Which of the things under each other to draw, by where each starts and all of them end.
+priv fn part_of(tops: Vec<f32>, from: f32, to: f32) -> (u64, u64) {
+    let n = tops.len() - 1
+    let (lo, hi): (u64, u64) = (0, n)
+    while lo < hi { let m = (lo + hi) / 2; if tops[m + 1] <= from { lo = m + 1 } else { hi = m } }
+    let a = lo
+    hi = n
+    while lo < hi { let m = (lo + hi) / 2; if tops[m] < to { lo = m + 1 } else { hi = m } }
+    (a, lo)
+}
+
+/// Where each of these starts, and where the last ends.
+pub fn tops_of(heights: Vec<f32>) -> Vec<f32> {
+    let out: Vec<f32> = [0.0]
+    let y: f32 = 0.0
+    for h in heights { y += h; out.push(y) }
+    out
+}
+
+/// Rows of known heights in a page that scrolls. `body` draws one, which has to be that high.
+pub fn rows(mut k: Sight, mut v: ui.View<Msg>, heights: Vec<f32>, body: |u64, mut ui.View<Msg>| -> ()) {
+    let i = k.seen_of(v.scope_id().child("rows"))
+    let tops = tops_of(heights)
+    let (from, to) = part_of(tops, k.seen[i].from, k.seen[i].to)
+    v.col("rows", ui.Box { h: .Fixed(tops[heights.len()]), pad: ui.Insets { top: tops[from] } }) { mut v => for r in from..to { body(r, mut v) } }
+}
+
+/// The height to leave for a part of the page that's out of sight, or `None` to draw it. `rev` changes
+/// with whatever makes it higher.
+pub fn Sight.room(mut k: Sight, id: ui.Id, rev: u64) -> Option<f32> {
+    let i = k.seen_of(id)
+    let x = k.seen[i]
+    if x.h >= 0.0 && x.rev == rev && x.whole && (x.to <= 0.0 || x.from >= x.h) { return .Some(x.h) }
+    k.seen[i].rev = rev
+    k.seen[i].whole = true
+    .None
+}
+
+/// Lays a text out, unless it is already, and says which it is in `laid` and what of it to draw.
+pub fn Sight.lay(mut k: Sight, s: State, id: ui.Id, text: str, width: f32, look: Look, one: |str, ui.Font| -> f32) -> (u64, u64, u64) {
+    let base: str = if look.base is .Some(b) { "${b.repo} ${b.rev} ${b.dir}" } else { look.repo.clone() }
+    let i = k.laid_at.get_cloned(id) ?? k.laid.len()
+    let fresh = i < k.laid.len() && k.laid[i].width == width && k.laid[i].pics == k.pics && k.laid[i].base == base && k.laid[i].text == text
+    if !fresh {
+        let blocks = lay_prose(s, text, width, look, one)
+        let lines: Vec<u64> = [0]
+        let n: u64 = 0
+        for b in blocks { for c in b.cells { n += c.items.len() }; lines.push(n) }
+        let tops = tops_of([b.top + b.h for b in blocks])
+        let made = Laid { id, text: text.clone(), width, pics: k.pics, base: move base, blocks: move blocks, tops: move tops, lines: move lines }
+        if i < k.laid.len() { k.laid[i] = move made } else { k.laid.push(move made); k.laid_at.insert(id, i) }
+    }
+    let x = k.seen_of(id)
+    let (from, to) = part_of(k.laid[i].tops, k.seen[x].from, k.seen[x].to)
+    (i, from, to)
+}
+
+/// How much of `from..to` something `h` high has.
+priv fn within(from: f32, to: f32, h: f32) -> f32 { std.num.max<f32>(std.num.min<f32>(to, h) - std.num.max<f32>(from, 0.0), 0.0) }
+
+/// Moves what's drawn along with what you see, in a window `high` points high. `where_is` says where a
+/// node is in it. True when the page has to be drawn again.
+pub fn Sight.look(mut k: Sight, high: f32, where_is: |ui.Id| -> Option<ui.Rect>) -> bool {
+    let late = false
+    let spare: f32 = 0.0
+    let at: Vec<(u64, f32)> = []
+    for i in 0..k.seen.len() {
+        if k.seen[i].used != k.turn { continue }
+        let .Some(r) = where_is(k.seen[i].id) else { continue }
+        if k.seen[i].whole { k.seen[i].h = r.h }
+        let x = k.seen[i]
+        let (a, b) = (std.num.max<f32>(0.0 - r.y - SOON, 0.0), std.num.min<f32>(high - r.y + SOON, r.h))
+        if b > a && (a < x.from || b > x.to) { late = true }
+        spare += std.num.max<f32>(within(x.from, x.to, r.h) - within(0.0 - r.y - AHEAD, high - r.y + AHEAD, r.h), 0.0)
+        at.push((i, r.y))
+    }
+    if !late && spare < SPARE { return false }
+    for (i, y) in at { k.seen[i].from = 0.0 - y - AHEAD; k.seen[i].to = high - y + AHEAD }
+    true
+}

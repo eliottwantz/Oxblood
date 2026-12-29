@@ -135,7 +135,7 @@ pub fn State.compare_cmds(s: State, repo: str) -> Vec<Cmd> {
 
 // ---- Drawing it ----
 
-pub fn compare_page(s: State, repo: str, mut v: ui.View<Msg>) {
+pub fn compare_page(s: State, mut seen: Sight, repo: str, mut v: ui.View<Msg>) {
     let (from, to) = s.compared()
     let c = s.cmp
     v.col("commit", ui.Box { h: .Fill }) { mut v =>
@@ -163,11 +163,11 @@ pub fn compare_page(s: State, repo: str, mut v: ui.View<Msg>) {
         if c.total == 0 && s.files.is_empty() { center("none", "Nothing in ${rev_label(to)} is missing from ${rev_label(from)}", if c.behind > 0 { "Swap them to see what it lacks" } else { "They're the same" }, mut v); return }
         if s.tab == 2 {
             v.scroll("commits", ui.Box { h: .Fill }) { mut v =>
-                commit_rows(s, repo, "", c.list, mut v)
+                commit_rows(s, mut seen, repo, "", c.list, mut v)
                 v.row("end", ui.Box { h: .Fixed(44.0), align: .Center, justify: .Center }) { mut v => if c.total > c.list.len() { say(mut v, "t", "The first ${c.list.len()} of ${grouped(c.total)}", 12.0, ui.FACE_REGULAR, FAINT) } }
             }
             return
         }
-        if s.files.is_empty() { center("none", "The commits change no files", "", mut v) } else { files_tab(s, mut v) }
+        if s.files.is_empty() { center("none", "The commits change no files", "", mut v) } else { files_tab(s, mut seen, mut v) }
     }
 }

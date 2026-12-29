@@ -47,27 +47,27 @@ priv fn more(mut v: ui.View<Msg>, busy: bool, move msg: Msg) {
     v.row("more", ui.Box { justify: .Center, pad: ui.Insets.all(12.0) }) { mut v => push(mut v, "b", if busy { "Loading…" } else { "Show more" }, .Soft, !busy, move msg) }
 }
 
-pub fn page(s: State, mut v: ui.View<Msg>) {
+pub fn page(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     match s.place {
-        .Home => home(s, mut v)
+        .Home => home(s, mut seen, mut v)
         .Pr(_) => {}
-        .Repo { name, tab, rev, path } => repo_page(s, name, tab, rev, path, mut v)
+        .Repo { name, tab, rev, path } => repo_page(s, mut seen, name, tab, rev, path, mut v)
         .Run { repo, .. } => run_page(s, repo, mut v)
-        .Commit { repo, .. } => commit_page(s, repo, mut v)
-        .Compare { repo, .. } => compare_page(s, repo, mut v)
+        .Commit { repo, .. } => commit_page(s, mut seen, repo, mut v)
+        .Compare { repo, .. } => compare_page(s, mut seen, repo, mut v)
         .Settings => settings_page(s, mut v)
     }
 }
 
 // ---- Every repository ----
 
-priv fn home(s: State, mut v: ui.View<Msg>) {
+priv fn home(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     let list = s.repo_matches()
     v.col("home", ui.Box { h: .Fill }) { mut v =>
         rule(mut v, "hr")
         if list.is_empty() { blank(s.repos.got, "No repositories match", mut v); return }
         v.scroll("list", ui.Box { h: .Fill }) { mut v =>
-            for i in 0..list.len() {
+            rows(mut seen, mut v, Vec.filled(list.len(), 48.0)) { i, mut v =>
                 let r = list[i]
                 v.row_ix(i, ui.Box { h: .Fixed(48.0), gap: 12.0, align: .Center, style: v.style(row_style(v, false, 20.0)) }) { mut v =>
                     v.on_click(.Go(s.repo_start(r.name)))
@@ -107,16 +107,16 @@ priv fn repo_tabs(s: State, name: str, tab: RepoTab, mut v: ui.View<Msg>) {
     rule(mut v, "hr")
 }
 
-priv fn repo_page(s: State, name: str, tab: RepoTab, rev: str, path: str, mut v: ui.View<Msg>) {
+priv fn repo_page(s: State, mut seen: Sight, name: str, tab: RepoTab, rev: str, path: str, mut v: ui.View<Msg>) {
     v.col("repo", ui.Box { h: .Fill }) { mut v =>
         repo_tabs(s, name, tab, mut v)
         match tab {
-            .Overview => overview_tab(s, name, rev, mut v)
-            .Code => code_tab(s, name, rev, path, mut v)
-            .Commits => commits_tab(s, name, rev, path, mut v)
-            .Pulls => pulls_tab(s, mut v)
-            .Actions => actions_tab(s, name, mut v)
-            .Releases => releases_tab(s, name, path, mut v)
+            .Overview => overview_tab(s, mut seen, name, rev, mut v)
+            .Code => code_tab(s, mut seen, name, rev, path, mut v)
+            .Commits => commits_tab(s, mut seen, name, rev, path, mut v)
+            .Pulls => pulls_tab(s, mut seen, mut v)
+            .Actions => actions_tab(s, mut seen, name, mut v)
+            .Releases => releases_tab(s, mut seen, name, path, mut v)
         }
     }
 }
@@ -169,7 +169,7 @@ pub fn segment(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Ms
     v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
 }
 
-priv fn pulls_tab(s: State, mut v: ui.View<Msg>) {
+priv fn pulls_tab(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     let p = s.page
     bar(mut v) { mut v =>
         for x in PULL_STATES { segment(mut v, x, match x { "OPEN" => "Open", "MERGED" => "Merged", _ => "Closed" }, p.pull_state == x, .OnPage(.PullState(x.clone()))) }
@@ -179,7 +179,7 @@ priv fn pulls_tab(s: State, mut v: ui.View<Msg>) {
     }
     if p.pulls.is_empty() { blank(p.pulls_got, "No pull requests here", mut v); return }
     v.scroll("pulls:${p.pull_state}", ui.Box { h: .Fill }) { mut v =>
-        for i in 0..p.pulls.len() {
+        rows(mut seen, mut v, Vec.filled(p.pulls.len(), 50.0)) { i, mut v =>
             let b = p.pulls[i]
             v.row_ix(i, ui.Box { h: .Fixed(50.0), gap: 12.0, align: .Center, style: v.style(row_style(v, false, 18.0)) }) { mut v =>
                 v.on_click(.OpenPr(PrRef { repo: b.repo.name.clone(), number: b.number }))
@@ -204,7 +204,7 @@ priv fn pulls_tab(s: State, mut v: ui.View<Msg>) {
 
 priv fn run_time(s: State, r: WfRun) -> str { took(s.now, r.run_started_at ?? r.created_at, if r.is_done() { r.updated_at } else { "" }) }
 
-priv fn actions_tab(s: State, name: str, mut v: ui.View<Msg>) {
+priv fn actions_tab(s: State, mut seen: Sight, name: str, mut v: ui.View<Msg>) {
     let p = s.page
     bar(mut v) { mut v =>
         let label: str = "All workflows"
@@ -216,7 +216,7 @@ priv fn actions_tab(s: State, name: str, mut v: ui.View<Msg>) {
     }
     if p.runs.is_empty() { blank(p.runs_got, "No runs yet", mut v); return }
     v.scroll("runs:${p.flow}", ui.Box { h: .Fill }) { mut v =>
-        for i in 0..p.runs.len() {
+        rows(mut seen, mut v, Vec.filled(p.runs.len(), 50.0)) { i, mut v =>
             let r = p.runs[i]
             let (symbol, label, color) = run_look(r.status ?? "", r.conclusion)
             v.row_ix(i, ui.Box { h: .Fixed(50.0), gap: 12.0, align: .Center, style: v.style(row_style(v, false, 18.0)) }) { mut v =>
@@ -257,7 +257,7 @@ priv fn asset_row(mut v: ui.View<Msg>, key: str, a: AssetLink, room: f32) {
 }
 
 /// The releases, and the tags that aren't one, newest first. The open one is beside them.
-priv fn releases_tab(s: State, name: str, path: str, mut v: ui.View<Msg>) {
+priv fn releases_tab(s: State, mut seen: Sight, name: str, path: str, mut v: ui.View<Msg>) {
     let p = s.page
     // Until both have answered, a release would pass for a plain tag.
     let waiting = (p.rel_got.busy && p.releases.is_empty() && !p.rel_got.done) || (p.tags_got.busy && p.tags.is_empty() && !p.tags_got.done)
@@ -275,12 +275,12 @@ priv fn releases_tab(s: State, name: str, path: str, mut v: ui.View<Msg>) {
                 rule(mut v, "wr")
             }
             v.scroll("list", ui.Box { h: .Fill }) { mut v =>
-                for i in 0..list.len() { ship_row(s, i, list[i], list[i].tag == open, latest, .Go(.Repo { name: name.clone(), tab: .Releases, rev: "", path: list[i].tag.clone() }), mut v) }
+                rows(mut seen, mut v, [if x.release is .Some(_) { 48.0 } else { 34.0 } for x in list]) { i, mut v => ship_row(s, i, list[i], list[i].tag == open, latest, .Go(.Repo { name: name.clone(), tab: .Releases, rev: "", path: list[i].tag.clone() }), mut v) }
                 if p.ships_more() { more(mut v, p.rel_got.busy || p.tags_got.busy, .OnPage(.MoreShipped)) }
             }
         }
         rule_v(mut v, "vr")
-        for r in p.releases { if r.tag_name == open { release_pane(s, name, r, r.tag_name == latest, mut v); return } }
+        for r in p.releases { if r.tag_name == open { release_pane(s, mut seen, name, r, r.tag_name == latest, mut v); return } }
         for t in p.tags { if t.name == open { tag_pane(s, name, t, mut v); return } }
         if p.tag_found is .Some(t) && t.name == open { tag_pane(s, name, t, mut v); return }
         blank(if p.rel_got.busy { p.rel_got } else { p.tags_got }, "There's no release or tag named $path", mut v)
@@ -351,7 +351,7 @@ priv fn tag_pane(s: State, name: str, t: Tag, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn release_pane(s: State, name: str, r: Release, latest: bool, mut v: ui.View<Msg>) {
+priv fn release_pane(s: State, mut seen: Sight, name: str, r: Release, latest: bool, mut v: ui.View<Msg>) {
     let inner = s.ship_w()
     middle(mut v, "one:${r.tag_name}", inner, 12.0) { mut v =>
         v.row("t", ui.Box { gap: 9.0, align: .Center }) { mut v =>
@@ -370,7 +370,7 @@ priv fn release_pane(s: State, name: str, r: Release, latest: bool, mut v: ui.Vi
             say(mut v, "g", r.tag_name, 12.0, ui.FACE_MEDIUM, MUTED)
             say(mut v, "w", "by ${login_of(r.author)}, ${ago(s.now, r.published_at ?? r.created_at)}", 12.0, ui.FACE_REGULAR, FAINT)
         }
-        if !plain_body(r.body ?? "").is_empty() { markdown(s, mut v, r.body ?? "", inner, name, .Here) }
+        if !plain_body(r.body ?? "").is_empty() { markdown(s, mut seen, mut v, r.body ?? "", inner, name, .Here) }
         v.col("files", ui.Box { gap: 1.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
             say(mut v, "h", "Downloads", 13.0, ui.FACE_SEMIBOLD, TEXT)
             for k in 0..r.assets.len() {

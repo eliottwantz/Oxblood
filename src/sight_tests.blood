@@ -1,0 +1,90 @@
+/// A long page draws only what's near the visible part, wherever it's scrolled to.
+namespace oxblood
+
+priv fn with_talk(body: str, talk: u64) -> State {
+    let s = opened("them")
+    let d = s.detail ?? Detail {}
+    let said: Vec<Comment> = []
+    for i in 0..talk { said.push(Comment { id: "c$i", body: "Comment $i says\n\nsomething short", created_at: "2026-01-01T00:${if i < 10 { "0" } else { "" }}$i:00Z" }) }
+    s.detail = .Some(Detail { body: body.clone(), comments: Comments { nodes: move said }, ..d.clone() })
+    s.tab = 0
+    s
+}
+
+/// Turns until the page has settled, and how many times it was drawn again.
+priv fn settle(mut w: ui.Scene<Msg>, s: State, mut seen: Sight) -> u64 {
+    let n: u64 = 0
+    loop {
+        let sh = ui.FakeShell {}
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw_in(s, mut seen, mut v) })
+        let again = seen.look(s.h) { id => w.rect_of(id) }
+        if !again { return n }
+        n += 1
+        assert n < 4
+    }
+    n
+}
+
+/// Every point down the middle of the page has a line of `id`'s text within `gap` points of it.
+priv fn has_no_gap(w: ui.Scene<Msg>, s: State, id: ui.Id, blocks: u64) {
+    let ys: Vec<f32> = []
+    for i in 0..blocks { if w.rect_of(id.index(i)) is .Some(r) { if r.y + r.h > 0.0 && r.y < s.h { ys.push(r.y) } } }
+    assert ys.len() > 20
+    for i in 1..ys.len() { assert ys[i] - ys[i - 1] < 40.0 }
+    assert ys[0] < 250.0 && ys[ys.len() - 1] > s.h - 60.0
+}
+
+test "a long description is drawn a piece at a time, and scrolls without a gap" {
+    let body: str = ""
+    for i in 0..3000 { body.push("Line $i of it\n") }
+    let s = with_talk(body, 0)
+    let w = ui.Scene.open<Msg>(16384, s.w, s.h)
+    w.prefer(.Instant)
+    let seen = Sight.new()
+    let _ = settle(mut w, s, mut seen)
+    let few = w.node_count()
+    assert few < 1500
+    let id = (body_doc(s) ?? return).id.child("md")
+    let high = (w.rect_of(id) ?? return).h
+    assert high > 60000.0
+    let turns: [f32; 4] = [900.0, 5000.0, 20000.0, 0.0 - 12000.0]
+    for dy in turns {
+        w.input_with(mut s, .Wheel { x: s.w - 300.0, y: 500.0, dy }, draw, on)
+        let _ = settle(mut w, s, mut seen)
+        assert w.node_count() < 1500
+        has_no_gap(w, s, id, 3000)
+        // What's left out still has its room.
+        assert (w.rect_of(id) ?? return).h == high
+    }
+}
+
+test "comments out of sight keep their room and nothing else" {
+    let s = with_talk("Hi", 60)
+    let w = ui.Scene.open<Msg>(16384, s.w, s.h)
+    w.prefer(.Instant)
+    let whole = Sight.new()
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw_in(s, mut whole, mut v) })
+    let main = ui.key("root").child("app").child("main").child("over").child("all").child("w")
+    let last = w.rect_of(main.index(59)) ?? return
+    let all = w.node_count()
+    let seen = Sight.new()
+    assert settle(mut w, s, mut seen) > 0
+    assert w.node_count() * 2 < all
+    assert w.rect_of(main.index(59)) == .Some(last)
+    // One that changed is drawn once more, for its new height.
+    let d = s.detail ?? return
+    let next = d.comments.nodes.clone()
+    next[59].body = "a\n\nb\n\nc\n\nd\n\ne"
+    s.detail = .Some(Detail { comments: Comments { nodes: move next }, ..d.clone() })
+    let _ = settle(mut w, s, mut seen)
+    assert (w.rect_of(main.index(59)) ?? return).h > last.h
+}
+
+test "what a commit holds is asked for once, and what can change every time" {
+    let oid = "0123456789abcdef0123456789abcdef01234567"
+    for j in [tree_job("o/r", oid), level_job("o/r", oid), blob_job("o/r", oid, "a b.md"), commit_files_job("o/r", oid), commit_diff_job("o/r", oid, 1), news_job("o/r", oid, ["src"])] { assert is_fixed(j.call, j.key) }
+    let pr = PrRef { repo: "o/r", number: 1 }
+    for j in [tree_job("o/r", "main"), blob_job("o/r", "main", "a"), diff_job(pr, 1, oid), files_job(pr, 1), detail_job(pr, 1), commit_job("o/r", oid), info_job("o/r", oid)] { assert !is_fixed(j.call, j.key) }
+}

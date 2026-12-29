@@ -3,7 +3,7 @@ namespace oxblood
 
 const READ_MAX: f32 = 860.0
 
-pub fn overview_tab(s: State, name: str, rev: str, mut v: ui.View<Msg>) {
+pub fn overview_tab(s: State, mut seen: Sight, name: str, rev: str, mut v: ui.View<Msg>) {
     let p = s.page
     if p.info is .None { blank(p.got, "Nothing here", mut v); return }
     let room = s.w - s.side_w()
@@ -11,7 +11,7 @@ pub fn overview_tab(s: State, name: str, rev: str, mut v: ui.View<Msg>) {
     v.row("body", ui.Box { h: .Fill }) { mut v =>
         v.col("read", ui.Box { h: .Fill }) { mut v =>
             let w = std.num.min<f32>(room - side - 1.0 - 56.0, READ_MAX)
-            read_me(s, link_base(s, name, rev), w, mut v)
+            read_me(s, mut seen, link_base(s, name, rev), w, mut v)
         }
         rule_v(mut v, "vr")
         // Its own scroll, so it stays in sight however long the README is.
@@ -23,7 +23,7 @@ pub fn overview_tab(s: State, name: str, rev: str, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn read_me(s: State, base: LinkBase, w: f32, mut v: ui.View<Msg>) {
+priv fn read_me(s: State, mut seen: Sight, base: LinkBase, w: f32, mut v: ui.View<Msg>) {
     let p = s.page
     let name = base.repo
     if p.commit is .None { center("blank", if p.got.busy { "Loading…" } else { "This repository is empty" }, "", mut v); return }
@@ -37,7 +37,7 @@ priv fn read_me(s: State, base: LinkBase, w: f32, mut v: ui.View<Msg>) {
                 say(mut v, "t", "This repository has no README", 14.0, ui.FACE_MEDIUM, MUTED)
                 push(mut v, "code", "Browse the code", .Soft, true, code_at(name, base.rev, ""))
             }
-        } else { v.col("md", ui.Box { gap: 10.0 }) { mut v => markdown_in(s, mut v, p.prose, w, base) } }
+        } else { v.col("md", ui.Box { gap: 10.0 }) { mut v => markdown_in(s, mut seen, mut v, p.prose, w, base) } }
     }
 }
 

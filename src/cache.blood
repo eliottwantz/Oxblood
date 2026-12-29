@@ -4,14 +4,34 @@ namespace oxblood
 
 pub fn cache_path() -> str needs { std.sys.Env } { "${std.sys.Env.var("HOME") ?? "."}/Library/Caches/Oxblood" }
 
-const SAVED_MAX: u64 = 12_000_000
+/// The largest one kept. The list of files of a very large repository is 18 MB.
+const SAVED_MAX: u64 = 20_000_000
 const CACHE_DAYS: i64 = 30
 const CACHE_SIZE: u64 = 300_000_000
 
-/// Answers worth finding again after a restart. Files, logs and runs aren't among them: they're
-/// many, and quick to fetch.
+/// Answers worth showing after a restart until fresh ones come. `is_fixed` are kept too. Logs and
+/// runs aren't: they're many, and quick to fetch.
 pub fn Call.is_saved(c: Call) -> bool {
     c is .Inbox || c is .Detail || c is .Files || c is .Diff || c is .Pulls || c is .Repos || c is .Info || c is .Folk || c is .News || c is .Commits || c is .CommitInfo || c is .CommitFiles || c is .PrCommits || c is .People || c is .Labels || c is .Root || c is .Compare || c is .Blame
+}
+
+/// `text` names a commit, folder or file by its whole hash.
+priv fn has_hash(text: str) -> bool {
+    let n: u64 = 0
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') { n += 1; continue }
+        if n == 40 { return true }
+        n = 0
+    }
+    n == 40
+}
+
+/// What a commit holds never changes, so once it's kept there's no need to ask again. A pull
+/// request's diff isn't one of these: it also changes with its base.
+pub fn is_fixed(call: Call, key: str) -> bool {
+    let kind = call is .Tree || call is .Level || call is .Blob || call is .CommitFiles || call is .News || call is .Blame || (call is .Diff && key.contains(" commit "))
+    kind && has_hash(key)
 }
 
 priv fn name_for(key: str) -> str { std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(key))) }
@@ -24,7 +44,7 @@ pub fn load_answer(dir: str, key: str) -> Option<str> needs { std.sys.Fs } {
 
 /// Saves a fresh answer. One that can't be saved only costs time later.
 pub fn save_answer(dir: str, a: Answer) needs { std.sys.Fs } {
-    if !a.ok || a.key.is_empty() || !a.call.is_saved() || a.out.len() > SAVED_MAX { return }
+    if !a.ok || a.key.is_empty() || !(a.call.is_saved() || is_fixed(a.call, a.key)) || a.out.len() > SAVED_MAX { return }
     std.sys.Fs.make_dir_all("$dir/answers") ?? return
     std.sys.Fs.write_atomic(answer_path(dir, a.key), a.out) ?? return
 }
