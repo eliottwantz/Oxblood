@@ -1,0 +1,331 @@
+/// Every shortcut you can change: its name, its usual key and where it works. Commands ask `State.key`
+/// for theirs, so the picker, the menus, the labels and the window always agree.
+///
+/// Esc, Return, Space and the keys for editing text aren't here, and stay as they are.
+namespace oxblood
+
+/// Where a shortcut works. Two that are never there together can share a key.
+const ON_PR: u32 = 1
+const ON_CODE: u32 = 2
+const ON_COMMITS: u32 = 4
+const ON_PULLS: u32 = 8
+const ON_ACTIONS: u32 = 16
+const ON_COMMIT: u32 = 32
+const ON_COMPARE: u32 = 64
+const ON_RUN: u32 = 128
+const ON_REST: u32 = 256
+/// While a box for a comment is open.
+const ON_BOX: u32 = 512
+const ON_REPO: u32 = 510
+const ON_DIFF: u32 = 97
+const ON_ALL: u32 = 1023
+
+pub struct Bind { pub id: str, pub title: str, pub usual: str, pub on: u32 }
+
+const ANYWHERE: [Bind; 24] = [
+    Bind { id: "commands", title: "Search commands", usual: "cmd+k", on: ON_ALL }
+    Bind { id: "file", title: "Go to a file", usual: "cmd+p", on: ON_ALL }
+    Bind { id: "file2", title: "Go to a file, second shortcut", usual: "t", on: ON_ALL }
+    Bind { id: "find", title: "Find on the page", usual: "cmd+f", on: ON_ALL }
+    Bind { id: "find_next", title: "Next one found", usual: "cmd+g", on: 511 }
+    Bind { id: "find_prev", title: "Previous one found", usual: "cmd+shift+g", on: 511 }
+    Bind { id: "search_prs", title: "Search pull requests", usual: "cmd+shift+f", on: ON_ALL }
+    Bind { id: "dig", title: "Search the code", usual: "/", on: ON_ALL }
+    Bind { id: "back", title: "Back", usual: "cmd+[", on: ON_ALL }
+    Bind { id: "forward", title: "Forward", usual: "cmd+]", on: ON_ALL }
+    Bind { id: "home", title: "All repositories", usual: "cmd+0", on: ON_ALL }
+    Bind { id: "tab1", title: "First tab", usual: "cmd+1", on: ON_ALL }
+    Bind { id: "tab2", title: "Second tab", usual: "cmd+2", on: ON_ALL }
+    Bind { id: "tab3", title: "Third tab", usual: "cmd+3", on: ON_ALL }
+    Bind { id: "tab4", title: "Fourth tab", usual: "cmd+4", on: ON_ALL }
+    Bind { id: "tab5", title: "Fifth tab", usual: "cmd+5", on: ON_ALL }
+    Bind { id: "tab6", title: "Sixth tab", usual: "cmd+6", on: ON_ALL }
+    Bind { id: "github", title: "Open on GitHub", usual: "cmd+o", on: ON_ALL }
+    Bind { id: "copy_link", title: "Copy the page's link", usual: "cmd+shift+c", on: ON_ALL }
+    Bind { id: "copy_path", title: "Copy the file's path", usual: "cmd+shift+p", on: ON_ALL }
+    Bind { id: "reload", title: "Reload", usual: "cmd+r", on: ON_ALL }
+    Bind { id: "sidebar", title: "Show or hide the sidebar", usual: "cmd+b", on: ON_ALL }
+    Bind { id: "settings", title: "Settings", usual: "cmd+,", on: ON_ALL }
+    Bind { id: "update", title: "Check for an update, then install it", usual: "cmd+shift+u", on: ON_ALL }
+]
+
+const IN_PR: [Bind; 19] = [
+    Bind { id: "review", title: "Finish your review", usual: "r", on: ON_PR }
+    Bind { id: "merge", title: "Merge", usual: "m", on: ON_PR }
+    Bind { id: "status", title: "Change the status", usual: "s", on: ON_PR }
+    Bind { id: "comment", title: "Write a comment", usual: "c", on: ON_PR }
+    Bind { id: "body", title: "Edit the description", usual: "e", on: ON_PR }
+    Bind { id: "title", title: "Edit the title", usual: "shift+e", on: ON_PR }
+    Bind { id: "next_talk", title: "Next open conversation", usual: "u", on: ON_PR }
+    Bind { id: "prev_talk", title: "Previous open conversation", usual: "shift+u", on: ON_PR }
+    Bind { id: "reviewers", title: "Ask someone to review", usual: "a", on: ON_PR }
+    Bind { id: "assign", title: "Assign someone", usual: "shift+a", on: ON_PR }
+    Bind { id: "labels", title: "Edit labels", usual: "l", on: ON_PR }
+    Bind { id: "since", title: "Only what's new since your review", usual: "n", on: ON_PR }
+    Bind { id: "viewed", title: "Mark the file as viewed", usual: "v", on: ON_PR }
+    Bind { id: "below", title: "The pull request below in the stack", usual: "[", on: ON_PR }
+    Bind { id: "above", title: "The pull request above in the stack", usual: "]", on: ON_PR }
+    Bind { id: "copy_md", title: "Copy the link as Markdown", usual: "cmd+shift+m", on: ON_PR }
+    Bind { id: "copy_branch", title: "Copy the branch's name", usual: "cmd+shift+b", on: ON_PR }
+    Bind { id: "attach", title: "Attach files, while writing", usual: "cmd+shift+a", on: ON_ALL }
+    Bind { id: "suggest", title: "Suggest a change, while writing", usual: "cmd+g", on: ON_BOX }
+]
+
+const IN_DIFF: [Bind; 5] = [
+    Bind { id: "next_file", title: "Next file", usual: "j", on: ON_DIFF }
+    Bind { id: "prev_file", title: "Previous file", usual: "k", on: ON_DIFF }
+    Bind { id: "split", title: "Side by side, or one column", usual: "d", on: ON_DIFF }
+    Bind { id: "calm", title: "Hide or show whitespace changes", usual: "w", on: ON_DIFF }
+    Bind { id: "whole", title: "Show the whole file, or only the changes", usual: "f", on: ON_DIFF }
+]
+
+const IN_REPO: [Bind; 10] = [
+    Bind { id: "pin", title: "Pin or unpin the repository", usual: "cmd+d", on: ON_REPO }
+    Bind { id: "tree", title: "Show or hide the file tree", usual: "cmd+shift+e", on: ON_CODE }
+    Bind { id: "rev", title: "Switch branch or tag", usual: "b", on: 6 }
+    Bind { id: "compare", title: "Compare branches or tags", usual: "x", on: 6 }
+    Bind { id: "history", title: "Show the file's history", usual: "h", on: ON_CODE }
+    Bind { id: "blame", title: "Show who last changed each line", usual: "a", on: ON_CODE }
+    Bind { id: "new_pr", title: "New pull request", usual: "c", on: ON_PULLS }
+    Bind { id: "author", title: "Show one author's pull requests", usual: "a", on: ON_PULLS }
+    Bind { id: "label", title: "Show pull requests with a label", usual: "l", on: ON_PULLS }
+    Bind { id: "flow", title: "Show one workflow", usual: "w", on: ON_ACTIONS }
+]
+
+const IN_REST: [Bind; 9] = [
+    Bind { id: "browse", title: "Commit: browse the code at it", usual: "c", on: ON_COMMIT }
+    Bind { id: "parent", title: "Commit: go to its parent", usual: "[", on: ON_COMMIT }
+    Bind { id: "base", title: "Comparison: pick the left side", usual: "b", on: ON_COMPARE }
+    Bind { id: "head", title: "Comparison: pick the right side", usual: "c", on: ON_COMPARE }
+    Bind { id: "swap", title: "Comparison: swap the two", usual: "x", on: ON_COMPARE }
+    Bind { id: "make_pr", title: "Comparison: its pull request", usual: "p", on: ON_COMPARE }
+    Bind { id: "other_tab", title: "Comparison: commits, or files", usual: "n", on: ON_COMPARE }
+    Bind { id: "tell", title: "Run: tell me when it ends", usual: "n", on: ON_RUN }
+    Bind { id: "first_error", title: "Run: go to the first error", usual: "e", on: ON_RUN }
+]
+
+/// The groups of the settings page, in order.
+pub fn bind_groups() -> Vec<(str, Vec<Bind>)> {
+    [
+        ("Anywhere", [b.clone() for b in ANYWHERE]), ("Pull requests", [b.clone() for b in IN_PR]), ("Diffs", [b.clone() for b in IN_DIFF])
+        ("Repositories", [b.clone() for b in IN_REPO]), ("Commits, comparisons and runs", [b.clone() for b in IN_REST])
+    ]
+}
+
+pub fn all_binds() -> Vec<Bind> {
+    let out: Vec<Bind> = []
+    for g in bind_groups() { for b in g.1 { out.push(b.clone()) } }
+    out
+}
+
+priv fn find_bind(id: str) -> Option<Bind> {
+    for b in ANYWHERE { if b.id == id { return .Some(b.clone()) } }
+    for b in IN_PR { if b.id == id { return .Some(b.clone()) } }
+    for b in IN_DIFF { if b.id == id { return .Some(b.clone()) } }
+    for b in IN_REPO { if b.id == id { return .Some(b.clone()) } }
+    for b in IN_REST { if b.id == id { return .Some(b.clone()) } }
+    .None
+}
+
+// ---- A key as text, for the settings file ----
+
+/// "cmd+shift+p". `None` for text that isn't a key, and for no key.
+pub fn read_key(text: str) -> Option<(ui.KeyIn, ui.Mods)> {
+    let m = ui.Mods {}
+    let t = text.clone()
+    loop {
+        if t.starts_with("cmd+") { m.cmd = true; t = t[4..].clone() } else if t.starts_with("shift+") { m.shift = true; t = t[6..].clone() } else if t.starts_with("opt+") { m.opt = true; t = t[4..].clone() } else if t.starts_with("ctrl+") { m.ctrl = true; t = t[5..].clone() } else { break }
+    }
+    if t.len() > 1 && t.byte(0) == 'F' {
+        let n: u64 = 0
+        for i in 1..t.len() { let c = t.byte(i); if c < '0' || c > '9' || i > 2 { return .None }; n = n * 10 + (c - '0').to_u64() }
+        return if n >= 1 && n <= 12 { .Some((ui.KeyIn.F { n: n.to_u8() }, m)) } else { .None }
+    }
+    let only: Option<u32> = .None
+    for c in t.chars() { if only is .Some(_) { return .None }; only = .Some(c) }
+    let ch = only ?? return .None
+    if ch <= 32 || (ch >= 'A' && ch <= 'Z') || ch == 127 { return .None }
+    .Some((ui.KeyIn.Char { ch }, m))
+}
+
+pub fn write_key(k: (ui.KeyIn, ui.Mods)) -> str {
+    let out: str = ""
+    if k.1.cmd { out.push("cmd+") }
+    if k.1.ctrl { out.push("ctrl+") }
+    if k.1.opt { out.push("opt+") }
+    if k.1.shift { out.push("shift+") }
+    match k.0 { .Char { ch } => out.push(std.text.from_scalar(ch)), .F { n } => out.push("F$n"), _ => {} }
+    out
+}
+
+/// macOS or a text box needs these.
+const TAKEN: [str; 13] = ["cmd+q", "cmd+h", "cmd+opt+h", "cmd+w", "cmd+opt+w", "cmd+m", "cmd+ctrl+f", "cmd+a", "cmd+c", "cmd+x", "cmd+v", "cmd+z", "cmd+shift+z"]
+priv fn is_taken(k: (ui.KeyIn, ui.Mods)) -> bool {
+    let me = write_key(k)
+    for t in TAKEN { if t == me { return true } }
+    false
+}
+
+/// Every key that can be one, in every combination.
+pub fn all_keys() -> Vec<(ui.KeyIn, ui.Mods)> {
+    let out: Vec<(ui.KeyIn, ui.Mods)> = []
+    for i in 0..16 {
+        let m = ui.Mods { cmd: i % 2 == 1, shift: i / 2 % 2 == 1, opt: i / 4 % 2 == 1, ctrl: i / 8 % 2 == 1 }
+        for c in 33..256 {
+            let ch = c.to_u32()
+            if (ch >= 'A' && ch <= 'Z') || (ch >= 127 && ch < 0xE0) { continue }
+            out.push((ui.KeyIn.Char { ch }, m))
+        }
+        for n in 1..13 { out.push((ui.KeyIn.F { n: n.to_u8() }, m)) }
+    }
+    out
+}
+
+/// Sends `msg` when `k` is pressed. With only Shift held, macOS gives a letter as its capital.
+pub fn on_shortcut(mut v: ui.View<Msg>, k: (ui.KeyIn, ui.Mods), move msg: Msg) {
+    if k.0 is .Char { ch } && ch >= 'a' && ch <= 'z' && k.1 == (ui.Mods { shift: true }) { v.key(ui.KeyIn.Char { ch: ch - 32 }, k.1, msg.clone()) }
+    v.key(k.0, k.1, move msg)
+}
+
+// ---- Yours ----
+
+/// A shortcut you changed. An empty `key` is none at all.
+@derive(std.Json, Eq) pub struct KeyPref { pub id: str, pub key: str = "" }
+
+priv fn Prefs.key_text_of(p: Prefs, id: str) -> str {
+    for k in p.keys { if k.id == id { return k.key.clone() } }
+    if find_bind(id) is .Some(b) { b.usual.clone() } else { "" }
+}
+
+pub fn Prefs.key(p: Prefs, id: str) -> Option<(ui.KeyIn, ui.Mods)> { read_key(p.key_text_of(id)) }
+pub fn Prefs.key_changed(p: Prefs, id: str) -> bool {
+    for k in p.keys { if k.id == id { return true } }
+    false
+}
+pub fn State.key(s: State, id: str) -> Option<(ui.KeyIn, ui.Mods)> { s.prefs.key(id) }
+/// "⌘K", or "" when it has none.
+pub fn State.key_label(s: State, id: str) -> str { if s.key(id) is .Some(k) { key_text(k) } else { "" } }
+
+/// " (⌘K)", to end a sentence with, or "".
+pub fn State.key_note(s: State, id: str) -> str { let k = s.key_label(id); if k.is_empty() { "" } else { " ($k)" } }
+
+/// Only what differs from the usual is kept, so that a new version can bring new ones.
+priv fn Prefs.set_key(mut p: Prefs, id: str, text: str) {
+    p.keys.retain { k => k.id != id }
+    let .Some(b) = find_bind(id) else { return }
+    if text != b.usual { p.keys.push(KeyPref { id: id.clone(), key: text.clone() }) }
+}
+
+/// `keys` without what a damaged file, or another version, may have in it.
+pub fn good_keys(keys: Vec<KeyPref>) -> Vec<KeyPref> {
+    let p = Prefs {}
+    for k in keys { if k.key.is_empty() || (read_key(k.key) is .Some(x) && !is_taken(x)) { p.set_key(k.id, k.key) } }
+    p.keys.clone()
+}
+
+/// The others that have this key somewhere `id` works too.
+priv fn Prefs.rivals(p: Prefs, id: str, k: (ui.KeyIn, ui.Mods)) -> Vec<Bind> {
+    let out: Vec<Bind> = []
+    let .Some(me) = find_bind(id) else { return out }
+    for b in all_binds() { if b.id != id && b.on & me.on != 0 && p.key(b.id) == .Some(k) { out.push(b.clone()) } }
+    out
+}
+
+/// The shortcut that's being changed, and the key to give it that something else has.
+pub struct Binding { pub id: str, pub key: Option<(ui.KeyIn, ui.Mods)> = .None, pub say: str = "" }
+
+pub enum KeyOp {
+    /// Shows the shortcuts, or the other settings.
+    Page(bool)
+    /// Waits for the new key of a shortcut.
+    Ask(str)
+    Press(ui.KeyIn, ui.Mods)
+    /// Takes the key from what has it.
+    Force
+    Clear
+    Cancel
+    Usual(str)
+    AllUsual
+}
+
+priv fn State.keep_key(mut s: State, id: str, text: str) {
+    s.prefs.set_key(id, text)
+    s.save_prefs = true
+    s.binding = .None
+}
+
+/// Gives `id` the key, unless something else has it: then the panel asks.
+priv fn State.bind(mut s: State, id: str, k: (ui.KeyIn, ui.Mods)) {
+    if is_taken(k) { s.binding = .Some(Binding { id: id.clone(), say: "macOS or text boxes need ${key_text(k)}. Press another one." }); return }
+    let rivals = s.prefs.rivals(id, k)
+    if rivals.is_empty() { s.keep_key(id, write_key(k)); return }
+    let names: str = ""
+    for i in 0..rivals.len() { names.push(if i == 0 { "" } else if i + 1 == rivals.len() { " and " } else { ", " }); names.push("“${rivals[i].title}”") }
+    s.binding = .Some(Binding { id: id.clone(), key: .Some(k), say: "${key_text(k)} is already used by $names." })
+}
+
+pub fn State.key_op(mut s: State, op: KeyOp) {
+    match op {
+        .Page(on) => { s.on_keys = on; return }
+        .AllUsual => { s.prefs.keys = []; s.save_prefs = true; s.tell(.Done, "Every shortcut is back to its default"); return }
+        .Ask(id) => { if find_bind(id) is .Some(_) { s.binding = .Some(Binding { id: id.clone() }) }; return }
+        .Usual(id) => { if find_bind(id) is .Some(b) { if read_key(b.usual) is .Some(k) { s.bind(id, k) } }; return }
+        _ => {}
+    }
+    let .Some(b) = s.binding.clone() else { return }
+    match op {
+        .Press(key, mods) => s.bind(b.id, (key, mods))
+        .Clear => s.keep_key(b.id, "")
+        .Force => if b.key is .Some(k) {
+            for r in s.prefs.rivals(b.id, k) { s.prefs.set_key(r.id, "") }
+            s.keep_key(b.id, write_key(k))
+        }
+        _ => s.binding = .None
+    }
+}
+
+// ---- The page and the panel ----
+
+pub fn keys_page(s: State, w: f32, mut v: ui.View<Msg>) {
+    middle(mut v, "keys", w, 22.0) { mut v =>
+        v.row("top", ui.Box { gap: 16.0, align: .Center }) { mut v =>
+            para(mut v, "d", "Click a shortcut to change it. Esc, Return, Space and the keys for editing text always stay the same.", 12.0, ui.FACE_REGULAR, MUTED)
+            push(mut v, "all", "Reset all", .Soft, !s.prefs.keys.is_empty(), .Keys(.AllUsual))
+        }
+        for g in bind_groups() {
+            group(mut v, g.0, g.0) { mut v =>
+                for b in g.1 {
+                    v.row(b.id, ui.Box { h: .Fixed(38.0), gap: 8.0, align: .Center }) { mut v =>
+                        say(mut v, "t", b.title, 13.0, ui.FACE_REGULAR, TEXT)
+                        v.space()
+                        let keys = s.key_label(b.id)
+                        if s.prefs.key_changed(b.id) {
+                            let usual = if read_key(b.usual) is .Some(k) { key_text(k) } else { "" }
+                            push(mut v, "usual", "Reset to $usual", .Quiet, true, .Keys(.Usual(b.id.clone())))
+                            v.describe(0, "Reset the shortcut for ${b.title} to $usual")
+                        }
+                        push(mut v, "key", if keys.is_empty() { "None" } else { keys }, .Soft, true, .Keys(.Ask(b.id.clone())))
+                        v.describe(0, "Change the shortcut for ${b.title}, now ${if keys.is_empty() { "none" } else { keys }}")
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn binding_panel(s: State, b: Binding, mut v: ui.View<Msg>) {
+    let .Some(x) = find_bind(b.id) else { return }
+    small_panel(mut v, "binding", 420.0, .Keys(.Cancel), .Keys(if b.key is .Some(_) { .Force } else { .Cancel })) { mut v =>
+        // One for each, so what's kept is just what the window will hear later.
+        for k in all_keys() { on_shortcut(mut v, k, .Keys(.Press(k.0, k.1))) }
+        v.key(.Backspace, ui.Mods {}, .Keys(.Clear))
+        say(mut v, "t", x.title, 16.0, ui.FACE_SEMIBOLD, TEXT)
+        let now = s.key_label(b.id)
+        para(mut v, "d", if b.say.is_empty() { "Press the new shortcut. ${if now.is_empty() { "It has none now." } else { "It's $now now." }}" } else { b.say.clone() }, 12.5, ui.FACE_REGULAR, if b.say.is_empty() { MUTED } else { AMBER })
+        v.row("act", ui.Box { gap: 8.0 }) { mut v =>
+            if b.key is .Some(_) { push(mut v, "force", "Use it here instead", .Strong, true, .Keys(.Force)) }
+            push(mut v, "none", "No shortcut", .Soft, !now.is_empty(), .Keys(.Clear))
+            push(mut v, "no", "Cancel", .Quiet, true, .Keys(.Cancel))
+        }
+    }
+}

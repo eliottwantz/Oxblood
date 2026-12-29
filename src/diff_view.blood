@@ -279,8 +279,8 @@ pub fn dock(s: State, mut v: ui.View<Msg>) {
     v.col("dock", ui.Box { h: .Fixed(DOCK_H), gap: 8.0, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), pad: ui.Insets.xy(16.0, 10.0) }) }) { mut v =>
         v.key(.Enter, ui.Mods { cmd: true }, .SaveComment)
         v.key(.Escape, ui.Mods {}, .CancelComment)
-        if s.can_attach() { v.key(ui.KeyIn.Char { ch: 'a' }, ui.Mods { cmd: true, shift: true }, .ChooseFiles) }
-        if s.can_suggest() is .Some(_) { v.key(ui.KeyIn.Char { ch: 'g' }, ui.Mods { cmd: true }, .Suggest) }
+        if s.key("attach") is .Some((k, mods)) && s.can_attach() { on_shortcut(mut v, (k, mods), .ChooseFiles) }
+        if s.key("suggest") is .Some((k, mods)) && s.can_suggest() is .Some(_) { on_shortcut(mut v, (k, mods), .Suggest) }
         v.row("top", ui.Box { h: .Fixed(18.0), align: .Center }) { mut v =>
             say(mut v, "t", dock_title(s), 12.5, ui.FACE_SEMIBOLD, TEXT)
         }
@@ -294,10 +294,10 @@ pub fn dock(s: State, mut v: ui.View<Msg>) {
             }
             push(mut v, "cancel", "Cancel", .Quiet, !s.sending, .CancelComment)
             v.space()
-            if s.can_attach() { attach_button(mut v, !s.sending) }
+            if s.can_attach() { attach_button(s, mut v, !s.sending) }
             if s.can_suggest() is .Some(_) {
                 push(mut v, "sug", "Suggest a change", .Quiet, !s.sending, .Suggest)
-                tip(mut v, "Put the code in the box and change it into what it should be (⌘G)", "")
+                tip(mut v, "Put the code in the box and change it into what it should be ${s.key_note("suggest")}", "")
             }
             say(mut v, "tip", if body { "⌘↩ to save" } else if reply || talk { "⌘↩ to send" } else { "⌘↩ to add" }, 11.0, ui.FACE_REGULAR, FAINT)
         }

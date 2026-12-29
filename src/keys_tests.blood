@@ -1,0 +1,85 @@
+namespace oxblood
+
+test "no two usual shortcuts that work in the same place are alike, and each can be read back" {
+    let all = all_binds()
+    for i in 0..all.len() {
+        let k = read_key(all[i].usual) ?? { assert false; return }
+        assert write_key(k) == all[i].usual && !is_taken(k)
+        for j in 0..i { assert all[i].id != all[j].id && (all[i].on & all[j].on == 0 || all[i].usual != all[j].usual) }
+    }
+    for t in ["", "cmd+", "ab", "F0", "F13", "shift+E", "cmd+ "] { assert read_key(t) is .None }
+    assert write_key(read_key("ctrl+opt+F12") ?? { assert false; return }) == "ctrl+opt+F12" && write_key(read_key("cmd++") ?? { assert false; return }) == "cmd++"
+}
+
+/// The shortcut a command shows.
+priv fn shown_key(s: State, label: str) -> str {
+    for c in s.commands() { if c.label == label { return if c.key is .Some(k) { key_text(k) } else { "" } } }
+    "?"
+}
+
+test "a shortcut can be changed, taken from another, switched off and put back" {
+    let s = opened("them")
+    send(mut s, [.Keys(.Ask("reload")), .Keys(.Press(.Char { ch: 'y' }, ui.Mods { cmd: true }))])
+    assert s.binding is .None && s.save_prefs && shown_key(s, "Reload") == "⌘Y"
+    // What's in use has to be taken on purpose.
+    send(mut s, [.Keys(.Ask("reload")), .Keys(.Press(.Char { ch: 'o' }, ui.Mods { cmd: true }))])
+    let b = s.binding ?? { assert false; return }
+    assert b.say == "⌘O is already used by “Open on GitHub”." && shown_key(s, "Reload") == "⌘Y"
+    send(mut s, [.Keys(.Force)])
+    assert shown_key(s, "Reload") == "⌘O" && shown_key(s, "Open on GitHub") == "" && s.binding is .None
+    // Its usual key is free again, and the other one's isn't.
+    send(mut s, [.Keys(.Usual("github"))])
+    assert !(s.binding is .None)
+    send(mut s, [.Keys(.Cancel), .Keys(.Usual("reload")), .Keys(.Usual("github"))])
+    assert s.prefs.keys.is_empty() && s.binding is .None
+    // The system's own can't be taken, and a key can be used twice where the two never meet.
+    send(mut s, [.Keys(.Ask("review")), .Keys(.Press(.Char { ch: 'q' }, ui.Mods { cmd: true }))])
+    assert !(s.binding is .None)
+    send(mut s, [.Keys(.Press(.Char { ch: 'h' }, ui.Mods {}))])
+    assert s.binding is .None && s.key_label("review") == "H" && s.key_label("history") == "H"
+    send(mut s, [.Keys(.Ask("merge")), .Keys(.Clear)])
+    assert s.key_label("merge") == "" && s.prefs.keys.len() == 2
+    let again = (std.json.decode<Prefs>(std.json.encode(s.prefs)) ?? Prefs {}).fixed()
+    assert again.keys == s.prefs.keys
+    send(mut s, [.Keys(.AllUsual)])
+    assert s.prefs.keys.is_empty() && s.key_label("merge") == "M"
+}
+
+test "damaged shortcuts in the settings file are left out" {
+    let had: Vec<KeyPref> = [KeyPref { id: "reload", key: "cmd+q" }, KeyPref { id: "nothing", key: "x" }, KeyPref { id: "github", key: "wat" }, KeyPref { id: "file", key: "cmd+p" }, KeyPref { id: "merge" }, KeyPref { id: "dig", key: "x" }, KeyPref { id: "dig", key: "y" }]
+    assert good_keys(had) == [KeyPref { id: "merge" }, KeyPref { id: "dig", key: "y" }]
+}
+
+test "the panel hears the keys you press, and the window then follows them" {
+    let s = State { w: 1200.0, h: 800.0 }
+    send(mut s, [.Go(.Settings), .Keys(.Page(true))])
+    let w = ui.Scene.open<Msg>(16384, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    send(mut s, [.Keys(.Ask("home"))])
+    show(mut w, s)
+    w.input_with(mut s, .Key { key: .Char { ch: 'j' }, mods: ui.Mods { cmd: true, opt: true } }, draw, on)
+    assert s.key_label("home") == "⌥⌘J"
+    show(mut w, s)
+    w.input_with(mut s, .Key { key: .Char { ch: '0' }, mods: ui.Mods { cmd: true } }, draw, on)
+    assert s.place is .Settings
+    w.input_with(mut s, .Key { key: .Char { ch: 'j' }, mods: ui.Mods { cmd: true, opt: true } }, draw, on)
+    assert s.place is .Home
+    // A shortcut without a modifier, with the keyboard in no box.
+    send(mut s, [.Go(.Settings), .Keys(.Ask("home"))])
+    show(mut w, s)
+    w.input_with(mut s, .Key { key: .Char { ch: 'z' } }, draw, on)
+    assert s.key_label("home") == "Z"
+    // With Shift, macOS sends the capital.
+    send(mut s, [.Keys(.Ask("home"))])
+    show(mut w, s)
+    w.input_with(mut s, .Key { key: .Char { ch: 'Z' }, mods: ui.Mods { shift: true } }, draw, on)
+    assert s.key_label("home") == "⇧Z"
+    show(mut w, s)
+    w.input_with(mut s, .Key { key: .Char { ch: 'Z' }, mods: ui.Mods { shift: true } }, draw, on)
+    assert s.place is .Home
+    send(mut s, [.Go(.Settings), .Keys(.Ask("home"))])
+    show(mut w, s)
+    w.input_with(mut s, .Key { key: .Backspace }, draw, on)
+    assert s.key_label("home") == "" && s.binding is .None
+}

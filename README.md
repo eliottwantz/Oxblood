@@ -72,6 +72,9 @@ This build is signed for your Mac only. To share the app, see [Release it](#rele
 
 ## Keys
 
+These are the defaults. Settings › Shortcuts changes them, one by one, and puts one or all of them back. Esc, Return, Space
+and the keys for editing text stay as they are.
+
 Everywhere:
 
 | Key | Does |
@@ -89,6 +92,7 @@ Everywhere:
 | Rest the pointer on a button | See what it does, and its shortcut |
 | `⌘,` | Settings. `Esc` goes back. |
 | `⌘O` | Open the page on GitHub |
+| `⇧⌘U` | Check for an update. With one showing, download it or restart into it. |
 | `⌘R` | Reload |
 | `⇧⌘C` | Copy the page's link |
 | Right-click or Control-click | Open the menu for what's under the pointer |
@@ -199,6 +203,7 @@ logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code 
 updates, words and cleans up a merge, `meta.blood` holds labels and assignees, and `create.blood` makes pull requests.
 `hints.blood` shows checks' messages in the diff and `images.blood` changed images.
 `lay.blood` works out where each line of Markdown goes, `pictures.blood` its pictures, and `mark.blood` selects text in it.
+`keys.blood` lists every shortcut that can be changed, and draws the page that does it.
 `dig.blood` searches code, `names.blood` suggests names after an `@`, and `menus.blood` sorts the commands into the menu bar.
 `news.blood` and `stir.blood` decide what's worth a notification, and `mac/oxblood_mac.m` shows it. That file also fills the menu bar.
 `toast.blood` draws the notices in the corner: `State.tell` shows one, and `State.update_toast` says what an update's shows.

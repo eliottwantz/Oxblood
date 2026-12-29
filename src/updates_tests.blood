@@ -98,3 +98,19 @@ test "the first start of a newer version says so once" {
     s.greet(true)
     assert !s.greeting
 }
+
+test "the shortcut looks for an update, then goes on with the one that shows" {
+    let s = State { can_install: true, greeting: true }
+    send(mut s, [.NextUpdate])
+    assert s.up.looking && s.orders.len() == 1
+    send(mut s, [.Updating(.Found { version: "9.0.0", notes: [updater.Note { version: "9.0.0", text: "- New" }], size: 1 }), .NextUpdate, .NextUpdate])
+    assert s.up.stage is .Getting && s.orders.len() == 2
+    // One you closed only comes back at first.
+    send(mut s, [.Updating(.Ready { version: "9.0.0" }), .HushUpdate, .NextUpdate])
+    assert !s.up.hidden && !s.restart
+    send(mut s, [.NextUpdate])
+    assert s.restart
+    let t = State { can_install: true }
+    send(mut t, [.Updating(.Found { version: "9.0.0", notes: [updater.Note { version: "9.0.0", text: "- New" }], size: 1 }), .ShowNotes(true), .NextUpdate])
+    assert t.up.stage is .Getting && !t.noting
+}

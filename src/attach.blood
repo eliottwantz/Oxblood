@@ -250,7 +250,7 @@ pub fn State.take_upload(mut s: State, a: Answer, why: str) {
     s.sync_pics()
 }
 
-pub fn attach_button(mut v: ui.View<Msg>, on: bool) {
+pub fn attach_button(s: State, mut v: ui.View<Msg>, on: bool) {
     push(mut v, "att", "Attach", .Quiet, on, .ChooseFiles)
-    tip(mut v, "Attach images or videos (⇧⌘A). You can also paste or drop them.", "")
+    tip(mut v, "Attach images or videos${s.key_note("attach")}. You can also paste or drop them.", "")
 }

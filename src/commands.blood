@@ -87,6 +87,7 @@ pub fn key_text(k: (ui.KeyIn, ui.Mods)) -> str {
     if k.1.shift { out.push("⇧") }
     if k.1.cmd { out.push("⌘") }
     if k.0 is .Escape { out.push("Esc") }
+    if k.0 is .F { n } { out.push("F$n") }
     if k.0 is .Char { ch } { out.push(std.text.from_scalar(if ch >= 'a' && ch <= 'z' { ch - 32 } else { ch })) }
     out
 }
@@ -113,14 +114,14 @@ pub fn copy(label: str, what: str, move text: str) -> Cmd {
 }
 
 /// The ways to copy a pull request. Shortcuts act on the open one, so only it shows them.
-priv fn copies(pr: PrRef, title: str, branch: str, here: bool) -> Vec<Cmd> {
+priv fn State.copies(s: State, pr: PrRef, title: str, branch: str, here: bool) -> Vec<Cmd> {
     let name = title.replace("[", "\\[").replace("]", "\\]")
     let out: Vec<Cmd> = [
-        Cmd { key: cmd_shift('c'), gap: true, ..copy("Copy link", "the link", pr.url()) }
-        Cmd { key: cmd_shift('m'), ..copy("Copy link as Markdown", "the Markdown link", "[$name (#${pr.number})](${pr.url()})") }
+        Cmd { key: s.key("copy_link"), gap: true, ..copy("Copy link", "the link", pr.url()) }
+        Cmd { key: s.key("copy_md"), ..copy("Copy link as Markdown", "the Markdown link", "[$name (#${pr.number})](${pr.url()})") }
         copy("Copy ${pr.label()}", pr.label(), pr.label())
     ]
-    if !branch.is_empty() { out.push(Cmd { key: cmd_shift('b'), ..copy("Copy branch name", branch, branch.clone()) }) }
+    if !branch.is_empty() { out.push(Cmd { key: s.key("copy_branch"), ..copy("Copy branch name", branch, branch.clone()) }) }
     if !here { for c in mut out { c.key = .None } }
     out
 }
@@ -156,43 +157,43 @@ pub fn State.pr_cmds(s: State) -> Vec<Cmd> {
     let out: Vec<Cmd> = []
     if s.pr is .Some(pr) {
         if s.detail is .Some(d) {
-            if s.takes_notes() { out.push(Cmd { label: "Finish your review", key: plain('r'), msg: .StartReview }) }
-            if s.can_merge() { out.push(Cmd { label: "Merge", key: plain('m'), msg: .StartMerge }) }
-            for c in copies(pr, d.title, d.head_ref, true) { out.push(c.clone()) }
+            if s.takes_notes() { out.push(Cmd { label: "Finish your review", key: s.key("review"), msg: .StartReview }) }
+            if s.can_merge() { out.push(Cmd { label: "Merge", key: s.key("merge"), msg: .StartMerge }) }
+            for c in s.copies(pr, d.title, d.head_ref, true) { out.push(c.clone()) }
             out.push(copy("Copy last commit's hash", "the commit hash", d.head.clone()))
             out.push(Cmd { label: "Open checks on GitHub", msg: .OpenUrl("${pr.url()}/checks") })
-            out.push(Cmd { label: "Show Overview", key: cmd('1'), msg: .Tab(0) })
-            out.push(Cmd { label: "Show Files", key: cmd('2'), msg: .Tab(1) })
-            out.push(Cmd { label: "Show Commits", key: cmd('3'), msg: .Tab(2) })
-            out.push(Cmd { label: "Write a comment", key: plain('c'), msg: .StartTalk })
-            if d.can_update { out.push(Cmd { label: "Edit the description", key: plain('e'), msg: .EditBody }) }
-            if d.can_update { out.push(Cmd { label: "Edit the title", key: shift('e'), msg: .EditTitle(.Some(d.title.clone())) }) }
+            out.push(Cmd { label: "Show Overview", key: s.key("tab1"), msg: .Tab(0) })
+            out.push(Cmd { label: "Show Files", key: s.key("tab2"), msg: .Tab(1) })
+            out.push(Cmd { label: "Show Commits", key: s.key("tab3"), msg: .Tab(2) })
+            out.push(Cmd { label: "Write a comment", key: s.key("comment"), msg: .StartTalk })
+            if d.can_update { out.push(Cmd { label: "Edit the description", key: s.key("body"), msg: .EditBody }) }
+            if d.can_update { out.push(Cmd { label: "Edit the title", key: s.key("title"), msg: .EditTitle(.Some(d.title.clone())) }) }
             if s.open_order().len() > 0 {
-                out.push(Cmd { label: "Next open conversation", key: plain('u'), msg: .StepThread { down: true } })
-                out.push(Cmd { label: "Previous open conversation", key: shift('u'), msg: .StepThread { down: false } })
+                out.push(Cmd { label: "Next open conversation", key: s.key("next_talk"), msg: .StepThread { down: true } })
+                out.push(Cmd { label: "Previous open conversation", key: s.key("prev_talk"), msg: .StepThread { down: false } })
             }
-            if s.can_ask() { out.push(Cmd { label: "Ask someone to review", key: plain('a'), msg: .PickIn(.People) }) }
-            if d.can_label { out.push(Cmd { label: "Edit labels", key: plain('l'), msg: .PickIn(.Labels) }) }
-            if d.can_assign { out.push(Cmd { label: "Assign someone", key: shift('a'), msg: .PickIn(.Assignees) }) }
+            if s.can_ask() { out.push(Cmd { label: "Ask someone to review", key: s.key("reviewers"), msg: .PickIn(.People) }) }
+            if d.can_label { out.push(Cmd { label: "Edit labels", key: s.key("labels"), msg: .PickIn(.Labels) }) }
+            if d.can_assign { out.push(Cmd { label: "Assign someone", key: s.key("assign"), msg: .PickIn(.Assignees) }) }
             if s.can_sync() { out.push(Cmd { label: "Update the branch with ${d.base_ref}", msg: .Sync { rebase: false } }) }
             if s.can_prune() { out.push(Cmd { label: "Delete the branch on GitHub", msg: .Prune }) }
-            if s.reviewed_at() is .Some(_) { out.push(Cmd { label: if s.since.on { "Show all changes" } else { "Show only what's new since your review" }, key: plain('n'), msg: .Since(!s.since.on) }) }
-            out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
-            out.push(Cmd { label: "Next file", key: plain('j'), msg: .StepFile { down: true } })
-            out.push(Cmd { label: "Previous file", key: plain('k'), msg: .StepFile { down: false } })
+            if s.reviewed_at() is .Some(_) { out.push(Cmd { label: if s.since.on { "Show all changes" } else { "Show only what's new since your review" }, key: s.key("since"), msg: .Since(!s.since.on) }) }
+            out.push(Cmd { label: "Go to file", key: s.key("file"), msg: .PickIn(.Files) })
+            out.push(Cmd { label: "Next file", key: s.key("next_file"), msg: .StepFile { down: true } })
+            out.push(Cmd { label: "Previous file", key: s.key("prev_file"), msg: .StepFile { down: false } })
             if s.tab == 1 && s.file < s.files.len() {
                 for c in s.diff_cmds() { out.push(c.clone()) }
                 let f = s.files[s.file]
-                out.push(Cmd { key: plain('v'), ..viewed_cmd(f, .ToggleViewed) })
-                out.push(Cmd { key: cmd_shift('p'), ..copy("Copy file path", "the path", f.path.clone()) })
+                out.push(Cmd { key: s.key("viewed"), ..viewed_cmd(f, .ToggleViewed) })
+                out.push(Cmd { key: s.key("copy_path"), ..copy("Copy file path", "the path", f.path.clone()) })
                 out.push(copy("Copy link to file", "the link", diff_url(pr, f.path, .Right, 0)))
                 if f.is_left_out() && !s.diff_busy && !s.since.on { out.push(Cmd { label: "Load large diffs", msg: .LoadDiff }) }
             }
             if s.stack() is .Some((prs, at)) {
-                if at > 0 { out.push(Cmd { label: "Go to the pull request below", key: plain('['), msg: .StepStack { up: false } }) }
-                if at + 1 < prs.len() { out.push(Cmd { label: "Go to the pull request above", key: plain(']'), msg: .StepStack { up: true } }) }
+                if at > 0 { out.push(Cmd { label: "Go to the pull request below", key: s.key("below"), msg: .StepStack { up: false } }) }
+                if at + 1 < prs.len() { out.push(Cmd { label: "Go to the pull request above", key: s.key("above"), msg: .StepStack { up: true } }) }
             }
-            if !s.statuses().is_empty() { out.push(Cmd { label: "Change status", key: plain('s'), msg: .ToggleStatus }) }
+            if !s.statuses().is_empty() { out.push(Cmd { label: "Change status", key: s.key("status"), msg: .ToggleStatus }) }
             for c in s.status_cmds() { out.push(c.clone()) }
         }
         out.push(Cmd { label: "Go to ${pr.repo}", msg: .Go(repo_place(pr.repo, .Pulls)) })
@@ -203,14 +204,14 @@ pub fn State.pr_cmds(s: State) -> Vec<Cmd> {
 /// Those that are there on every page.
 pub fn State.app_cmds(s: State) -> Vec<Cmd> {
     let out: Vec<Cmd> = []
-    out.push(Cmd { label: "Open on GitHub", key: cmd('o'), msg: .OpenInBrowser })
-    out.push(Cmd { label: "Reload", key: cmd('r'), msg: .Reload })
-    if s.back.len() > 0 { out.push(Cmd { label: "Back", key: cmd('['), msg: .Back }) }
-    if s.ahead.len() > 0 { out.push(Cmd { label: "Forward", key: cmd(']'), msg: .Forward }) }
-    if s.pr is .Some(_) || s.place != Place.Home { out.push(Cmd { label: "All repositories", key: cmd('0'), msg: .Go(.Home) }) }
+    out.push(Cmd { label: "Open on GitHub", key: s.key("github"), msg: .OpenInBrowser })
+    out.push(Cmd { label: "Reload", key: s.key("reload"), msg: .Reload })
+    if s.back.len() > 0 { out.push(Cmd { label: "Back", key: s.key("back"), msg: .Back }) }
+    if s.ahead.len() > 0 { out.push(Cmd { label: "Forward", key: s.key("forward"), msg: .Forward }) }
+    if s.pr is .Some(_) || s.place != Place.Home { out.push(Cmd { label: "All repositories", key: s.key("home"), msg: .Go(.Home) }) }
     let pane = s.pane()
     if !(pane is .None) {
-        out.push(Cmd { label: if pane is .Log { "Find in this log" } else { "Find in this file" }, key: cmd('f'), msg: .FindText })
+        out.push(Cmd { label: if pane is .Log { "Find in this log" } else { "Find in this file" }, key: s.key("find"), msg: .FindText })
         out.push(Cmd { label: "Select all text", key: cmd('a'), msg: .SelectAll })
     } else if s.has_mark() { out.push(Cmd { label: "Select all text", key: cmd('a'), msg: .SelectAll }) }
     if s.has_picked() { out.push(Cmd { label: "Copy selected text", key: cmd('c'), msg: .CopyPicked }) }
@@ -218,17 +219,17 @@ pub fn State.app_cmds(s: State) -> Vec<Cmd> {
         // The comment box has its own use for these.
         let free = s.target is .None
         for c in mut out { if c.key is .Some((.Escape, _)) { c.key = .None } }
-        out.push(Cmd { label: "Find next", key: if free { cmd('g') } else { .None }, msg: .FindStep { down: true } })
-        out.push(Cmd { label: "Find previous", key: if free { cmd_shift('g') } else { .None }, msg: .FindStep { down: false } })
+        out.push(Cmd { label: "Find next", key: if free { s.key("find_next") } else { .None }, msg: .FindStep { down: true } })
+        out.push(Cmd { label: "Find previous", key: if free { s.key("find_prev") } else { .None }, msg: .FindStep { down: false } })
         out.push(Cmd { label: "Close find", key: if free { .Some((.Escape, ui.Mods {})) } else { .None }, msg: .CloseFind })
     }
-    if !s.here().repo().is_empty() { out.push(Cmd { label: "Search the code", key: plain('/'), msg: .PickIn(.Code) }) }
-    out.push(Cmd { label: "Search pull requests", key: if pane is .None { cmd('f') } else { cmd_shift('f') }, msg: .FindPr })
-    out.push(Cmd { label: if s.prefs.side_hidden { "Show the sidebar" } else { "Hide the sidebar" }, key: cmd('b'), msg: .Pref(.Side) })
+    if !s.here().repo().is_empty() { out.push(Cmd { label: "Search the code", key: s.key("dig"), msg: .PickIn(.Code) }) }
+    out.push(Cmd { label: "Search pull requests", key: if pane is .None { s.key("find") } else { s.key("search_prs") }, msg: .FindPr })
+    out.push(Cmd { label: if s.prefs.side_hidden { "Show the sidebar" } else { "Hide the sidebar" }, key: s.key("sidebar"), msg: .Pref(.Side) })
     out.push(Cmd { label: "Refresh the sidebar", msg: .Refresh })
     out.push(Cmd { label: if s.is_light() { "Use dark colors" } else { "Use light colors" }, msg: .Pref(.Colors(if s.is_light() { .Dark } else { .Light })) })
-    if s.can_install { out.push(Cmd { label: match s.up.stage { .None => "Check for a new version", .Found => "Download Oxblood ${s.up.version}", .Getting => "Downloading Oxblood ${s.up.version}…", .Ready => "Restart into Oxblood ${s.up.version}" }, msg: if s.up.stage is .None { .LookForUpdate } else { .Install } }) }
-    if s.pr is .None && s.place is .Settings { out.push(Cmd { label: "Close settings", key: .Some((.Escape, ui.Mods {})), msg: if s.back.is_empty() { .Go(.Home) } else { .Back } }) } else { out.push(Cmd { label: "Settings", key: cmd(','), msg: .Go(.Settings) }) }
+    if s.can_install { out.push(Cmd { label: match s.up.stage { .None => "Check for a new version", .Found => "Download Oxblood ${s.up.version}", .Getting => "Downloading Oxblood ${s.up.version}…", .Ready => "Restart into Oxblood ${s.up.version}" }, key: if s.up.hidden { .None } else { s.key("update") }, msg: if s.up.stage is .None { .LookForUpdate } else { .Install } }) }
+    if s.pr is .None && s.place is .Settings { out.push(Cmd { label: "Close settings", key: .Some((.Escape, ui.Mods {})), msg: if s.back.is_empty() { .Go(.Home) } else { .Back } }) } else { out.push(Cmd { label: "Settings", key: s.key("settings"), msg: .Go(.Settings) }) }
     out
 }
 
@@ -365,10 +366,10 @@ priv fn State.row_items(s: State, r: u64) -> Vec<Cmd> {
 /// How the open diff is read.
 pub fn State.diff_cmds(s: State) -> Vec<Cmd> {
     let out: Vec<Cmd> = [
-        Cmd { label: if s.prefs.split { "Show diffs in one column" } else { "Show diffs side by side" }, key: plain('d'), msg: .Pref(.Split(!s.prefs.split)) }
-        Cmd { label: if s.prefs.calm { "Show whitespace changes" } else { "Hide whitespace changes" }, key: plain('w'), msg: .Pref(.Calm(!s.prefs.calm)) }
+        Cmd { label: if s.prefs.split { "Show diffs in one column" } else { "Show diffs side by side" }, key: s.key("split"), msg: .Pref(.Split(!s.prefs.split)) }
+        Cmd { label: if s.prefs.calm { "Show whitespace changes" } else { "Hide whitespace changes" }, key: s.key("calm"), msg: .Pref(.Calm(!s.prefs.calm)) }
     ]
-    if s.can_grow() { out.push(Cmd { label: "Show the whole file", key: plain('f'), msg: .Grow { from: 1, to: NO_LINE } }) } else if s.has_grown() { out.push(Cmd { label: "Show only the changes", key: plain('f'), msg: .Shrink }) }
+    if s.can_grow() { out.push(Cmd { label: "Show the whole file", key: s.key("whole"), msg: .Grow { from: 1, to: NO_LINE } }) } else if s.has_grown() { out.push(Cmd { label: "Show only the changes", key: s.key("whole"), msg: .Shrink }) }
     out
 }
 
@@ -384,13 +385,13 @@ pub fn State.file_items(s: State, i: u64) -> Vec<Cmd> {
         let out: Vec<Cmd> = []
         if f.status != "removed" { out.push(Cmd { label: if s.in_compare() { "View file" } else { "View file at this commit" }, msg: code_at(repo, rev, f.path) }) }
         out.push(Cmd { label: "Show its history", msg: history_at(repo, rev, f.path) })
-        out.push(Cmd { gap: true, key: if here { cmd_shift('p') } else { .None }, ..copy("Copy file path", "the path", f.path.clone()) })
+        out.push(Cmd { gap: true, key: if here { s.key("copy_path") } else { .None }, ..copy("Copy file path", "the path", f.path.clone()) })
         out.push(copy("Copy link to file", "the link", link.clone()))
         out.push(Cmd { label: "Open file on GitHub", msg: .OpenUrl(link.clone()) })
         return out
     }
     [
-        Cmd { gap: true, key: if here { cmd_shift('p') } else { .None }, ..copy("Copy file path", "the path", f.path.clone()) }
+        Cmd { gap: true, key: if here { s.key("copy_path") } else { .None }, ..copy("Copy file path", "the path", f.path.clone()) }
         copy("Copy link to file", "the link", link.clone())
         Cmd { label: "Open file on GitHub", msg: .OpenUrl(link.clone()) }
         Cmd { gap: true, ..move seen }
@@ -403,9 +404,9 @@ pub fn State.menu_items(s: State, on: Spot) -> Vec<Cmd> {
         .Here => {
             let .Some(pr) = s.pr else { return [] }
             let .Some(d) = s.detail else { return [] }
-            out = copies(pr, d.title, d.head_ref, true)
-            out.push(Cmd { label: "Open on GitHub", key: cmd('o'), msg: .OpenInBrowser, gap: true })
-            out.push(Cmd { label: "Reload", key: cmd('r'), msg: .Reload })
+            out = s.copies(pr, d.title, d.head_ref, true)
+            out.push(Cmd { label: "Open on GitHub", key: s.key("github"), msg: .OpenInBrowser, gap: true })
+            out.push(Cmd { label: "Reload", key: s.key("reload"), msg: .Reload })
             for c in s.status_cmds() { out.push(c.clone()) }
         }
         .Listed { pr, title, branch } => {
@@ -413,7 +414,7 @@ pub fn State.menu_items(s: State, on: Spot) -> Vec<Cmd> {
             if here && s.detail is .Some(_) { return s.menu_items(.Here) }
             out.push(Cmd { label: "Open", msg: .OpenPr(pr.clone()) })
             out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(pr.url()) })
-            for c in copies(pr, title, branch, false) { out.push(c.clone()) }
+            for c in s.copies(pr, title, branch, false) { out.push(c.clone()) }
         }
         .File(i) => out = s.file_items(i)
         .Repo_(_) | .Clone(_) | .Entry_(_) | .Commit_(_) | .DocLine_(_) | .Run_ { .. } | .Job_(_) | .Again | .Release_(_) | .Tag_ { .. } | .Asset_ { .. } | .Heading(_) => out = s.page_items(on)
@@ -428,7 +429,7 @@ pub fn State.menu_items(s: State, on: Spot) -> Vec<Cmd> {
             }
             out.push(Cmd { label: "Paste", key: cmd('v'), msg: .Paste })
             out.push(Cmd { label: "Select all", key: cmd('a'), msg: .Type(.SelectAll), gap: true })
-            if s.can_attach() { out.push(Cmd { label: "Attach files…", key: cmd_shift('a'), msg: .ChooseFiles, gap: true }) }
+            if s.can_attach() { out.push(Cmd { label: "Attach files…", key: s.key("attach"), msg: .ChooseFiles, gap: true }) }
         }
     }
     if s.has_mark() || (s.has_picked() && (on is .Row(_) || on is .DocLine_(_))) {

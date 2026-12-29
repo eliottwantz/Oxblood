@@ -97,6 +97,14 @@ pub fn State.look_now(mut s: State) {
     if s.can_install && !(s.up.stage is .None) { s.up.hidden = false } else if !s.up.looking { s.install() }
 }
 
+/// The shortcut: what the update's toast offers, or else a look for a version. One you closed comes back first,
+/// so nothing starts that you can't see.
+pub fn State.next_update(mut s: State) -> Option<Msg> {
+    if s.noting { return if s.up.stage is .Found || s.up.stage is .Ready { .Some(.Install) } else { .None } }
+    if !s.greeting && s.update_toast() is .Some(t) { if t.act is .Some(d) { return .Some(d.msg.clone()) } }
+    .Some(.LookForUpdate)
+}
+
 /// "Later": it's told about again tomorrow, or when you ask.
 pub fn State.put_off_update(mut s: State) {
     if s.up.stage is .Found { s.orders.push(.Later { wait_s: DAY_S }); s.up = Update {}; s.noting = false }
@@ -169,6 +177,7 @@ priv fn notes_h(all: Vec<updater.Note>) -> f32 {
 /// The notes of every version since this one.
 pub fn notes_panel(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     small_panel(mut v, "whatsnew", NOTES_W + 44.0, .ShowNotes(false), .ShowNotes(false)) { mut v =>
+        if s.key("update") is .Some((k, mods)) { on_shortcut(mut v, (k, mods), .NextUpdate) }
         say(mut v, "t", "What's new in Oxblood", 16.0, ui.FACE_SEMIBOLD, TEXT)
         v.scroll("all", ui.Box { h: .Fixed(std.num.min<f32>(notes_h(s.up.notes), std.num.clamp<f32>(s.h - 300.0, 160.0, 380.0))) }) { mut v =>
             for i in 0..s.up.notes.len() {

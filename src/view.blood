@@ -446,8 +446,7 @@ priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
                     v.on_key(.Escape, ui.Mods {}, .ClosePicker)
                     v.on_key(.Down, ui.Mods {}, .MovePick { down: true })
                     v.on_key(.Up, ui.Mods {}, .MovePick { down: false })
-                    v.on_key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .ClosePicker)
-                    v.on_key(ui.KeyIn.Char { ch: 'p' }, ui.Mods { cmd: true }, .ClosePicker)
+                    for id in ["commands", "file"] { if s.key(id) is .Some((k, mods)) && (mods.cmd || mods.ctrl) { v.on_key(k, mods, .ClosePicker) } }
                 }
                 rule(mut v, "r")
                 v.col("list", ui.Box { pad: ui.Insets.all(6.0) }) { mut v =>
@@ -532,7 +531,7 @@ priv fn review_panel(s: State, mut v: ui.View<Msg>) {
             v.describe_dialog()
             v.key(.Escape, ui.Mods {}, .CancelReview)
             v.key(.Enter, ui.Mods { cmd: true }, .SubmitReview)
-            if s.can_attach() { v.key(ui.KeyIn.Char { ch: 'a' }, ui.Mods { cmd: true, shift: true }, .ChooseFiles) }
+            if s.key("attach") is .Some((k, mods)) && s.can_attach() { on_shortcut(mut v, (k, mods), .ChooseFiles) }
             say(mut v, "t", "Finish your review", 16.0, ui.FACE_SEMIBOLD, TEXT)
             text_box(s, mut v, "box", "Review summary", "Summary (Markdown works here)", s.summary, SUMMARY_COLS, SUMMARY_ROWS)
             v.row("pick", ui.Box { gap: 8.0 }) { mut v =>
@@ -564,7 +563,7 @@ priv fn review_panel(s: State, mut v: ui.View<Msg>) {
                 let why = s.submit_block()
                 push(mut v, "send", if s.submitting { "Sending…" } else { "Submit review" }, .Strong, why.is_empty() && !s.submitting, .SubmitReview)
                 push(mut v, "cancel", "Cancel", .Quiet, !s.submitting, .CancelReview)
-                if s.can_attach() { attach_button(mut v, !s.submitting) }
+                if s.can_attach() { attach_button(s, mut v, !s.submitting) }
                 v.space()
                 say(mut v, "why", if why.is_empty() { "⌘↩ to submit" } else { why }, 11.5, ui.FACE_REGULAR, FAINT)
             }
@@ -618,11 +617,13 @@ pub fn draw_in(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     mark_light(mut v, s.is_light())
     v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)), color: .Some(rgb(v, TEXT)) }) }) { mut v =>
         if !s.is_covered() {
-            for c in s.commands() { if c.key is .Some((k, mods)) { v.key(k, mods, c.msg.clone()) } }
-            v.key(ui.KeyIn.Char { ch: 'k' }, ui.Mods { cmd: true }, .OpenPicker)
+            // The first of two with the same key wins, and this one does more than the command.
+            if s.key("update") is .Some((k, mods)) { on_shortcut(mut v, (k, mods), .NextUpdate) }
+            for c in s.commands() { if c.key is .Some((k, mods)) { on_shortcut(mut v, (k, mods), c.msg.clone()) } }
+            if s.key("commands") is .Some((k, mods)) { on_shortcut(mut v, (k, mods), .OpenPicker) }
             v.key(.Space, none, .Page { down: true })
             // GitHub's own key for it.
-            if !s.here().repo().is_empty() { v.key(ui.KeyIn.Char { ch: 't' }, none, .PickIn(.Files)) }
+            if s.key("file2") is .Some((k, mods)) && !s.here().repo().is_empty() { on_shortcut(mut v, (k, mods), .PickIn(.Files)) }
             v.key(.Space, ui.Mods { shift: true }, .Page { down: false })
         }
         let around = if s.prefs.side_hidden { ui.Insets {} } else { ui.Insets { top: GAP, right: GAP, bottom: GAP } }
@@ -638,6 +639,7 @@ pub fn draw_in(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
         if s.status_open { if s.detail is .Some(d) { status_menu(s, d, mut v) } }
         if s.dooming is .Some(_) { doom_panel(mut v) }
         if s.noting { notes_panel(s, mut seen, mut v) }
+        if s.binding is .Some(b) { binding_panel(s, b, mut v) }
         if s.titling is .Some(t) { title_panel(s, t, mut v) }
         if s.picker is .Some(p) { picker(s, p, mut v) }
         if s.menu is .Some(m) { context_menu(m, mut v) }

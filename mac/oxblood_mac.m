@@ -27,6 +27,25 @@ static void tell(void) {
 @end
 
 static OxListener *g_listener = nil;
+
+// Oxblood's own menu. Hide and Quit keep their shortcuts, and the two added to it only show theirs.
+@interface OxOwnMenu : NSMenu
+@end
+@implementation OxOwnMenu
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    NSMutableArray<NSMenuItem *> *mine = [NSMutableArray new];
+    NSMutableArray<NSString *> *keys = [NSMutableArray new];
+    for (NSMenuItem *item in self.itemArray) {
+        if (item.target != g_listener) continue;
+        [mine addObject:item];
+        [keys addObject:item.keyEquivalent];
+        item.keyEquivalent = @"";
+    }
+    BOOL done = [super performKeyEquivalent:event];
+    for (NSUInteger i = 0; i < mine.count; i++) mine[i].keyEquivalent = keys[i];
+    return done;
+}
+@end
 static bool g_wants_update = false;
 static int32_t g_chosen = -1;
 static NSString *g_menus = nil;
@@ -77,18 +96,27 @@ static void add_menu_items(void) {
     [menu insertItem:about atIndex:0];
     [menu insertItem:check atIndex:1];
     [menu insertItem:NSMenuItem.separatorItem atIndex:2];
-    NSMenuItem *settings = [[NSMenuItem alloc] initWithTitle:@"Settings…" action:@selector(choose:) keyEquivalent:@","];
+    NSMenuItem *settings = [[NSMenuItem alloc] initWithTitle:@"Settings…" action:@selector(choose:) keyEquivalent:@""];
     settings.target = g_listener;
     settings.tag = 9999;
     [menu insertItem:settings atIndex:3];
     [menu insertItem:NSMenuItem.separatorItem atIndex:4];
     // Blood names these after the window's title.
     menu.title = @"Oxblood";
+    // Blood made it, and this class adds nothing but a method.
+    object_setClass(menu, OxOwnMenu.class);
     for (NSMenuItem *item in menu.itemArray) {
         if (item.action == @selector(hide:)) item.title = @"Hide Oxblood";
         if ([item.keyEquivalent isEqualToString:@"q"]) item.title = @"Quit Oxblood";
     }
     fill_menus();
+}
+
+static void show_key(NSMenuItem *item, NSString *code, NSString *bits) {
+    unichar key = (unichar)code.intValue;
+    int mods = bits.intValue;
+    item.keyEquivalent = key ? [NSString stringWithCharacters:&key length:1] : @"";
+    item.keyEquivalentModifierMask = (mods & 1 ? NSEventModifierFlagCommand : 0) | (mods & 2 ? NSEventModifierFlagShift : 0) | (mods & 4 ? NSEventModifierFlagOption : 0) | (mods & 8 ? NSEventModifierFlagControl : 0);
 }
 
 // Menus that are there already are filled again, and the others go before Window.
@@ -99,6 +127,11 @@ static void fill_menus(void) {
     for (NSString *line in [g_menus componentsSeparatedByString:@"\n"]) {
         if (line.length == 0) continue;
         NSArray<NSString *> *f = [line componentsSeparatedByString:@"\t"];
+        if (f.count == 3) {
+            SEL does = [f[0] isEqualToString:@"=update"] ? @selector(checkForUpdates:) : @selector(choose:);
+            for (NSMenuItem *item in bar.itemArray.firstObject.submenu.itemArray) if (item.action == does) show_key(item, f[1], f[2]);
+            continue;
+        }
         if (f.count < 5) {
             menu = nil;
             for (NSMenuItem *top in bar.itemArray) if ([top.submenu.title isEqualToString:line]) menu = top.submenu;
@@ -113,10 +146,8 @@ static void fill_menus(void) {
             continue;
         }
         if (f[1].intValue) [menu addItem:NSMenuItem.separatorItem];
-        unichar key = (unichar)f[2].intValue;
-        int mods = f[3].intValue;
-        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:f[4] action:@selector(choose:) keyEquivalent:key ? [NSString stringWithCharacters:&key length:1] : @""];
-        item.keyEquivalentModifierMask = (mods & 1 ? NSEventModifierFlagCommand : 0) | (mods & 2 ? NSEventModifierFlagShift : 0) | (mods & 4 ? NSEventModifierFlagOption : 0) | (mods & 8 ? NSEventModifierFlagControl : 0);
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:f[4] action:@selector(choose:) keyEquivalent:@""];
+        show_key(item, f[2], f[3]);
         item.target = g_listener;
         item.tag = f[0].intValue;
         item.enabled = ![f[0] isEqualToString:@"-"];

@@ -188,7 +188,7 @@ pub fn making_panel(s: State, m: Making, mut v: ui.View<Msg>) {
             v.describe_dialog()
             v.key(.Escape, ui.Mods {}, .CancelPr)
             v.key(.Enter, ui.Mods { cmd: true }, .MakePr)
-            if s.can_attach() { v.key(ui.KeyIn.Char { ch: 'a' }, ui.Mods { cmd: true, shift: true }, .ChooseFiles) }
+            if s.key("attach") is .Some((k, mods)) && s.can_attach() { on_shortcut(mut v, (k, mods), .ChooseFiles) }
             say(mut v, "t", "New pull request", 16.0, ui.FACE_SEMIBOLD, TEXT)
             v.row("way", ui.Box { gap: 6.0, align: .Center }) { mut v =>
                 clipped(mut v, "a", s.cmp.to, 220.0, 12.0, ui.FACE_MONO, MUTED)
@@ -208,7 +208,7 @@ pub fn making_panel(s: State, m: Making, mut v: ui.View<Msg>) {
                 let why = s.make_block()
                 push(mut v, "go", if m.busy { "Creating…" } else if m.draft { "Create draft" } else { "Create pull request" }, .Strong, !m.busy && why.is_empty(), .MakePr)
                 push(mut v, "cancel", "Cancel", .Quiet, !m.busy, .CancelPr)
-                if s.can_attach() { attach_button(mut v, !m.busy) }
+                if s.can_attach() { attach_button(s, mut v, !m.busy) }
                 v.space()
                 say(mut v, "why", if why.is_empty() { "⌘↩ to create" } else { why }, 11.5, ui.FACE_REGULAR, FAINT)
             }

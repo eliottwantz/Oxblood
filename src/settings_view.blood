@@ -3,7 +3,7 @@ namespace oxblood
 
 const SET_W: f32 = 720.0
 
-priv fn group(mut v: ui.View<Msg>, key: str, title: str, body: |mut ui.View<Msg>| -> ()) {
+pub fn group(mut v: ui.View<Msg>, key: str, title: str, body: |mut ui.View<Msg>| -> ()) {
     v.col(key, ui.Box { gap: 8.0 }) { mut v =>
         say(mut v, "h", title, 13.0, ui.FACE_SEMIBOLD, MUTED)
         v.describe_heading()
@@ -68,8 +68,14 @@ priv fn update_about(s: State) -> str {
 
 pub fn settings_page(s: State, mut v: ui.View<Msg>) {
     let p = s.prefs
+    v.row("tabs", ui.Box { h: .Fixed(TABS_H), gap: 4.0, align: .End, style: v.style(ui.Style { bg: .Some(rgb(v, BG)), pad: ui.Insets { left: 6.0, right: 10.0 } }) }) { mut v =>
+        tab_button(0, "General", !s.on_keys, .Keys(.Page(false)), mut v)
+        tab_button(1, "Shortcuts", s.on_keys, .Keys(.Page(true)), mut v)
+    }
     seam(mut v, "hr")
-    middle(mut v, "settings", std.num.min<f32>(s.main_w() - 56.0, SET_W), 22.0) { mut v =>
+    let w = std.num.min<f32>(s.main_w() - 56.0, SET_W)
+    if s.on_keys { keys_page(s, w, mut v); return }
+    middle(mut v, "settings", w, 22.0) { mut v =>
         group(mut v, "general", "General") { mut v =>
             setting(mut v, "start", "Open the app on", "") { mut v => choices(mut v, [("All repositories", !p.resume, .Pref(.Resume(false))), ("Where you left off", p.resume, .Pref(.Resume(true)))]) }
             seam(mut v, "r8")
@@ -107,7 +113,7 @@ pub fn settings_page(s: State, mut v: ui.View<Msg>) {
             setting(mut v, "badge", "Number on the Dock icon", "How many pull requests wait for my review.") { mut v => toggle(mut v, "Number on the Dock icon", p.badge, .Pref(.Badge)) }
         }
         group(mut v, "code", "Code") { mut v =>
-            setting(mut v, "tree", "File tree", "Beside an open file. ⇧⌘E shows and hides it.") { mut v => toggle(mut v, "File tree", p.tree, .Pref(.Tree)) }
+            setting(mut v, "tree", "File tree", "Beside an open file.${if s.key_label("tree").is_empty() { "" } else { " ${s.key_label("tree")} shows and hides it." }}") { mut v => toggle(mut v, "File tree", p.tree, .Pref(.Tree)) }
             seam(mut v, "r2")
             setting(mut v, "commits", "Last commit of each file", "In the list of files. GitHub takes a second or more to answer.") { mut v => toggle(mut v, "Last commit of each file", p.commits, .Pref(.Commits)) }
             seam(mut v, "r3")
@@ -133,7 +139,7 @@ pub fn settings_page(s: State, mut v: ui.View<Msg>) {
                 arrange_list(s, "side", "Sidebar", .Sidebar, mut v)
                 arrange_list(s, "tabs", "Repository tabs", .Tabs, mut v)
             }
-            para(mut v, "tip", "A repository opens on its first tab. Pin one with ⌘D, or from its right-click menu.", 11.5, ui.FACE_REGULAR, FAINT)
+            para(mut v, "tip", "A repository opens on its first tab. Pin one from its right-click menu${s.key_note("pin")}.", 11.5, ui.FACE_REGULAR, FAINT)
             v.row("pad", ui.Box { h: .Fixed(8.0) }) { _v => }
         }
         group(mut v, "rest", "Account and storage") { mut v =>

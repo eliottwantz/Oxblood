@@ -40,8 +40,7 @@ priv fn State.blob_url(s: State, path: str, line: u64) -> str {
 
 priv fn State.tab_cmds(s: State, repo: str) -> Vec<Cmd> {
     let tabs = s.prefs.shown_tabs()
-    let digits: [u32; 6] = ['1', '2', '3', '4', '5', '6']
-    [Cmd { label: "Show ${tabs[i].title()}", key: cmd(digits[i]), msg: .Go(s.tab_place(repo, tabs[i])) } for i in 0..std.num.min(tabs.len(), 6)]
+    [Cmd { label: "Show ${tabs[i].title()}", key: s.key("tab${i + 1}"), msg: .Go(s.tab_place(repo, tabs[i])) } for i in 0..std.num.min(tabs.len(), 6)]
 }
 
 pub fn State.page_cmds(s: State) -> Vec<Cmd> {
@@ -52,74 +51,74 @@ pub fn State.page_cmds(s: State) -> Vec<Cmd> {
         .Home | .Pr(_) | .Settings => return out
         .Repo { name, tab, path, .. } => {
             for c in s.tab_cmds(name) { out.push(c.clone()) }
-            out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
+            out.push(Cmd { label: "Go to file", key: s.key("file"), msg: .PickIn(.Files) })
             if tab is .Code {
                 if s.beside() { out.push(Cmd { label: "Close file", key: .Some((.Escape, ui.Mods {})), msg: code_at(name, s.page.rev, parent_of(path)) }) }
-                if s.beside() { out.push(Cmd { label: if s.prefs.tree { "Hide the file tree" } else { "Show the file tree" }, key: cmd_shift('e'), msg: .Pref(.Tree) }) }
+                if s.beside() { out.push(Cmd { label: if s.prefs.tree { "Hide the file tree" } else { "Show the file tree" }, key: s.key("tree"), msg: .Pref(.Tree) }) }
                 if s.page.files.open.len() > 0 { out.push(Cmd { label: "Close every folder of the tree", msg: .OnPage(.CloseFolders) }) }
-                out.push(Cmd { label: "Switch branch or tag", key: plain('b'), msg: .PickIn(.Revs) })
-                if !path.is_empty() { out.push(Cmd { key: cmd_shift('p'), ..copy(if s.on_file() { "Copy file path" } else { "Copy folder path" }, "the path", path.clone()) }) }
+                out.push(Cmd { label: "Switch branch or tag", key: s.key("rev"), msg: .PickIn(.Revs) })
+                if !path.is_empty() { out.push(Cmd { key: s.key("copy_path"), ..copy(if s.on_file() { "Copy file path" } else { "Copy folder path" }, "the path", path.clone()) }) }
                 if s.on_file() && !s.page.text.is_empty() { out.push(copy("Copy the whole file", "the file", s.page.text.clone())) }
             }
-            if tab is .Commits { out.push(Cmd { label: "Switch branch or tag", key: plain('b'), msg: .PickIn(.Revs) }) }
-            if s.shows_doc() || (s.on_file() && is_markdown(path)) { out.push(Cmd { label: if s.blame.on { "Hide blame" } else { "Show who last changed each line" }, key: plain('a'), msg: .OnPage(.ShowBlame(!s.blame.on)) }) }
-            out.push(Cmd { label: "Compare branches or tags", key: if tab is .Code || tab is .Commits { plain('x') } else { .None }, msg: compare_at(name, "", if tab is .Code || tab is .Commits { s.page.rev } else { "" }) })
-            if s.beside() { out.push(Cmd { label: "Show its history", key: plain('h'), msg: history_at(name, s.page.rev, path) }) }
-            if tab is .Pulls { out.push(Cmd { label: "New pull request", key: plain('c'), msg: compare_at(name, "", "") })
-                out.push(Cmd { label: "Show one author's", key: plain('a'), msg: .PickIn(.Authors) })
-                out.push(Cmd { label: "Show those with a label", key: plain('l'), msg: .PickIn(.Tagged) })
+            if tab is .Commits { out.push(Cmd { label: "Switch branch or tag", key: s.key("rev"), msg: .PickIn(.Revs) }) }
+            if s.shows_doc() || (s.on_file() && is_markdown(path)) { out.push(Cmd { label: if s.blame.on { "Hide blame" } else { "Show who last changed each line" }, key: s.key("blame"), msg: .OnPage(.ShowBlame(!s.blame.on)) }) }
+            out.push(Cmd { label: "Compare branches or tags", key: if tab is .Code || tab is .Commits { s.key("compare") } else { .None }, msg: compare_at(name, "", if tab is .Code || tab is .Commits { s.page.rev } else { "" }) })
+            if s.beside() { out.push(Cmd { label: "Show its history", key: s.key("history"), msg: history_at(name, s.page.rev, path) }) }
+            if tab is .Pulls { out.push(Cmd { label: "New pull request", key: s.key("new_pr"), msg: compare_at(name, "", "") })
+                out.push(Cmd { label: "Show one author's", key: s.key("author"), msg: .PickIn(.Authors) })
+                out.push(Cmd { label: "Show those with a label", key: s.key("label"), msg: .PickIn(.Tagged) })
                 if s.page.sift.is_on() { out.push(Cmd { label: "Show every pull request", msg: .Sift(Sift {}) }) }
             }
-            if tab is .Actions { out.push(Cmd { label: "Show one workflow", key: plain('w'), msg: .PickIn(.Flows) }) }
-            out.push(Cmd { key: cmd_shift('c'), ..copy("Copy link", "the link", url.clone()) })
+            if tab is .Actions { out.push(Cmd { label: "Show one workflow", key: s.key("flow"), msg: .PickIn(.Flows) }) }
+            out.push(Cmd { key: s.key("copy_link"), ..copy("Copy link", "the link", url.clone()) })
             for c in clone_cmds(name) { out.push(Cmd { gap: false, ..c.clone() }) }
-            out.push(Cmd { key: cmd('d'), ..s.pin_cmd(name) })
+            out.push(Cmd { key: s.key("pin"), ..s.pin_cmd(name) })
         }
         .Commit { repo, oid } => {
             // The list you came from, where you left it.
             let listed = s.back.len() > 0 && (s.back[s.back.len() - 1] is .Repo { tab: .Commits, .. } || s.back[s.back.len() - 1] is .Pr(_) || s.back[s.back.len() - 1] is .Compare { .. })
             out.push(Cmd { label: "Close commit", key: .Some((.Escape, ui.Mods {})), msg: if listed { .Back } else { .Go(s.tab_place(repo, .Commits)) } })
-            out.push(Cmd { label: "Browse the code at this commit", key: plain('c'), msg: code_at(repo, s.commit.full(), "") })
+            out.push(Cmd { label: "Browse the code at this commit", key: s.key("browse"), msg: code_at(repo, s.commit.full(), "") })
             if s.commit.info is .Some(c) {
-                if c.parents.nodes.len() > 0 { out.push(Cmd { label: "Go to the parent commit", key: plain('['), msg: commit_at(repo, c.parents.nodes[0].oid) }) }
+                if c.parents.nodes.len() > 0 { out.push(Cmd { label: "Go to the parent commit", key: s.key("parent"), msg: commit_at(repo, c.parents.nodes[0].oid) }) }
                 out.push(copy("Copy commit message", "the message", c.message.clone()))
             }
             out.push(copy("Copy commit hash", "the commit hash", s.commit.full()))
-            out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
-            out.push(Cmd { label: "Next file", key: plain('j'), msg: .StepFile { down: true } })
-            out.push(Cmd { label: "Previous file", key: plain('k'), msg: .StepFile { down: false } })
+            out.push(Cmd { label: "Go to file", key: s.key("file"), msg: .PickIn(.Files) })
+            out.push(Cmd { label: "Next file", key: s.key("next_file"), msg: .StepFile { down: true } })
+            out.push(Cmd { label: "Previous file", key: s.key("prev_file"), msg: .StepFile { down: false } })
             for c in s.diff_cmds() { out.push(c.clone()) }
             for c in s.file_items(s.file) { out.push(Cmd { gap: false, ..c.clone() }) }
             let missing = false
             for f in s.files { if f.is_left_out() { missing = true } }
             if missing && !s.diff_busy { out.push(Cmd { label: "Load large diffs", msg: .LoadDiff }) }
-            out.push(Cmd { key: cmd_shift('c'), ..copy("Copy link", "the link", url.clone()) })
+            out.push(Cmd { key: s.key("copy_link"), ..copy("Copy link", "the link", url.clone()) })
             for c in s.tab_cmds(repo) { out.push(c.clone()) }
-            out.push(Cmd { key: cmd('d'), ..s.pin_cmd(repo) })
+            out.push(Cmd { key: s.key("pin"), ..s.pin_cmd(repo) })
         }
         .Compare { repo, .. } => {
             for c in s.compare_cmds(repo) { out.push(c.clone()) }
             let missing = false
             for f in s.files { if f.is_left_out() { missing = true } }
             if missing && !s.diff_busy { out.push(Cmd { label: "Load large diffs", msg: .LoadDiff }) }
-            out.push(Cmd { key: cmd_shift('c'), ..copy("Copy link", "the link", url.clone()) })
+            out.push(Cmd { key: s.key("copy_link"), ..copy("Copy link", "the link", url.clone()) })
             for c in s.tab_cmds(repo) { out.push(c.clone()) }
-            out.push(Cmd { key: cmd('d'), ..s.pin_cmd(repo) })
+            out.push(Cmd { key: s.key("pin"), ..s.pin_cmd(repo) })
         }
         .Run { repo, id, .. } => {
             if s.run.run is .Some(r) && !r.is_done() {
                 let on = s.watches(repo, id)
-                out.push(Cmd { label: if on { "Don't tell me when it ends" } else { "Tell me when it ends" }, key: plain('n'), msg: .WatchRun(!on) })
+                out.push(Cmd { label: if on { "Don't tell me when it ends" } else { "Tell me when it ends" }, key: s.key("tell"), msg: .WatchRun(!on) })
             }
             for c in s.again_cmds() { out.push(c.clone()) }
-            out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
+            out.push(Cmd { label: "Go to file", key: s.key("file"), msg: .PickIn(.Files) })
             if s.run.log.lines.len() > 0 {
                 out.push(copy("Copy log", "the log", s.run.log.text()))
-                if s.run.log.first_error() is .Some(_) { out.push(Cmd { label: "Go to the first error", key: plain('e'), msg: .OnPage(.FirstError) }) }
+                if s.run.log.first_error() is .Some(_) { out.push(Cmd { label: "Go to the first error", key: s.key("first_error"), msg: .OnPage(.FirstError) }) }
             }
-            out.push(Cmd { key: cmd_shift('c'), ..copy("Copy link", "the link", url.clone()) })
+            out.push(Cmd { key: s.key("copy_link"), ..copy("Copy link", "the link", url.clone()) })
             for c in s.tab_cmds(repo) { out.push(c.clone()) }
-            out.push(Cmd { key: cmd('d'), ..s.pin_cmd(repo) })
+            out.push(Cmd { key: s.key("pin"), ..s.pin_cmd(repo) })
         }
     }
     out

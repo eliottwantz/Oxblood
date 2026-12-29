@@ -68,7 +68,7 @@ pub fn State.hush_tip(mut s: State, msg: Msg) {
 }
 
 pub fn State.tip_keys(s: State, t: Tip) -> str {
-    if t.cmd == "Commands" { return "⌘K" }
+    if t.cmd == "Commands" { return s.key_label("commands") }
     for c in s.commands() { if c.label == t.cmd { return if c.key is .Some(k) { key_text(k) } else { "" } } }
     ""
 }

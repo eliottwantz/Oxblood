@@ -127,18 +127,18 @@ pub fn State.compare_cmds(s: State, repo: str) -> Vec<Cmd> {
     let (from, to) = s.compared()
     let out: Vec<Cmd> = [
         Cmd { label: "Close comparison", key: .Some((.Escape, ui.Mods {})), msg: .CloseCompare }
-        Cmd { label: "Compare with another branch or tag", key: plain('b'), msg: .PickIn(.Base) }
-        Cmd { label: "Compare another branch or tag", key: plain('c'), msg: .PickIn(.Head) }
-        Cmd { label: "Swap the two", key: plain('x'), msg: compare_at(repo, to, from) }
+        Cmd { label: "Compare with another branch or tag", key: s.key("base"), msg: .PickIn(.Base) }
+        Cmd { label: "Compare another branch or tag", key: s.key("head"), msg: .PickIn(.Head) }
+        Cmd { label: "Swap the two", key: s.key("swap"), msg: compare_at(repo, to, from) }
     ]
     if s.can_make() {
-        if s.cmp.made is .Some(n) { out.push(Cmd { label: "Open #$n, their pull request", key: plain('p'), msg: .OpenPr(PrRef { repo: repo.clone(), number: n }) }) } else { out.push(Cmd { label: "Create a pull request", key: plain('p'), msg: .StartPr }) }
+        if s.cmp.made is .Some(n) { out.push(Cmd { label: "Open #$n, their pull request", key: s.key("make_pr"), msg: .OpenPr(PrRef { repo: repo.clone(), number: n }) }) } else { out.push(Cmd { label: "Create a pull request", key: s.key("make_pr"), msg: .StartPr }) }
     }
     if s.files.len() > 0 {
-        out.push(Cmd { label: if s.tab == 2 { "Show the changed files" } else { "Show the commits" }, key: plain('n'), msg: .Tab(if s.tab == 2 { 1 } else { 2 }) })
-        out.push(Cmd { label: "Go to file", key: cmd('p'), msg: .PickIn(.Files) })
-        out.push(Cmd { label: "Next file", key: plain('j'), msg: .StepFile { down: true } })
-        out.push(Cmd { label: "Previous file", key: plain('k'), msg: .StepFile { down: false } })
+        out.push(Cmd { label: if s.tab == 2 { "Show the changed files" } else { "Show the commits" }, key: s.key("other_tab"), msg: .Tab(if s.tab == 2 { 1 } else { 2 }) })
+        out.push(Cmd { label: "Go to file", key: s.key("file"), msg: .PickIn(.Files) })
+        out.push(Cmd { label: "Next file", key: s.key("next_file"), msg: .StepFile { down: true } })
+        out.push(Cmd { label: "Previous file", key: s.key("prev_file"), msg: .StepFile { down: false } })
         for c in s.diff_cmds() { out.push(c.clone()) }
         for c in s.file_items(s.file) { out.push(Cmd { gap: false, ..c.clone() }) }
     }

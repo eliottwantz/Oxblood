@@ -57,6 +57,8 @@ pub struct Prefs {
     /// Looks for newer versions of the app, but keeps quiet about `skipped`.
     pub updates: bool = true
     pub skipped: str = ""
+    /// The shortcuts you changed.
+    pub keys: Vec<KeyPref> = []
     /// The version that ran last.
     pub ran: str = ""
 }
@@ -142,6 +144,7 @@ pub fn Prefs.fixed(p: Prefs) -> Prefs {
         sidebar: complete(p.sidebar, SIDE_IDS), tabs: move tabs
         code_size: if one_of(CODE_SIZES, p.code_size) { p.code_size } else { 12 }
         refresh: if one_of(REFRESHES, p.refresh) { p.refresh } else { 2 }
+        keys: good_keys(p.keys)
         method: if good { p.method.clone() } else { "" }
         ..p.clone()
     }

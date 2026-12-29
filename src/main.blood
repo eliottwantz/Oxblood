@@ -124,6 +124,8 @@ priv fn page_tour(step: u64, name: str, s: oxblood.State) -> Option<(Vec<oxblood
         23 => .Some(([.RunPick(.Some(1))], "sifted"))
         24 => .Some(([.PickIn(.Code), .PickQuery("main"), .RunPick(.None)], "dig"))
         25 => .Some(([.RunPick(.Some(2))], "dug"))
+        26 => .Some(([.Go(.Settings), .Keys(.Page(true)), .Keys(.Ask("calm")), .Keys(.Press(ui.KeyIn.Char { ch: 'y' }, ui.Mods { shift: true }))], "keys"))
+        27 => .Some(([.Keys(.Ask("review")), .Keys(.Press(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }))], "bind"))
         _ => .None
     }
 }
