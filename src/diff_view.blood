@@ -80,6 +80,7 @@ pub fn code_text(l: Line, from: u64, to: u64, g: Grid, p: Paint, mut v: ui.View<
     let at = from
     let ix: u64 = 0
     let k: u64 = 0
+    let m: u64 = 0
     while at < to {
         while k < l.spans.len() && l.spans[k].end <= at { k += 1 }
         let end = to
@@ -94,8 +95,9 @@ pub fn code_text(l: Line, from: u64, to: u64, g: Grid, p: Paint, mut v: ui.View<
                     && (l.spans[j].tone is .Space || tone_color(l.spans[j].tone) == color) { end = std.num.min(to, l.spans[j].end); j += 1 }
             }
         }
-        let marked = at >= l.mark_from && at < l.mark_to
-        if at < l.mark_from { end = std.num.min(end, l.mark_from) } else if marked { end = std.num.min(end, l.mark_to) }
+        let marked = false
+        while m < l.marks.len() && l.marks[m].1 <= at { m += 1 }
+        if m < l.marks.len() { if at < l.marks[m].0 { end = std.num.min(end, l.marks[m].0) } else { marked = true; end = std.num.min(end, l.marks[m].1) } }
         let back: Option<u32> = if marked { .Some(p.mark) } else { .None }
         for x in p.lits { if at < x.from { end = std.num.min(end, x.from) } else if at < x.to { end = std.num.min(end, x.to); back = .Some(x.color) } }
         // Drawn slices must start and end on whole characters.

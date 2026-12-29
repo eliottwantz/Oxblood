@@ -12,9 +12,8 @@ pub struct Line {
     pub new: u64 = 0
     pub text: str = ""
     pub spans: Vec<syntax.Span> = []
-    /// The bytes that differ from the paired line of an edit; empty when `mark_from == mark_to`.
-    pub mark_from: u64 = 0
-    pub mark_to: u64 = 0
+    /// The stretches of bytes that differ from the paired line of an edit, in order.
+    pub marks: Vec<(u64, u64)> = []
     /// Which line of the patch it's from.
     pub src: u64 = 0
     /// The line as it is in the file, for one the patch leaves out.
@@ -85,8 +84,65 @@ pub fn expand_tabs(s: str) -> str from {} {
     out
 }
 
-/// Marks what changed between an old and a new line: all but their common start and end. Lines
-/// with little in common stay unmarked, since marking nearly everything says nothing.
+priv fn wordy(b: u8) -> bool { b >= 128 || b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+/// Words, and every other sign by itself, as byte ranges of `s[from..to]`.
+priv fn words_of(s: str, from: u64, to: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let i = from
+    while i < to {
+        let at = i
+        i += 1
+        if wordy(s.byte(at)) { while i < to && wordy(s.byte(i)) { i += 1 } }
+        out.push((at, i))
+    }
+    out
+}
+
+/// Beyond this many pairs of words, a line isn't worth comparing word by word.
+const WORDS_MAX: u64 = 40_000
+
+/// The words of each side that the other lacks, by their longest common sequence.
+priv fn unshared(a: str, x: Vec<(u64, u64)>, b: str, y: Vec<(u64, u64)>) -> (Vec<(u64, u64)>, Vec<(u64, u64)>) {
+    let w = y.len() + 1
+    // How much of the text from here on is shared. Longer words count for more than signs.
+    let best: Vec<u32> = Vec.filled((x.len() + 1) * w, 0u32)
+    for r in 0..x.len() {
+        let i = x.len() - 1 - r
+        for c in 0..y.len() {
+            let k = y.len() - 1 - c
+            let most = std.num.max(best[(i + 1) * w + k], best[i * w + k + 1])
+            if a[x[i].0..x[i].1] == b[y[k].0..y[k].1] { most = std.num.max(most, best[(i + 1) * w + k + 1] + (x[i].1 - x[i].0).to_u32()) }
+            best[i * w + k] = most
+        }
+    }
+    let (gone, come): (Vec<(u64, u64)>, Vec<(u64, u64)>) = ([], [])
+    let (i, k): (u64, u64) = (0, 0)
+    while i < x.len() && k < y.len() {
+        if a[x[i].0..x[i].1] == b[y[k].0..y[k].1] && best[i * w + k] == best[(i + 1) * w + k + 1] + (x[i].1 - x[i].0).to_u32() { i += 1; k += 1 } else if best[(i + 1) * w + k] >= best[i * w + k + 1] { gone.push(x[i]); i += 1 } else { come.push(y[k]); k += 1 }
+    }
+    while i < x.len() { gone.push(x[i]); i += 1 }
+    while k < y.len() { come.push(y[k]); k += 1 }
+    (move gone, move come)
+}
+
+/// Joins stretches with no whole word between them, which would look like crumbs.
+priv fn joined(s: str, all: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for r in all {
+        if out.len() > 0 {
+            let last = out[out.len() - 1]
+            let bare = true
+            for i in last.1..r.0 { if wordy(s.byte(i)) { bare = false } }
+            if bare { out[out.len() - 1] = (last.0, r.1); continue }
+        }
+        out.push(r)
+    }
+    out
+}
+
+/// Marks the words that changed between an old and a new line. Lines with little in common stay
+/// unmarked, since marking nearly everything says nothing.
 priv fn mark_pair(mut a: Line, mut b: Line) {
     let n = std.num.min(a.text.len(), b.text.len())
     let head: u64 = 0
@@ -95,11 +151,21 @@ priv fn mark_pair(mut a: Line, mut b: Line) {
     let tail: u64 = 0
     while tail < n - head && a.text.byte(a.text.len() - 1 - tail) == b.text.byte(b.text.len() - 1 - tail) { tail += 1 }
     while tail > 0 && (!a.text.is_char_boundary(a.text.len() - tail) || !b.text.is_char_boundary(b.text.len() - tail)) { tail -= 1 }
-    if (head + tail) * 3 < n { return }
-    a.mark_from = head
-    a.mark_to = a.text.len() - tail
-    b.mark_from = head
-    b.mark_to = b.text.len() - tail
+    let (ea, eb) = (a.text.len() - tail, b.text.len() - tail)
+    let (gone, come): (Vec<(u64, u64)>, Vec<(u64, u64)>) = ([(head, ea)], [(head, eb)])
+    let (x, y) = (words_of(a.text, head, ea), words_of(b.text, head, eb))
+    if x.len() > 0 && y.len() > 0 && x.len() * y.len() <= WORDS_MAX {
+        let (p, q) = unshared(a.text, x, b.text, y)
+        gone = joined(a.text, p)
+        come = joined(b.text, q)
+    }
+    let changed: u64 = 0
+    if a.text.len() <= b.text.len() { for r in gone { changed += r.1 - r.0 } } else { for r in come { changed += r.1 - r.0 } }
+    if (n - std.num.min(changed, n)) * 3 < n { return }
+    gone.retain { r => r.0 < r.1 }
+    come.retain { r => r.0 < r.1 }
+    a.marks = move gone
+    b.marks = move come
 }
 
 pub fn mark_edits(mut lines: Vec<Line>) {

@@ -44,10 +44,10 @@ test "parse_patch numbers both sides" {
 
 test "an edited line marks only the words that changed" {
     let ls = parse_patch("@@ -1 +1 @@\n-let total = old_name(a)\n+let total = new_name(a)", "rs")
-    assert ls[1].text[ls[1].mark_from..ls[1].mark_to] == "old"
-    assert ls[2].text[ls[2].mark_from..ls[2].mark_to] == "new"
+    assert marked(ls[1]) == "old"
+    assert marked(ls[2]) == "new"
     let far = parse_patch("@@ -1 +1 @@\n-abcdefgh\n+zyxwvuts", "rs")
-    assert far[1].mark_from == far[1].mark_to
+    assert far[1].marks.is_empty()
 }
 
 test "wrap_cols never splits a character and covers the text" {
@@ -255,4 +255,28 @@ test "a picture in a comment on a line is a line of its own" {
 test "a rule is told from a list and from bold text" {
     for x in ["---", "* * *", "_____"] { assert is_rule(x) }
     for x in ["--", "- a", "**a**", "--*", "", "==="] { assert !is_rule(x) }
+}
+
+/// The marked words of a line, with "/" between them.
+priv fn marked(l: Line) -> str {
+    let out: str = ""
+    for r in l.marks { if !out.is_empty() { out.push("/") }; out.push(l.text[r.0..r.1]) }
+    out
+}
+
+/// What's marked when `a` becomes `b`.
+priv fn edit(a: str, b: str) -> str {
+    let ls: Vec<Line> = [Line { kind: .Delete, text: a.clone() }, Line { kind: .Add, text: b.clone() }]
+    mark_edits(mut ls)
+    "${marked(ls[0])} > ${marked(ls[1])}"
+}
+
+test "each word that changed is marked, and not what lies between" {
+    assert edit("let total = count(items, 10)", "let sum = count(items, 20)") == "total/1 > sum/2"
+    assert edit("fn get_user(id: str) -> User", "fn get_users(id: str, all: bool) -> User") == " > s/, all: bool"
+    // Only signs between two changes don't split them.
+    assert edit("call(some_name, a, b)", "call(some_name, c, d)") == "a, b > c, d"
+    // Only added, and with whole characters.
+    assert edit("say \"é\" to them", "say \"è\" to them all") == "é > è/ all"
+    assert edit("one thing entirely", "nothing alike, at all here") == " > "
 }

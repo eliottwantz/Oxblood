@@ -104,10 +104,10 @@ pub fn calm(lines: Vec<Line>) -> Vec<Line> {
         pairs.push((a.len(), b.len()))
         let (x, y): (u64, u64) = (0, 0)
         for p in pairs {
-            while x < p.0 { flat.push(Line { mark_from: 0, mark_to: 0, ..lines[gone + x].clone() }); x += 1 }
-            while y < p.1 { flat.push(Line { mark_from: 0, mark_to: 0, ..lines[come + y].clone() }); y += 1 }
+            while x < p.0 { flat.push(Line { marks: [], ..lines[gone + x].clone() }); x += 1 }
+            while y < p.1 { flat.push(Line { marks: [], ..lines[come + y].clone() }); y += 1 }
             if p.0 >= a.len() || p.1 >= b.len() { continue }
-            flat.push(Line { kind: .Context, old: lines[gone + x].old, mark_from: 0, mark_to: 0, ..lines[come + y].clone() })
+            flat.push(Line { kind: .Context, old: lines[gone + x].old, marks: [], ..lines[come + y].clone() })
             x += 1
             y += 1
         }
