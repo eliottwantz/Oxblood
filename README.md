@@ -215,8 +215,10 @@ before the first release, because a copy released without it can't install updat
 
 To sign with another team, set `OXBLOOD_TEAM_ID`.
 
-For each release, raise the version with `mise run bump patch` (or `minor`, `major`), commit, and push if you want the
-draft on GitHub. Then run one of these:
+For each release, raise the version with `mise run bump patch` (or `minor`, `major`). It also has Claude Code draft the
+version's notes in `CHANGELOG.md`, from the commits since the last release. Read and edit them, as people see them in the
+update. To draft them again, delete that section and run `mise run notes`. Then commit, and push if you want the draft on
+GitHub. Then run one of these:
 
 ```sh
 mise run release:rehearse   # everything but Apple's part

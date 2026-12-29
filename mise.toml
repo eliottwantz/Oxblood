@@ -45,13 +45,17 @@ description = "Build the app and copy it to /Applications"
 run = "scripts/package.sh --install"
 
 [tasks.bump]
-description = "Set the next version in package.blood: mise run bump minor"
+description = "Set the next version in package.blood and draft its notes: mise run bump minor"
 usage = '''
 arg "<part>" help="Which part of the version to raise" {
   choices "major" "minor" "patch"
 }
 '''
-run = "scripts/bump.sh ${usage_part?}"
+run = "scripts/bump.sh ${usage_part?} && scripts/notes.sh"
+
+[tasks.notes]
+description = "Draft the notes of the version in package.blood in CHANGELOG.md, with Claude Code"
+run = "scripts/notes.sh"
 
 [tasks."release:key"]
 description = "Make the key that updates are signed with, once, and keep its private half in your keychain"

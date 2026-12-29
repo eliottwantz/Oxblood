@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Drafts the notes of the version in package.blood, at the top of CHANGELOG.md, from the commits since the last
+# release. Read them before you commit: the updater shows them to people.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+VERSION=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
+FILE=CHANGELOG.md
+[[ -f $FILE ]] || printf '# Changelog\n' > "$FILE"
+! grep -qE "^## \[?$VERSION\]?( |$)" "$FILE" || { echo "notes: $FILE already has $VERSION"; exit 0; }
+git remote get-url origin >/dev/null 2>&1 && git fetch -q --tags origin
+if LAST=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null); then
+  LOG=$(git log --no-merges --format='- %s%n%b' "$LAST..HEAD" | sed '/^Co-Authored-By:/d;/^$/d')
+  [[ -n $LOG ]] || { echo "notes: no commits since $LAST" >&2; exit 1; }
+  NOTES=$(claude -p "Write the release notes of a Mac app from the commits on stdin, for the people who use it.
+Answer with only Markdown bullets, at most 8, the most useful first. Say what they can do now or what got fixed, in plain words.
+Leave out what they can't notice, such as refactoring, tests, build scripts and release tools. Don't make anything up." --model claude-sonnet-5-6 --effort medium --tools "" <<<"$LOG")
+elif grep -q '^## ' "$FILE"; then
+  echo "notes: $FILE has older versions, but there's no v* tag to start from" >&2; exit 1
+else
+  NOTES='- The first release.'
+fi
+[[ $NOTES == "- "* ]] || { echo "notes: that draft isn't a list, so $FILE is unchanged:" >&2; echo "$NOTES" >&2; exit 1; }
+NEW=$(mktemp)
+# Under the title, above the older versions.
+{ printf '# Changelog\n\n## %s - %s\n\n%s\n' "$VERSION" "$(date +%F)" "$NOTES"; tail -n +2 "$FILE"; } > "$NEW"
+cat "$NEW" > "$FILE"
+rm "$NEW"
+echo "Drafted $VERSION in $FILE. Read it, then commit."
