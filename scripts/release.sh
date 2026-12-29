@@ -36,7 +36,9 @@ OUT=build/release
 APP=$OUT/Oxblood.app
 DMG=$OUT/Oxblood-$VERSION.dmg
 PROFILE=${OXBLOOD_NOTARY_PROFILE:-notary-profile}
-KEY_COMMAND=${OXBLOOD_KEY_COMMAND:-op document get "Oxblood update key" --vault Dev}
+KEY_COMMAND=${OXBLOOD_KEY_COMMAND:-}
+# Not inside the braces above, where bash would drop the quotes.
+[[ -n $KEY_COMMAND ]] || KEY_COMMAND='op document get "Oxblood update key" --vault Dev'
 # Installed copies only take updates by the team they know.
 TEAM=$(sed -n 's/^pub const UPDATE_TEAM: str = "\(.*\)"/\1/p' src/updates.blood)
 PROJECT=$(sed -n 's/^pub const HOME_REPO: str = "\(.*\)"/\1/p' src/account.blood)
