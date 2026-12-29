@@ -159,6 +159,6 @@ if $DRAFT; then
   # The log is public and for good, so a signature that isn't yours can be noticed. The update is made from the
   # finished app, with patches from the last versions, and the DMG is for people who don't have the app yet.
   "$RELEASE" make --app "$APP" --project "github.com/$REPO" --public-key assets/update-key.pub --key-command "$KEY_COMMAND" \
-    --team "$TEAM" --log --out "$UPDATE" --also "$DMG" --draft "$COMMIT"
+    --team "$TEAM" --out "$UPDATE" --also "$DMG" --draft "$COMMIT"
   echo "Publishing it also creates the $TAG tag."
 fi

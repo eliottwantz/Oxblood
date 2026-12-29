@@ -1,7 +1,7 @@
 /// Oxblood: a native macOS app for browsing GitHub: pull requests, repositories, Actions and releases.
 Package {
     name: "oxblood"
-    version: "0.1.0"
+    version: "0.2.0"
     src: "src"
     entry: "oxblood.main.main"
     caps: [.Fs, .Process, .Env, .Stdio, .Clock, .Scheduler]
@@ -12,7 +12,7 @@ Package {
         Dep { name: "syntax", source: .Blood }
         Dep { name: "svg", source: .Blood }
         Dep { name: "image", source: .Blood }
-        Dep { name: "updater", source: .Git { url: "https://github.com/eliottwantz/blood-updater.git", tag: "v0.1.1", path: "updater" }, caps: [.Fs, .Process, .Env, .Clock, .Stdio], allow_ffi: true }
+        Dep { name: "updater", source: .Git { url: "https://github.com/eliottwantz/blood-updater.git", tag: "v0.2.0", path: "updater" }, caps: [.Fs, .Process, .Env, .Clock, .Stdio], allow_ffi: true }
     ]
     ffi: Ffi {
         symbols: ["ox_*"]

@@ -146,10 +146,10 @@ Lock {
     LockedDep {
       name: "updater"
       url: "https://github.com/eliottwantz/blood-updater.git"
-      version: "0.1.1"
-      ref: "refs/tags/v0.1.1"
-      commit: "2e45820bc8c053681a04e92c42083ee2ef8a9bd3"
-      hash: "blake3:92d11ccd0c1458b61017dca258727282faab865d2c76d74168309dcdf0e45750"
+      version: "0.2.0"
+      ref: "refs/tags/v0.2.0"
+      commit: "42a24044956be5644f34f4e3c569a14784eafb12"
+      hash: "blake3:6cfd289dcc9804ce75179c207b16fd58b5e60264e2107f281ca674f62a7ae4ca"
       path: "updater"
       deps: ["semver", "tar"]
       caps: [.Clock, .Env, .Fs, .Process, .Stdio]
