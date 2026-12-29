@@ -180,7 +180,7 @@ pub enum Msg {
     PutOffUpdate
     /// Never tells about this version again, unless you ask.
     SkipUpdate
-    /// Takes away what went wrong.
+    /// Takes away what the toast says.
     HushUpdate
     ShowNotes(bool)
     /// It can't restart, and this is why.
@@ -313,6 +313,10 @@ pub enum Msg {
     StepStack { up: bool }
     Reload
     ClearNotice
+    /// The time of this notice is over.
+    EndNotice(u64)
+    /// The pointer is on the notice, or left it.
+    HoldNotice(bool)
     /// macOS has something to say: a clicked notification, or other settings.
     MacNews
     /// Tells when the open run ends.
@@ -405,6 +409,8 @@ pub struct State {
     pub mark: Option<Mark> = .None
     /// This copy of the app can install a newer one itself.
     pub can_install: bool = false
+    /// This version is newer than the one that ran the last time.
+    pub greeting: bool = false
     pub find: Option<Find> = .None
 
     pub target: Option<Target> = .None
@@ -520,7 +526,14 @@ pub struct State {
     /// The GitHub CLI the app runs.
     pub gh: str = "gh"
 
+    /// What a toast says, or "". `tell` sets it.
     pub notice: str = ""
+    pub mood: Mood = .Done
+    pub notice_seq: u64 = 0
+    /// The last one that got its time.
+    pub notice_timed: u64 = 0
+    pub notice_held: bool = false
+    pub notice_late: bool = false
     pub outbox: Vec<Job> = []
     /// Jobs sent and not yet answered.
     pub waiting: u64 = 0
@@ -1156,7 +1169,7 @@ pub fn File.is_left_out(f: File) -> bool { f.patch is .None && f.additions + f.d
 priv fn State.merge_failed(mut s: State, why: str) {
     let .Some(m) = s.merging else { return }
     let here = s.pr == .Some(m.pr.clone())
-    if s.merge_open && here { s.merge_error = why.clone() } else { s.notice = "#${m.pr.number} wasn't merged: $why" }
+    if s.merge_open && here { s.merge_error = why.clone() } else { s.tell(.Bad, "#${m.pr.number} wasn't merged: $why") }
     s.merging = .None
     // What it said may be news, like a conflict or a commit that arrived since.
     if here { s.reload_detail() }
@@ -1241,7 +1254,7 @@ pub fn summary_id() -> ui.Id { ui.key("root").child("review").child("panel").chi
 
 pub fn State.pick_file(mut s: State, ix: u64) {
     if ix >= s.files.len() { return }
-    if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+    if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
     s.file = ix
     s.tab = 1
     s.step_at = .None
@@ -1369,7 +1382,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Reload => {
             s.quiet = false
             if s.pr is .None { s.reload_page(); return }
-            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
             s.leave_since()
             s.pr_commits.got = Fetch {}
             s.load_pr()
@@ -1381,18 +1394,18 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let .Some(pr) = s.pr.clone() else { return }
             if !s.can_ask() { return }
             s.outbox.push(ask_job(pr, s.seq, who, on))
-            s.notice = if on { "Asking ${who.replace("@", "")}…" } else { "Taking it back…" }
+            s.tell(.Busy, if on { "Asking ${who.replace("@", "")}…" } else { "Taking it back…" })
         }
         .StartTalk => {
             if s.detail is .None || s.target is .Some(.Talk) { return }
-            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
             s.open_box(.Talk, Edit {}, mut cmds)
         }
         .EditBody => {
             let .Some(d) = s.detail else { return }
             if !d.can_update || s.target is .Some(.Body { .. }) { return }
             let was = d.body.replace("\r\n", "\n")
-            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
             s.open_box(.Body { was: was.clone() }, Edit.of(was), mut cmds)
         }
         .FixSaid(c) => s.fix_said(c, mut cmds)
@@ -1462,18 +1475,14 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .CopyPicked => {}
         .MarkDown { .. } | .MarkMove(_, _) => {}
         .Install => s.install()
-        .LookForUpdate => { s.look_now(); if !s.up.looking && !s.notice.is_empty() { cmds.after(std.time.seconds(3), .ClearNotice) } }
+        .LookForUpdate => s.look_now()
         .StopUpdate => s.orders.push(.Stop)
         .PutOffUpdate => s.put_off_update()
         .SkipUpdate => s.skip_update()
-        .HushUpdate => s.up.say = ""
+        .HushUpdate => if !s.up.say.is_empty() { s.up.say = "" } else if s.greeting { s.greeting = false } else { s.up.hidden = true }
         .ShowNotes(on) => s.noting = on && s.up.notes.len() > 0
         .CantRestart(why) => s.tell_update(why, true)
-        .Updating(e) => {
-            s.take_event(e)
-            // The settings say it themselves, and the sidebar what went wrong.
-            if !s.up.say.is_empty() && (!s.up.is_bad || s.prefs.side_hidden) && !(s.here() is .Settings) { s.notice = s.up.say.clone(); cmds.after(std.time.seconds(3), .ClearNotice) }
-        }
+        .Updating(e) => s.take_event(e)
         .MarkUp => s.mark_up()
         .FindText => { s.open_find(); if s.find is .Some(_) { cmds.focus(find_id()) } }
         .FindQuery(q) => s.find_query(q)
@@ -1491,7 +1500,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let .Some(d) = s.drag else { return }
             let .Some(t) = s.range_target(d.0, d.1) else { return }
             if t is .New { path, side, line, start } {
-                if !s.can_note(path, side, line) || (start > 0 && !s.can_note(path, side, start)) { s.notice = if s.since.on { NOT_HERE.clone() } else { NOT_CHANGED.clone() }; s.drag = .None; return }
+                if !s.can_note(path, side, line) || (start > 0 && !s.can_note(path, side, start)) { s.tell(.Hint, if s.since.on { NOT_HERE.clone() } else { NOT_CHANGED.clone() }); s.drag = .None; return }
             }
             // Moving an unsent comment to other lines keeps its text.
             if s.target is .Some(.New { .. }) {
@@ -1499,7 +1508,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 cmds.focus(box_id())
                 return
             }
-            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); s.drag = .None; return }
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); s.drag = .None; return }
             s.drag = .Some(d)
             s.open_box(t.clone(), Edit {}, mut cmds)
         }
@@ -1533,7 +1542,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .CancelComment => if !s.sending { s.close_box() }
         .EditDraft(ix) => {
-            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
             let .Some(set) = s.draft_set() else { return }
             if ix >= s.book.sets[set].comments.len() { return }
             let text = s.book.sets[set].comments[ix].body.clone()
@@ -1550,7 +1559,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.relist(false)
         }
         .ReplyTo(thread) => {
-            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
             s.open_box(.Reply { thread: thread.clone() }, Edit {}, mut cmds)
         }
         .Resolve { thread, resolved } => {
@@ -1579,12 +1588,12 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 for r in 0..s.rows.len() { if s.rows[r] == Row.Thread(ix) { s.reveal(r); return } }
                 return
             }
-            s.notice = "That file is no longer part of this pull request"
+            s.tell(.Hint, "That file is no longer part of this pull request")
         }
         .StartReview => {
             if !s.takes_notes() || s.reviewing || s.merge_open { return }
             s.status_open = false
-            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
             s.relist(false)
             let text = if s.draft_set() is .Some(i) { s.book.sets[i].summary.clone() } else { "" }
             let text = s.fold_in(text)
@@ -1696,7 +1705,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .CopyText { .. } => {}
         .OpenUrl(url) => {
-            if !is_web(url) { s.notice = "That isn't a web address, so it stays closed"; return }
+            if !is_web(url) { s.tell(.Hint, "That isn't a web address, so it stays closed"); return }
             let job = open_job(url)
             s.outbox.push(move job)
         }
@@ -1707,8 +1716,8 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .CommentAt { path, side, line } => {
             if !s.takes_notes() || s.file >= s.files.len() { return }
             if s.files[s.file].path != path { return }
-            if !s.can_note(path, side, line) { s.notice = if s.since.on { NOT_HERE.clone() } else { NOT_CHANGED.clone() }; return }
-            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            if !s.can_note(path, side, line) { s.tell(.Hint, if s.since.on { NOT_HERE.clone() } else { NOT_CHANGED.clone() }); return }
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
             for i in 0..s.files[s.file].lines.len() { if s.files[s.file].lines[i].anchor() == .Some((side, line)) { s.drag = .Some((i, i)) } }
             s.open_box(.New { path: path.clone(), side, line, start: 0 }, Edit {}, mut cmds)
         }
@@ -1721,7 +1730,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .StartMerge => {
             if !s.can_merge() || s.reviewing || s.merge_open { return }
             s.status_open = false
-            if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
             s.relist(false)
             s.merge_open = true
             s.wording = .None
@@ -1783,7 +1792,9 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let job = open_job(s.here().url())
             s.outbox.push(move job)
         }
-        .ClearNotice => s.notice = ""
+        .ClearNotice => { s.notice = ""; s.notice_held = false }
+        .EndNotice(seq) => s.end_notice(seq)
+        .HoldNotice(on) => s.hold_notice(on)
         .MacNews => {}
         .WatchRun(on) => s.watch_run(on)
         .OpenNote(link) => s.open_note(link)
@@ -1850,7 +1861,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
             if got.data is .Some(d) {
                 s.found = .Some(Section { title: "Results", empty: "No pull requests match", items: briefs(d.found) })
             } else {
-                s.notice = if why.is_empty() { "The search failed" } else { why.clone() }
+                s.tell(.Bad, if why.is_empty() { "The search failed" } else { why.clone() })
             }
         }
         .Detail => {
@@ -1878,7 +1889,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
                         s.outbox.push(move job)
                     }
                     // Coming back to it, new commits are no surprise.
-                    if !was_old && !s.syncing { s.notice = if s.merge_open && !s.merge_error.is_empty() { "Not merged: new commits arrived. Look them over and try again." } else { "New commits arrived, so the files were loaded again" } }
+                    if !was_old && !s.syncing { s.tell(.Hint, if s.merge_open && !s.merge_error.is_empty() { "Not merged: new commits arrived. Look them over and try again." } else { "New commits arrived, so the files were loaded again" }) }
                     // Updating it from there goes on to the merge.
                     if !s.syncing { s.merge_open = false }
                     s.syncing = false
@@ -1892,7 +1903,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
                 let _ = (try s.ahead.pop()).ok()
                 let job = open_job("https://github.com/${pr.repo}/issues/${pr.number}")
                 s.outbox.push(move job)
-                s.notice = "#${pr.number} isn't a pull request, so it opened on GitHub"
+                s.tell(.Hint, "#${pr.number} isn't a pull request, so it opened on GitHub")
             } else {
                 s.error = if why.is_empty() { "GitHub sent an answer this app can't read" } else { why.clone() }
             }
@@ -1937,8 +1948,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
                 "merged" | "enqueued" => {
                     let merged = got.status == "merged"
                     s.merging = .None
-                    s.notice = if merged { "Merged ${number_list(m.numbers)}" } else { "Added ${number_list(m.numbers)} to the merge queue" }
-                    cmds.after(std.time.seconds(4), .ClearNotice)
+                    s.tell(.Done, if merged { "Merged ${number_list(m.numbers)}" } else { "Added ${number_list(m.numbers)} to the merge queue" })
                     if merged {
                         // GitHub's search keeps listing merged pull requests for a few seconds.
                         for x in mut s.sections { x.items.retain { b => b.repo.name != m.pr.repo || !m.numbers.contains(b.number) } }
@@ -1962,9 +1972,8 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
             s.changing = .None
             // Even a refusal can follow a first step that worked, so ask what's true now.
             if s.pr == .Some(pr.clone()) { s.reload_detail() }
-            if !a.ok { s.notice = "Couldn't change #${pr.number}: $why"; return }
-            s.notice = match to { .Open => "#${pr.number} is open", .Draft => "#${pr.number} is a draft", .Closed => "Closed #${pr.number}" }
-            cmds.after(std.time.seconds(4), .ClearNotice)
+            if !a.ok { s.tell(.Bad, "Couldn't change #${pr.number}: $why"); return }
+            s.tell(.Done, match to { .Open => "#${pr.number} is open", .Draft => "#${pr.number} is a draft", .Closed => "Closed #${pr.number}" })
             // GitHub's search takes a few seconds to notice, so the list changes here first.
             for x in mut s.sections {
                 if to is .Closed { x.items.retain { b => b.repo.name != pr.repo || b.number != pr.number } }
@@ -1980,33 +1989,31 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
             s.save = true
             s.reviewing = false
             s.summary = Edit {}
-            s.notice = match s.verdict { .Approve => "Approved", .RequestChanges => "Changes requested", .Comment => "Review sent" }
-            cmds.after(std.time.seconds(4), .ClearNotice)
+            s.tell(.Done, match s.verdict { .Approve => "Approved", .RequestChanges => "Changes requested", .Comment => "Review sent" })
             s.relist(false)
             s.reload_detail()
             s.load_inbox()
         }
         .Reply => {
             s.sending = false
-            if !a.ok { s.notice = why.clone(); return }
+            if !a.ok { s.tell(.Bad, why); return }
             s.close_box()
             s.reload_detail()
         }
         .Talk => {
             s.sending = false
-            if !a.ok { s.notice = why.clone(); return }
+            if !a.ok { s.tell(.Bad, why); return }
             if a.seq != s.seq { return }
             s.close_box()
             s.reload_detail()
         }
         .Ask => {
-            s.notice = if a.ok { "GitHub let them know" } else { why.clone() }
-            if a.ok { cmds.after(std.time.seconds(3), .ClearNotice) }
+            s.tell(if a.ok { .Done } else { .Bad }, if a.ok { "GitHub let them know" } else { why.clone() })
             if a.seq == s.seq { s.reload_detail() }
         }
         .More => s.take_more(a, why)
         .Drop => {
-            if !a.ok { s.notice = "Couldn't delete it: $why" }
+            if a.ok { s.tell(.Done, "Deleted") } else { s.tell(.Bad, "Couldn't delete it: $why") }
             if a.seq == s.seq { s.reload_detail() }
         }
         .Retitle => s.take_title(a, why)
@@ -2020,7 +2027,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
         .Resolve | .Viewed => {
             if a.ok || a.seq != s.seq { return }
             // The change was shown before GitHub agreed to it; show what GitHub has instead.
-            s.notice = why.clone()
+            s.tell(.Bad, why)
             s.reload_detail()
         }
         .Avatar => {
@@ -2031,10 +2038,10 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
         .Update => s.take_update(a)
         .Watch => s.take_watched(a)
         .Upload => s.take_upload(a, why)
-        .Open => if !a.ok { s.notice = why.clone() }
+        .Open => if !a.ok { s.tell(.Bad, why) }
         _ => {
             s.take_page(a, why, same)
-            if a.call is .RunAct && a.ok { s.notice = "GitHub is on it"; cmds.after(std.time.seconds(3), .ClearNotice) }
+            if a.call is .RunAct && a.ok { s.tell(.Done, "GitHub is on it") }
         }
     }
 }

@@ -38,8 +38,8 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
 `oxblood://` links open a page from anywhere on the Mac: `oxblood://owner/repo#12`, or any github.com address after
 `oxblood://`, like `oxblood://github.com/owner/repo/pull/12`. They only open pages.
 
-When a new version is out, the sidebar says so. **Download** gets it and checks its signature, and then **Install and restart**
-reopens the app. The ✕ hides it until the next day, and **What's new** can skip that version for good. To look yourself, choose
+When a new version is out, a toast in the bottom right corner says so. **Download** gets it and checks its signature, and then
+**Restart** reopens the app. The ✕ hides it until the next day, and **What's new** can skip that version for good. To look yourself, choose
 **Check for Updates…** in the Oxblood menu.
 
 A notification tells you when someone asks for your review. Clicking one opens its page. The app has to be
@@ -195,6 +195,7 @@ updates, words and cleans up a merge, `meta.blood` holds labels and assignees, a
 `hints.blood` shows checks' messages in the diff and `images.blood` changed images.
 `lay.blood` works out where each line of Markdown goes, `pictures.blood` its pictures, and `mark.blood` selects text in it.
 `news.blood` decides what's worth a notification, and `mac/oxblood_mac.m` shows it. That file also adds to the Oxblood menu.
+`toast.blood` draws the notices in the corner: `State.tell` shows one, and `State.update_toast` says what an update's shows.
 `theme.blood` holds the colors: each is written as its dark one, and `rgb(v, …)` turns it light when needed.
 `tip.blood` the labels on buttons, `side_view.blood` the sidebar and `settings_view.blood` the settings, which
 `settings.blood` holds.

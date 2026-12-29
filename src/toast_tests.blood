@@ -1,0 +1,25 @@
+namespace oxblood
+
+test "a notice leaves when its time is over, and waits for the pointer" {
+    let s = State {}
+    s.tell(.Done, "One")
+    let first = s.notice_seq
+    s.tell(.Bad, "Two")
+    // The first one's time doesn't end the second.
+    send(mut s, [.EndNotice(first)])
+    assert s.notice == "Two"
+    send(mut s, [.HoldNotice(true), .EndNotice(s.notice_seq)])
+    assert s.notice == "Two"
+    send(mut s, [.HoldNotice(false)])
+    assert s.notice.is_empty()
+    s.tell(.Hint, "Three")
+    send(mut s, [.HoldNotice(true), .HoldNotice(false)])
+    assert s.notice == "Three"
+    send(mut s, [.EndNotice(s.notice_seq)])
+    assert s.notice.is_empty()
+}
+
+test "bad news stays longer, and long texts too" {
+    assert stays_ms(.Done, "Copied") == 3500 && stays_ms(.Bad, "Copied") == 8000
+    assert stays_ms(.Hint, "Finish or cancel your open reply first, then try this again") > stays_ms(.Hint, "No")
+}

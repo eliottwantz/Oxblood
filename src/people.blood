@@ -105,13 +105,13 @@ pub fn State.send_now(mut s: State) {
     match s.target.clone() {
         .Some(.Talk) => s.outbox.push(talk_job(pr, s.seq, body))
         .Some(.Body { was }) => {
-            if d.body.replace("\r\n", "\n") != was { s.notice = "The description changed on GitHub since. Copy yours, then cancel and edit it again."; return }
+            if d.body.replace("\r\n", "\n") != was { s.tell(.Hint, "The description changed on GitHub since. Copy yours, then cancel and edit it again."); return }
             if s.written(s.box.text) == was { let _ = s.settle_box(); return }
             s.outbox.push(body_job(pr, s.seq, body))
         }
         .Some(.New { path, side, line, start }) => {
             // The lines were counted on this head, so it must be the real one.
-            if s.is_old() { s.notice = "Wait for the newest commits first"; return }
+            if s.is_old() { s.tell(.Hint, "Wait for the newest commits first"); return }
             let n = NewNote { commit_id: d.head.clone(), path: path.clone(), line, side: side.wire(), start_line: if start > 0 { .Some(start) } else { .None }, start_side: if start > 0 { .Some(side.wire()) } else { .None }, body: move body }
             s.outbox.push(note_job(pr, s.seq, n))
         }

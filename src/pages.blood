@@ -667,7 +667,7 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
         .Plan => if s.cmp.plan_got.settle(a, why) { s.take_plan(a) }
         .Labels => if s.labels_got.settle(a, why) { s.take_labels(a) }
         .Compare => if s.cmp.got.settle(a, why) { s.take_compare(a, same) }
-        .Blame => if s.blame.got.settle(a, why) { s.take_blame(a) } else if s.blame.got.key == a.key && !why.is_empty() { s.notice = "Couldn't read who changed it: $why" }
+        .Blame => if s.blame.got.settle(a, why) { s.take_blame(a) } else if s.blame.got.key == a.key && !why.is_empty() { s.tell(.Bad, "Couldn't read who changed it: $why") }
         .Commits => if s.page.history_got.settle(a, why) { s.take_history(a, same) }
         .CommitInfo => if s.commit.got.settle(a, why) { s.take_commit(a) }
         .CommitFiles => if s.commit.files_got.settle(a, why) { s.take_commit_files(a, same) }
@@ -746,7 +746,7 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
             if s.run.log.first_error() is .Some(i) { s.run.log.go_to(i) }
         }
         .RunAct => {
-            if !a.ok { s.notice = why.clone(); return }
+            if !a.ok { s.tell(.Bad, why); return }
             if s.run.id != a.seq { return }
             s.run.watch = s.now + 30
             s.polled = 0
@@ -794,7 +794,7 @@ const TRAIL_MAX: u64 = 100
 pub fn State.visit(mut s: State, to: Place, record: bool) -> bool {
     let from = s.here()
     if from == to { return true }
-    if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return false }
+    if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return false }
     if s.making is .Some(m) { if m.busy { return false }; s.stop_making() }
     if record {
         s.back.push(from.clone())
@@ -947,7 +947,7 @@ pub fn State.page_op(mut s: State, op: PageOp) {
             if s.run.id == 0 || !s.can_write() { return }
             let j = run_act_job(s.run.repo, s.run.id, what)
             s.outbox.push(move j)
-            s.notice = if what == "cancel" { "Cancelling…" } else { "Starting again…" }
+            s.tell(.Busy, if what == "cancel" { "Cancelling…" } else { "Starting again…" })
         }
         .Scroll(dy) => { if s.place is .Run { .. } { let _ = s.run.log.list.scroll_by(dy) } else { let _ = s.page.doc.list.scroll_by(dy) } }
         .FirstError => if s.run.log.first_error() is .Some(i) { s.run.log.go_to(i) }

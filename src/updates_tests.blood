@@ -39,32 +39,62 @@ test "what the updater says reaches you" {
     send(mut s, [.Install])
     assert s.up.looking && s.orders == [updater.Order.Look]
     send(mut s, [.Updating(.Latest)])
-    assert !s.up.looking && s.notice == "This is the latest version."
+    assert !s.up.looking && s.up.say == "This is the latest version."
     send(mut s, [.Updating(.News { news: .Undone { version: "0.1.2" } })])
     assert s.up.is_bad && s.up.say.contains("0.1.2")
     send(mut s, [.HushUpdate, found("0.1.3"), .Install, .Updating(.Failed { error: .Network { why: "gone" } })])
     assert s.up.stage is .Found && s.up.is_bad
 }
 
-test "asking from the menu bar opens the notes of what's found, or says there's nothing" {
+priv fn deeds(s: State) -> str {
+    let .Some(t) = s.update_toast() else { return "" }
+    let out = t.text.clone()
+    for d in [t.more, t.act, t.close] { if d is .Some(x) { out.push(" | "); out.push(x.label) } }
+    out
+}
+
+test "a toast takes you through an update" {
     let s = State { can_install: true }
-    s.prefs.side_hidden = true
+    assert deeds(s) == ""
     // Asking twice looks once.
     send(mut s, [.LookForUpdate, .LookForUpdate, .Updating(.Looking)])
-    assert s.orders == [updater.Order.Look] && s.notice == LOOKING && !s.noting
+    assert s.orders == [updater.Order.Look] && deeds(s) == "Checking for updates"
     send(mut s, [found("0.1.2")])
-    assert s.noting && s.notice.is_empty() && s.up.stage is .Found
-    send(mut s, [.ShowNotes(false), .LookForUpdate])
-    assert s.noting && s.orders.len() == 1
+    assert deeds(s) == "Oxblood 0.1.2 is out | What's new | Download | Later"
     send(mut s, [.PutOffUpdate])
-    assert s.up.stage is .None && !s.noting && s.orders[1] == updater.Order.Later { wait_s: 86400 }
-    // Found by itself, it doesn't open anything.
-    send(mut s, [found("0.1.2")])
-    assert !s.noting
-    s.up = Update {}
+    assert deeds(s) == "" && s.orders[1] == updater.Order.Later { wait_s: 86400 }
+    send(mut s, [found("0.1.2"), .Install, .Updating(.Getting { got: 5, all: 10 })])
+    assert deeds(s) == "Downloading 0.1.2 | Stop the download"
+    send(mut s, [.Updating(.Failed { error: .Network { why: "gone" } })])
+    assert deeds(s).ends_with(" | Try again | Dismiss") && s.up.stage is .Found
+    send(mut s, [.Install, .Updating(.Ready { version: "0.1.2" })])
+    assert deeds(s) == "Oxblood 0.1.2 is ready | What's new | Restart | When I quit"
+    // Closed, it's back when you ask.
+    send(mut s, [.HushUpdate])
+    assert deeds(s) == ""
+    send(mut s, [.LookForUpdate])
+    assert deeds(s).contains("Restart")
+}
+
+test "looking without news says so, and a failure can be tried again" {
+    let s = State { can_install: true }
     send(mut s, [.LookForUpdate, .Updating(.Latest)])
-    assert s.notice == "This is the latest version." && !s.up.shows
-    // The sidebar would say it, but it's hidden.
+    assert deeds(s) == "" && s.notice == "Oxblood is up to date" && s.mood is .Done
     send(mut s, [.LookForUpdate, .Updating(.Failed { error: .Network { why: "gone" } })])
-    assert s.up.is_bad && s.notice == s.up.say && !s.up.looking
+    assert deeds(s).ends_with(" | Try again | Dismiss") && !s.up.looking
+    send(mut s, [.HushUpdate])
+    assert deeds(s) == ""
+}
+
+test "the first start of a newer version says so once" {
+    let s = State { can_install: true }
+    s.greet(false)
+    assert !s.greeting && s.prefs.ran == VERSION && s.save_prefs
+    s.prefs.ran = "0.0.1"
+    s.greet(true)
+    assert deeds(s) == "Updated to $VERSION | What's new | Dismiss"
+    send(mut s, [.HushUpdate])
+    assert deeds(s) == ""
+    s.greet(true)
+    assert !s.greeting
 }

@@ -144,7 +144,7 @@ pub fn State.take_sync(mut s: State, a: Answer, why: str, mut cmds: ui.Cmds<Msg>
     if a.seq != s.seq { return }
     if !a.ok {
         s.syncing = false
-        if s.merge_open { s.merge_error = "The branch wasn't updated: $why" } else { s.notice = "The branch wasn't updated: $why" }
+        if s.merge_open { s.merge_error = "The branch wasn't updated: $why" } else { s.tell(.Bad, "The branch wasn't updated: $why") }
         return
     }
     // The new commit takes a moment to show up.
@@ -182,10 +182,9 @@ pub fn State.take_prune(mut s: State, a: Answer, why: str, mut cmds: ui.Cmds<Msg
     if a.seq != s.seq { return }
     s.pruning = false
     if a.ok && s.detail is .Some(d) {
-        s.notice = "Deleted ${d.head_ref} on GitHub"
+        s.tell(.Done, "Deleted ${d.head_ref} on GitHub")
         s.detail = .Some(Detail { head_node: .None, ..d.clone() })
-        cmds.after(std.time.seconds(4), .ClearNotice)
-    } else { s.notice = "Couldn't delete the branch: $why" }
+    } else { s.tell(.Bad, "Couldn't delete the branch: $why") }
     s.reload_detail()
 }
 

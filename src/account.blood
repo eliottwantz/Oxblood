@@ -105,17 +105,6 @@ pub fn State.news_of_app(s: State) -> Option<NewVersion> {
 /// Opens its page.
 pub fn get_button(n: NewVersion, mut v: ui.View<Msg>) { push(mut v, "get", "Get it", .Soft, true, .OpenUrl(n.url.clone())) }
 
-/// At the foot of the sidebar, in a copy that can't update itself.
-pub fn update_row(n: NewVersion, mut v: ui.View<Msg>) {
-    v.row("update", ui.Box { h: .Fixed(46.0), gap: 6.0, align: .Center, pad: ui.Insets { left: 16.0, right: 8.0 } }) { mut v =>
-        v.system_symbol("i", "arrow.down.circle.fill", 17.0, 14.0, 2, .Color { color: rgb(v, GREEN) })
-        say(mut v, "t", "Oxblood ${n.name} is out", 12.5, ui.FACE_MEDIUM, TEXT)
-        v.space()
-        get_button(n, mut v)
-        symbol_button(mut v, "no", "xmark", "Not this version", true, .Pref(.Skip(n.name.clone())))
-    }
-}
-
 // ---- Help with signing in ----
 
 /// A command to run in a terminal, with a button that copies it.

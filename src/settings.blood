@@ -51,6 +51,8 @@ pub struct Prefs {
     /// Looks for newer versions of the app, but keeps quiet about `skipped`.
     pub updates: bool = true
     pub skipped: str = ""
+    /// The version that ran last.
+    pub ran: str = ""
 }
 
 pub const MIN_W: f32 = 980.0
@@ -236,6 +238,6 @@ pub fn Prefs.change(mut p: Prefs, op: PrefOp) {
         .Notes => p.notes = !p.notes
         .Updates => p.updates = !p.updates
         .Skip(name) => p.skipped = name.clone()
-        .Reset => { let (kept, last, w, h) = (p.pinned.clone(), p.last.clone(), p.win_w, p.win_h); p = Prefs { pinned: move kept, last: move last, win_w: w, win_h: h }.fixed() }
+        .Reset => { let (kept, last, ran, w, h) = (p.pinned.clone(), p.last.clone(), p.ran.clone(), p.win_w, p.win_h); p = Prefs { pinned: move kept, last: move last, ran: move ran, win_w: w, win_h: h }.fixed() }
     }
 }

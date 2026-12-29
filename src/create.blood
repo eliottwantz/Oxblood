@@ -160,8 +160,7 @@ pub fn State.take_made(mut s: State, a: Answer, why: str, mut cmds: ui.Cmds<Msg>
     s.summary = Edit {}
     let repo = s.cmp.repo.clone()
     let _ = s.visit(.Pr(PrRef { repo: move repo, number: n }), true)
-    s.notice = "Opened #$n"
-    cmds.after(std.time.seconds(4), .ClearNotice)
+    s.tell(.Done, "Opened #$n")
     // GitHub's search takes a few seconds to list it.
     cmds.after(std.time.seconds(8), .Refresh)
 }

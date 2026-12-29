@@ -1,4 +1,4 @@
-/// Updating the app: what the sidebar says about a newer version, and its notes. The `updater` package
+/// Updating the app: what its toast says about a newer version, and its notes. The `updater` package
 /// does the work, in a task that `main.blood` starts. It says what happens with `updater.Event`, and
 /// takes what's in `State.orders`.
 ///
@@ -33,30 +33,27 @@ pub struct Update {
     pub all: u64 = 0
     /// You asked, and there's no answer yet.
     pub looking: bool = false
-    /// Its notes open as soon as it's found.
-    pub shows: bool = false
+    /// You closed its toast, and it still goes in place when the app quits.
+    pub hidden: bool = false
     /// What went wrong, or that this is the latest version.
     pub say: str = ""
     pub is_bad: bool = false
+    /// It's a failure to look or download, which can pass.
+    pub retry: bool = false
 }
 
 pub fn State.habits(s: State) -> updater.Habits { updater.Habits { looks: s.prefs.updates, installs: false, at_open: true, every_s: 3600, first_s: 2 } }
 
-pub fn State.tell_update(mut s: State, text: str, is_bad: bool) { s.up.looking = false; s.up.say = text.clone(); s.up.is_bad = is_bad }
+pub fn State.tell_update(mut s: State, text: str, is_bad: bool) { s.up.looking = false; s.up.say = text.clone(); s.up.is_bad = is_bad; s.up.hidden = false }
 
 pub fn State.take_event(mut s: State, e: updater.Event) {
-    let shows = s.up.shows
-    if !(e is .Looking) { s.up.shows = false; if s.notice == LOOKING { s.notice = "" } }
     match e {
         // It also looks by itself, which isn't worth a word.
         .Looking => {}
         .News { news } => s.tell_update(news.say(), true)
-        .Latest => { s.up = Update {}; s.tell_update("This is the latest version.", false) }
-        .Found { version, notes, .. } => {
-            s.up = Update { stage: .Found, version: version.clone(), notes: notes.clone() }
-            if shows { s.noting = true }
-        }
-        .NeedsMacos { version, macos } => { s.up = Update {}; s.tell_update("Oxblood $version is out, but needs macOS $macos.", false) }
+        .Latest => { s.up = Update {}; s.tell_update("This is the latest version.", false); s.tell(.Done, "Oxblood is up to date") }
+        .Found { version, notes, .. } => s.up = Update { stage: .Found, version: version.clone(), notes: notes.clone() }
+        .NeedsMacos { version, macos } => { s.up = Update {}; s.tell_update("Oxblood $version is out, but needs macOS $macos.", false); s.tell(.Hint, s.up.say.clone()) }
         .Getting { got, all } => { s.up.stage = .Getting; s.up.got = got; s.up.all = all }
         // The notes are only known when it was found just now.
         .Ready { version } => {
@@ -66,6 +63,7 @@ pub fn State.take_event(mut s: State, e: updater.Event) {
         .Failed { error } => {
             if s.up.stage is .Getting { s.up.stage = .Found }
             s.tell_update(if error is .Stopped { "" } else { error.say() }, true)
+            s.up.retry = true
         }
     }
     if s.up.notes.is_empty() { s.noting = false }
@@ -91,17 +89,12 @@ pub fn State.install(mut s: State) {
     }
 }
 
-const LOOKING: str = "Looking for a new version…"
 const DAY_S: i64 = 24 * 3600
 
-/// Looks for a version, or shows the one that was found, also when the sidebar is hidden.
+/// Looks for a version. Its toast says what comes of it, and comes back if you closed it.
 pub fn State.look_now(mut s: State) {
-    if !s.can_install { s.install(); return }
-    match s.up.stage {
-        .None => { if !s.up.looking { s.install() }; s.up.shows = true; s.notice = LOOKING }
-        .Getting => s.notice = "${s.up.title()}…"
-        .Found | .Ready => if s.up.notes.is_empty() { s.notice = "${s.up.title()}." } else { s.noting = true }
-    }
+    s.greeting = false
+    if s.can_install && !(s.up.stage is .None) { s.up.hidden = false } else if !s.up.looking { s.install() }
 }
 
 /// "Later": it's told about again tomorrow, or when you ask.
@@ -124,38 +117,41 @@ pub fn Update.title(u: Update) -> str {
 /// How much is here, from 0 to 1.
 pub fn Update.part(u: Update) -> f32 { if u.all == 0 { 0.0 } else { std.num.min<f32>(u.got.to_f32() / u.all.to_f32(), 1.0) } }
 
-/// At the foot of the sidebar.
-pub fn update_part(s: State, mut v: ui.View<Msg>) {
+priv fn deed(label: str, move msg: Msg) -> Option<Deed> { .Some(Deed { label: label.clone(), msg: move msg }) }
+
+/// What the update's toast shows, if there's something to say.
+pub fn State.update_toast(s: State) -> Option<Toast> {
     let u = s.up
-    if u.stage is .None && (u.say.is_empty() || !u.is_bad) { return }
-    v.col("update", ui.Box { gap: 8.0, pad: ui.Insets { left: 16.0, right: 16.0, top: 11.0, bottom: 12.0 } }) { mut v =>
-        if !(u.stage is .None) {
-            v.row("top", ui.Box { h: .Fixed(20.0), gap: 6.0, align: .Center }) { mut v =>
-                v.system_symbol("i", "arrow.down.circle.fill", 17.0, 14.0, 2, .Color { color: rgb(v, GREEN) })
-                say(mut v, "t", u.title(), 12.5, ui.FACE_MEDIUM, TEXT)
-                v.space()
-                match u.stage {
-                    .Found => symbol_button(mut v, "no", "xmark", "Later", true, .PutOffUpdate)
-                    .Getting => { say(mut v, "n", "${(u.part() * 100.0).to_u64()}%", 11.5, ui.FACE_REGULAR, MUTED); symbol_button(mut v, "stop", "xmark", "Stop the download", true, .StopUpdate) }
-                    _ => {}
-                }
-            }
-        }
-        if u.stage is .Getting {
-            v.row("bar", ui.Box { w: .Fixed(s.side_w() - 32.0), h: .Fixed(4.0), style: v.style(ui.Style { bg: .Some(rgb(v, LINE)), radius: 2.0, clip_children: true }) }) { mut v =>
-                v.row("on", ui.Box { w: .Fixed((s.side_w() - 32.0) * u.part()), h: .Fixed(4.0), style: v.style(ui.Style { bg: .Some(rgb(v, GREEN)), radius: 2.0 }) }) { _v => }
-            }
-        } else if !(u.stage is .None) {
-            v.row("act", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                push(mut v, "get", u.stage.verb(), .Soft, true, .Install)
-                if u.notes.len() > 0 { push(mut v, "notes", "What's new", .Quiet, true, .ShowNotes(true)) }
-            }
-        }
-        if !u.say.is_empty() {
-            para(mut v, "say", u.say, 12.0, ui.FACE_REGULAR, if u.is_bad { RED } else { MUTED })
-            if u.stage is .None { v.row("ok", ui.Box {}) { mut v => push(mut v, "b", "Dismiss", .Quiet, true, .HushUpdate) } }
-        }
+    // The notes have the same buttons.
+    if s.noting { return .None }
+    let arrow: Sign = .Symbol { name: "arrow.down.app.fill", color: GREEN }
+    let check: Sign = .Symbol { name: "checkmark.circle.fill", color: GREEN }
+    if u.looking { return .Some(Toast { sign: .Turning, text: "Checking for updates" }) }
+    if u.is_bad && !u.say.is_empty() {
+        // Looking or downloading can be tried again.
+        let again: Option<Deed> = if u.stage is .Found { deed("Try again", .Install) } else if u.stage is .None && u.retry { deed("Try again", .LookForUpdate) } else { Option.None }
+        return .Some(Toast { sign: .Symbol { name: "exclamationmark.triangle.fill", color: RED }, text: u.say.clone(), ink: RED, act: move again, close: deed("Dismiss", .HushUpdate) })
     }
+    if !s.can_install {
+        if s.news_of_app() is .Some(n) { return .Some(Toast { sign: move arrow, text: "Oxblood ${n.name} is out", act: deed("Get it", .OpenUrl(n.url.clone())), close: deed("Not this version", .Pref(.Skip(n.name.clone()))) }) }
+    }
+    let news: Option<Deed> = if u.notes.is_empty() { Option.None } else { deed("What's new", .ShowNotes(true)) }
+    match u.stage {
+        .None => {}
+        .Found => return .Some(Toast { sign: move arrow, text: u.title(), more: move news, act: deed("Download", .Install), close: deed("Later", .PutOffUpdate) })
+        .Getting => return .Some(Toast { sign: .Ring(u.part()), text: u.title(), note: "${(u.part() * 100.0).to_u64()}%", close: deed("Stop the download", .StopUpdate) })
+        .Ready => if !u.hidden { return .Some(Toast { sign: move check, text: u.title(), more: move news, act: deed("Restart", .Install), close: deed("When I quit", .HushUpdate) }) }
+    }
+    if s.greeting { .Some(Toast { sign: move check, text: "Updated to $VERSION", act: deed("What's new", .Go(.Repo { name: HOME_REPO, tab: .Releases, rev: "", path: "v$VERSION" })), close: deed("Dismiss", .HushUpdate) }) } else { .None }
+}
+
+/// Remembers that this version ran. `before` is whether another one ever did.
+pub fn State.greet(mut s: State, before: bool) {
+    if s.prefs.ran == VERSION { return }
+    // Those up to 0.2.0 didn't leave their number.
+    s.greeting = before && (s.prefs.ran.is_empty() || is_newer(VERSION, s.prefs.ran))
+    s.prefs.ran = VERSION.clone()
+    s.save_prefs = true
 }
 
 const NOTES_W: f32 = 520.0

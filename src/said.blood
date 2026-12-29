@@ -45,7 +45,7 @@ pub fn State.said_now(s: State, id: str) -> Option<str> {
 
 pub fn State.fix_said(mut s: State, c: Said, mut cmds: ui.Cmds<Msg>) {
     if !c.can_update || (s.target is .Some(.Fix { id, .. }) && id == c.id) { return }
-    if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+    if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
     let was = c.body.replace("\r\n", "\n")
     s.open_box(.Fix { id: c.id.clone(), kind: c.kind, was: was.clone() }, Edit.of(was), mut cmds)
 }
@@ -54,7 +54,7 @@ pub fn State.send_fix(mut s: State) {
     let .Some(.Fix { id, kind, was }) = s.target.clone() else { return }
     let body = s.written(s.box.text)
     if body == was { let _ = s.settle_box(); s.relist(false); return }
-    if s.said_now(id) is .Some(now) && now.replace("\r\n", "\n") != was { s.notice = "It changed on GitHub since. Copy yours, then cancel and edit it again."; return }
+    if s.said_now(id) is .Some(now) && now.replace("\r\n", "\n") != was { s.tell(.Hint, "It changed on GitHub since. Copy yours, then cancel and edit it again."); return }
     s.outbox.push(fix_job(id, kind, body.trim(), s.seq))
     s.sending = true
 }
@@ -64,7 +64,7 @@ pub fn State.doom(mut s: State) {
     s.dooming = .None
     if s.target is .Some(.Fix { id, .. }) && id == c.id { s.target = .None; s.box = Edit {}; s.relist(false) }
     s.outbox.push(drop_job(c, s.seq))
-    s.notice = "Deleting…"
+    s.tell(.Busy, "Deleting…")
     // The answer brings the page without it.
 }
 
@@ -211,7 +211,7 @@ pub fn State.save_title(mut s: State) {
 pub fn State.take_title(mut s: State, a: Answer, why: str) {
     if a.seq != s.seq { return }
     s.title_busy = false
-    if !a.ok { s.notice = "Couldn't change the title: $why"; return }
+    if !a.ok { s.tell(.Bad, "Couldn't change the title: $why"); return }
     s.titling = .None
     let title = (std.json.decode<TitleReply>(a.out) ?? TitleReply {}).title
     let .Some(pr) = s.pr.clone() else { return }

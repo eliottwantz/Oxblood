@@ -104,8 +104,7 @@ pub fn State.reopen_box(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if on_line && thread is .Some(i) && !(to is .Talk) { update(mut s, .GoToThread(i), mut cmds) }
     s.open_box(move to, Edit.of(b.text), mut cmds)
     s.boxed = .Some(move pr)
-    s.notice = "Here's what you were writing"
-    cmds.after(std.time.seconds(4), .ClearNotice)
+    s.tell(.Done, "Here's what you were writing")
 }
 
 /// Text without the marks of files that were still on their way to GitHub when the app quit.

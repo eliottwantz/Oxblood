@@ -187,15 +187,15 @@ priv fn refusal(f: Picked, name: str) -> str {
 /// Uploads files into the text box that's open, or into a new comment.
 pub fn State.attach(mut s: State, files: Vec<Picked>, mut cmds: ui.Cmds<Msg>) {
     if files.is_empty() { return }
-    if s.detail is .None && s.making is .None { s.notice = "Open a pull request to attach files to it"; return }
-    if !s.can_attach() { s.notice = "GitHub takes files only from people with write access to the repository"; return }
-    if s.merge_open { s.notice = "A commit message can't have files"; return }
+    if s.detail is .None && s.making is .None { s.tell(.Hint, "Open a pull request to attach files to it"); return }
+    if !s.can_attach() { s.tell(.Hint, "GitHub takes files only from people with write access to the repository"); return }
+    if s.merge_open { s.tell(.Hint, "A commit message can't have files"); return }
     if if s.in_summary() { s.summary_locked() } else { s.sending } { return }
     if !s.in_summary() && s.target is .None { s.open_box(.Talk, Edit {}, mut cmds) }
     for f in files {
         let name = split_path(f.path).0
         let why = refusal(f, name)
-        if !why.is_empty() { s.notice = move why; continue }
+        if !why.is_empty() { s.tell(.Bad, why); continue }
         if s.atts.len() >= ATT_MAX.to_u64() { return }
         let id = s.atts.len()
         let video = content_type(name).starts_with("video/")
@@ -235,7 +235,7 @@ pub fn State.take_upload(mut s: State, a: Answer, why: str) {
     let ok = a.ok && url.starts_with("https://")
     let md: str = if !ok { "" } else if u.video { move url } else { "![${bracketed(split_ext(u.name).0)}]($url)" }
     if !ok {
-        s.notice = "Couldn't attach ${u.name}: ${if why.is_empty() { "GitHub sent no link to it" } else { why.clone() }}"
+        s.tell(.Bad, "Couldn't attach ${u.name}: ${if why.is_empty() { "GitHub sent no link to it" } else { why.clone() }}")
         s.box.forget(att_char(a.seq))
         s.summary.forget(att_char(a.seq))
     }

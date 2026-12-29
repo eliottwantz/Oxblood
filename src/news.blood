@@ -114,7 +114,7 @@ pub fn app_link(link: str) -> Option<Place> {
 /// A click on a notification, or on an `oxblood://` link anywhere on the Mac: goes to its page.
 pub fn State.open_note(mut s: State, link: str) {
     if link.lower().starts_with(SCHEME) {
-        if app_link(link) is .Some(p) { let _ = s.visit(p, true) } else { s.notice = "Oxblood has no page for that link" }
+        if app_link(link) is .Some(p) { let _ = s.visit(p, true) } else { s.tell(.Hint, "Oxblood has no page for that link") }
         return
     }
     if parse_place(link) is .Some(p) { let _ = s.visit(p, true) } else if link == "https://github.com" { let _ = s.visit(.Home, true) }

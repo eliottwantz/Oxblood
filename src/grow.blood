@@ -141,7 +141,7 @@ pub fn State.take_whole(mut s: State, a: Answer, why: str) {
         if !a.ok || lines.is_empty() {
             s.files[i].full_key = ""
             s.files[i].shown = []
-            s.notice = "Couldn't read the rest of the file: ${if why.is_empty() { "it's empty" } else { why.clone() }}"
+            s.tell(.Bad, "Couldn't read the rest of the file: ${if why.is_empty() { "it's empty" } else { why.clone() }}")
             return
         }
         s.files[i].full = move lines

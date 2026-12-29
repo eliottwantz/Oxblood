@@ -9,6 +9,8 @@ pub const FIELD: u32 = 0x231F28
 /// Behind the sidebar and around the page.
 pub const SIDE: u32 = 0x080609
 pub const RAISED: u32 = 0x27222C
+/// Of a toast.
+pub const TOAST: u32 = 0x2A252F
 pub const LINE: u32 = 0x2C2731
 pub const TEXT: u32 = 0xECE7EB
 pub const MUTED: u32 = 0xA39AA3

@@ -85,6 +85,10 @@ priv fn tour(step: u64, s: oxblood.State) -> Option<(Vec<oxblood.Msg>, str)> {
         // Twenty lines more after the last change, then every line in two columns.
         23 => .Some((oxblood.grow_tour(s), "grown"))
         24 => .Some(([.Grow { from: 1, to: oxblood.NO_LINE }, .Pref(.Split(true))], "whole"))
+        25 => .Some(([.Pref(.Split(false)), .Tab(0), .Updating(.Found { version: "9.0.0", notes: [updater.Note { version: "9.0.0", text: "- New" }], size: 10 }), .OpenUrl("file:///")], "toast"))
+        26 => .Some(([.Updating(.Getting { got: 42, all: 100 }), .ClearNotice], "getting"))
+        27 => .Some(([.Updating(.Failed { error: .Network { why: "The Internet connection appears to be offline, so the rest of the update has to wait" } }), .StartTalk], "failed"))
+        28 => .Some(([.CancelComment, .Updating(.Ready { version: "9.0.0" })], "ready"))
         _ => .None
     }
 }
@@ -160,8 +164,7 @@ priv fn step(
         }
         .CopyText { text, what } => {
             let ok = ui.engine.host_clipboard_write(host, text)
-            s.notice = if ok { "Copied $what" } else { "Couldn't reach the clipboard" }
-            cmds.after(std.time.seconds(3), .ClearNotice)
+            s.tell(if ok { .Done } else { .Bad }, if ok { "Copied $what" } else { "Couldn't reach the clipboard" })
         }
         .MarkDown { doc, at, clicks, extend } => s.mark_down(doc, at, clicks, extend) { t, f => text_width(host, t, f) }
         .MarkMove(x, y) => s.mark_move((x, y)) { t, f => text_width(host, t, f) }
@@ -169,8 +172,8 @@ priv fn step(
         .CopyPicked => {
             let text = s.picked_text()
             if text.is_empty() { return }
-            s.notice = if ui.engine.host_clipboard_write(host, text) { "Copied the selected text" } else { "Couldn't reach the clipboard" }
-            cmds.after(std.time.seconds(3), .ClearNotice)
+            let ok = ui.engine.host_clipboard_write(host, text)
+            s.tell(if ok { .Done } else { .Bad }, if ok { "Copied the selected text" } else { "Couldn't reach the clipboard" })
         }
         .MacNews => {
             oxblood.Mac.drain()
@@ -188,8 +191,7 @@ priv fn step(
         .ClearCache => {
             if !cache.is_empty() { oxblood.clear_cache(cache) }
             oxblood.update(mut s, .ClearCache, mut cmds)
-            s.notice = "Cleared the cache"
-            cmds.after(std.time.seconds(3), .ClearNotice)
+            s.tell(.Done, "Cleared the cache")
         }
         .ShowCache => {
             if !cache.is_empty() {
@@ -227,12 +229,13 @@ priv fn step(
     s.notes.clear()
     if s.save {
         s.save = false
-        if !path.is_empty() && !oxblood.save_drafts(path, s.book) { s.notice = "Couldn't save your drafts to disk" }
+        if !path.is_empty() && !oxblood.save_drafts(path, s.book) { s.tell(.Bad, "Couldn't save your drafts to disk") }
     }
     if s.save_prefs {
         s.save_prefs = false
-        if !prefs.is_empty() && !oxblood.save_prefs(prefs, s.prefs) { s.notice = "Couldn't save your settings to disk" }
+        if !prefs.is_empty() && !oxblood.save_prefs(prefs, s.prefs) { s.tell(.Bad, "Couldn't save your settings to disk") }
     }
+    s.time_notice(mut cmds)
 }
 
 pub fn main() -> u8 {
@@ -264,7 +267,11 @@ pub fn main() -> u8 {
         if news >= 0 { s.mac_light = oxblood.Mac.light() == 1; s.notes_state = oxblood.NotesState.of(oxblood.Mac.notes()) }
         if !path.is_empty() { s.book = oxblood.load_drafts(if std.sys.Fs.exists(path) ?? false { path } else { oxblood.old_drafts_path() }) }
         let prefs = if shots.is_empty() { oxblood.prefs_path() } else { "" }
-        if !prefs.is_empty() { s.prefs = oxblood.load_prefs(prefs) }
+        if !prefs.is_empty() {
+            let before = std.sys.Fs.exists(prefs) ?? false
+            s.prefs = oxblood.load_prefs(prefs)
+            if s.can_install { s.greet(before) }
+        }
         // Only the size it opens at: the window resizes when this changes.
         let size = s.prefs.window()
         s.w = size.0

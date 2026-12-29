@@ -81,7 +81,7 @@ pub fn State.show_since(mut s: State, on: bool) {
     let .Some(from) = s.reviewed_at() else { return }
     let .Some(d) = s.detail.clone() else { return }
     if s.files_busy && s.files.is_empty() { return }
-    if !s.settle_box() { s.notice = REPLY_FIRST.clone(); return }
+    if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
     let j = compare_job(.Since, pr.repo, from, d.head)
     s.since = Since { on: true, got: Fetch { key: j.key.clone(), busy: true }, full: std.mem.take(mut s.files) }
     s.file = 0
