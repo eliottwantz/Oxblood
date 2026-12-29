@@ -170,7 +170,7 @@ priv fn content(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
         if s.shows_doc() { doc_view(s, p.doc, s.file_h(), false, mut v); return }
         if p.text.trim().is_empty() { blank(p.blob_got, "This file is empty", mut v); return }
         let w = std.num.min<f32>(s.code_w() - 56.0, 860.0)
-        middle(mut v, "read:$path", w, 0.0) { mut v => markdown_in(s, mut v, "md", p.prose, w, link_base(s, name, rev)) }
+        middle(mut v, "read:$path", w, 0.0) { mut v => markdown_in(s, mut v, p.prose, w, link_base(s, name, rev)) }
         return
     }
     blank(p.level_got, "", mut v)

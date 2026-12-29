@@ -370,7 +370,7 @@ priv fn release_pane(s: State, name: str, r: Release, latest: bool, mut v: ui.Vi
             say(mut v, "g", r.tag_name, 12.0, ui.FACE_MEDIUM, MUTED)
             say(mut v, "w", "by ${login_of(r.author)}, ${ago(s.now, r.published_at ?? r.created_at)}", 12.0, ui.FACE_REGULAR, FAINT)
         }
-        if !plain_body(r.body ?? "").is_empty() { markdown(s, mut v, "md", r.body ?? "", inner, name) }
+        if !plain_body(r.body ?? "").is_empty() { markdown(s, mut v, r.body ?? "", inner, name, .Here) }
         v.col("files", ui.Box { gap: 1.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
             say(mut v, "h", "Downloads", 13.0, ui.FACE_SEMIBOLD, TEXT)
             for k in 0..r.assets.len() {

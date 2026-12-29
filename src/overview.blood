@@ -37,7 +37,7 @@ priv fn read_me(s: State, base: LinkBase, w: f32, mut v: ui.View<Msg>) {
                 say(mut v, "t", "This repository has no README", 14.0, ui.FACE_MEDIUM, MUTED)
                 push(mut v, "code", "Browse the code", .Soft, true, code_at(name, base.rev, ""))
             }
-        } else { v.col("md", ui.Box { gap: 10.0 }) { mut v => markdown_in(s, mut v, "md", p.prose, w, base) } }
+        } else { v.col("md", ui.Box { gap: 10.0 }) { mut v => markdown_in(s, mut v, p.prose, w, base) } }
     }
 }
 

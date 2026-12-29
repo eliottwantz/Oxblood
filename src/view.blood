@@ -144,10 +144,18 @@ priv fn timeline(d: Detail) -> Vec<Event> {
     out
 }
 
+/// The room in the overview's cards: the page's, less its padding and their own.
+priv fn card_w(s: State) -> f32 { std.num.min<f32>(s.w - s.side_w() - 40.0, 860.0) - 32.0 }
+
+/// The open pull request's description, as it's drawn there.
+pub fn body_doc(s: State) -> Option<MarkDoc> {
+    let d = s.detail ?? return .None
+    .Some(MarkDoc { id: ui.key("root").child("app").child("main").child("over").child("all").child("w").child("desc"), text: d.body.clone(), width: card_w(s), kind: .Prose(Look { repo: s.pr_repo() }) })
+}
+
 priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
     let card = v.style(ui.Style { bg: .Some(rgb(v, PANEL)), border_w: 1.0, border: .Some(rgb(v, LINE)), radius: 10.0, pad: ui.Insets.xy(16.0, 14.0) })
-    // The cards' width, less the page's padding and their own.
-    let inner = std.num.min<f32>(s.w - s.side_w() - 40.0, 860.0) - 32.0
+    let inner = card_w(s)
     middle(mut v, "over", inner + 32.0, 14.0) { mut v =>
         v.col("desc", ui.Box { max_w: 860.0, gap: 10.0, style: card }) { mut v =>
             v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
@@ -161,7 +169,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                     symbol_button(mut v, "edit", "pencil", "Edit the description", true, .EditBody)
                 }
             }
-            if plain_body(d.body).is_empty() { say(mut v, "no", "No description", 13.0, ui.FACE_REGULAR, FAINT) } else { markdown(s, mut v, "md", d.body, inner, s.pr_repo()) }
+            if plain_body(d.body).is_empty() { say(mut v, "no", "No description", 13.0, ui.FACE_REGULAR, FAINT) } else { markdown(s, mut v, d.body, inner, s.pr_repo(), .Here) }
             reaction_row(mut v, Said { id: d.id.clone(), kind: .Body, reactions: d.reactions.clone() }, true)
         }
         if s.is_open() && s.reviewed_at() is .Some(_) {
@@ -210,7 +218,7 @@ priv fn overview(s: State, d: Detail, mut v: ui.View<Msg>) {
                     v.space()
                     menu_button(mut v, "more", "ellipsis", "More", .Said(events[i].said.clone()))
                 }
-                if !plain_body(events[i].said.body).is_empty() { markdown(s, mut v, "md", events[i].said.body, inner, s.pr_repo()) }
+                if !plain_body(events[i].said.body).is_empty() { markdown(s, mut v, events[i].said.body, inner, s.pr_repo(), .Said(events[i].said.clone())) }
                 reaction_row(mut v, events[i].said, true)
             }
             menu_on(mut v, .Said(events[i].said.clone()))

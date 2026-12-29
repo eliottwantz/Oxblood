@@ -1,0 +1,247 @@
+/// Selecting text in descriptions, comments and other Markdown with the mouse. What's selected is
+/// kept with where it's drawn, because only `main` can ask the window how wide text is.
+namespace oxblood
+
+pub enum MarkKind { Prose(Look), Note(Vec<str>) }
+
+/// A text on the page that can be selected, and all it takes to lay it out again.
+pub struct MarkDoc { pub id: ui.Id, pub text: str, pub width: f32, pub kind: MarkKind }
+
+/// A line of it as it's drawn. `gap` is what's between it and the next one when they're copied, and
+/// `end` is where its text ends, once that's needed.
+priv struct MarkLine { x: f32, y: f32, w: f32, h: f32, runs: Vec<Run>, ink: Print, gap: str, end: f32 = -1.0 }
+
+/// A place in it: a line, a byte of that, and how far along the line it's drawn.
+@derive(Copy) priv struct MarkPos { line: u64, at: u64, x: f32 }
+priv fn MarkPos.before(a: MarkPos, b: MarkPos) -> bool { a.line < b.line || (a.line == b.line && a.at < b.at) }
+
+/// The selection. `first` and `last` are around what was pressed on, a word or paragraph when it was
+/// more than one click, so stretching it keeps that whole.
+pub struct Mark {
+    pub id: ui.Id
+    pub text: str
+    pub width: f32
+    /// The page it's on.
+    pub here: Place
+    pub tab: u64
+    pub file: u64
+    priv lines: Vec<MarkLine>
+    priv from: MarkPos
+    priv to: MarkPos
+    priv first: MarkPos
+    priv last: MarkPos
+    clicks: u32
+    /// The mouse is still down.
+    pub held: bool = true
+}
+
+// ---- Where its lines are ----
+
+priv fn State.mark_lines(s: State, doc: MarkDoc, one: |str, ui.Font| -> f32) -> Vec<MarkLine> {
+    let out: Vec<MarkLine> = []
+    match doc.kind {
+        .Prose(look) => {
+            let y: f32 = 0.0
+            for b in lay_prose(s, doc.text, doc.width, look, one) {
+                if out.len() > 0 { let k = out.len() - 1; out[k].gap = if b.apart || b.lead is .Rule { "\n\n" } else { "\n" } }
+                y += b.top
+                for i in 0..b.cells.len() {
+                    let c = b.cells[i]
+                    if i > 0 && out.len() > 0 { let k = out.len() - 1; out[k].gap = "\t" }
+                    for t in c.items { out.push(MarkLine { x: c.x, y: y + t.y, w: c.w, h: t.h, runs: t.runs.clone(), ink: t.ink, gap: gap_after(t.runs) }) }
+                }
+                y += b.h
+            }
+        }
+        .Note(old) => {
+            let y: f32 = 0.0
+            for l in s.note_lines(doc.text, old) {
+                let signed = l.0.len() == 1 && l.0[0].sign != 0
+                let pic = l.0.len() == 1 && s.pic_of(l.0[0], .None) is .Some(_)
+                let runs: Vec<Run> = if pic { [] } else if signed { [Run { code: false, text: l.0[0].text.clone() }] } else { [pic_text(r) for r in l.0] }
+                out.push(MarkLine {
+                    x: if signed && l.0[0].sign != 'h' { SIGN_W } else { 0.0 }, y, w: doc.width, h: l.1, runs: move runs
+                    ink: if signed { signed_ink(l.0[0]) } else { Print {} }, gap: if signed { "\n" } else { gap_after(l.0) }
+                })
+                y += l.1
+            }
+        }
+    }
+    out
+}
+
+/// Lines that only the width broke are one again when they're copied.
+priv fn gap_after(l: Vec<Run>) -> str {
+    if l.is_empty() { return "\n" }
+    let r = l[l.len() - 1]
+    // Code gives up the space it was broken at.
+    if r.ends { "\n" } else if r.code { " " } else { "" }
+}
+
+priv fn MarkLine.text(l: MarkLine) -> str {
+    let out: str = ""
+    for r in l.runs { out.push(r.text) }
+    out
+}
+
+/// How far along the line a byte of it is.
+priv fn MarkLine.x_of(l: MarkLine, at: u64, one: |str, ui.Font| -> f32) -> f32 {
+    let x: f32 = 0.0
+    let left = at
+    for i in 0..l.runs.len() {
+        let r = l.runs[i]
+        let pad = if r.code { CODE_PAD } else { 0.0 }
+        // The end of code is after its background, and the start of it before.
+        if left == 0 { return x }
+        if left < r.text.len() { return x + pad + one(r.text[0..left].clone(), run_font(r, l.ink)) }
+        x += pad * 2.0 + one(r.text, run_font(r, l.ink))
+        left -= r.text.len()
+    }
+    x
+}
+
+/// The byte nearest to `x` points along the line.
+priv fn MarkLine.byte_near(l: MarkLine, x: f32, one: |str, ui.Font| -> f32) -> u64 {
+    let ends: Vec<u64> = [0]
+    let text = l.text()
+    let at: u64 = 0
+    while at < text.len() { at += std.text.decode_char(text, at).len; ends.push(at) }
+    let (lo, hi): (u64, u64) = (0, ends.len() - 1)
+    while lo < hi { let m = (lo + hi + 1) / 2; if l.x_of(ends[m], one) <= x { lo = m } else { hi = m - 1 } }
+    if lo + 1 < ends.len() { if l.x_of(ends[lo + 1], one) - x < x - l.x_of(ends[lo], one) { lo += 1 } }
+    ends[lo]
+}
+
+/// How far `a` is from being between two others.
+priv fn away(a: f32, from: f32, to: f32) -> f32 { if a < from { from - a } else if a >= to { a - to + 0.01 } else { 0.0 } }
+
+/// The place nearest to a point.
+priv fn mark_at(lines: Vec<MarkLine>, x: f32, y: f32, one: |str, ui.Font| -> f32) -> MarkPos {
+    let best: u64 = 0
+    let near: (f32, f32) = (1.0e9, 1.0e9)
+    for i in 0..lines.len() {
+        let l = lines[i]
+        let (dy, dx) = (away(y, l.y, l.y + l.h), away(x, l.x, l.x + l.w))
+        if dy < near.0 || (dy == near.0 && dx < near.1) { near = (dy, dx); best = i }
+    }
+    lines[best].place(best, lines[best].byte_near(x - lines[best].x, one), one)
+}
+
+priv fn MarkLine.place(l: MarkLine, line: u64, at: u64, one: |str, ui.Font| -> f32) -> MarkPos { MarkPos { line, at, x: l.x_of(at, one) } }
+
+/// What's around a place: the word after two clicks, or the paragraph after three.
+priv fn around(lines: Vec<MarkLine>, p: MarkPos, clicks: u32, one: |str, ui.Font| -> f32) -> (MarkPos, MarkPos) {
+    if clicks < 2 { return (p, p) }
+    if clicks == 2 { let w = word_at(lines[p.line].text(), p.at); return (lines[p.line].place(p.line, w.0, one), lines[p.line].place(p.line, w.1, one)) }
+    let (a, b) = (p.line, p.line)
+    while a > 0 && is_soft(lines[a - 1].gap) { a -= 1 }
+    while b + 1 < lines.len() && is_soft(lines[b].gap) { b += 1 }
+    (MarkPos { line: a, at: 0, x: 0.0 }, lines[b].place(b, lines[b].text().len(), one))
+}
+priv fn is_soft(gap: str) -> bool { gap.is_empty() || gap == " " }
+
+// ---- Selecting ----
+
+/// The mouse went down on a text. `one` measures a text in a font, as it is in the window.
+pub fn State.mark_down(mut s: State, doc: MarkDoc, at: (f32, f32), clicks: u32, extend: bool, one: |str, ui.Font| -> f32) {
+    s.sel = .None
+    s.grab = .None
+    if extend && s.is_marked(doc) {
+        if s.mark is .Some(m) { s.mark = .Some(Mark { held: true, clicks: 1, ..m.clone() }) }
+        s.mark_move(at, one)
+        return
+    }
+    let lines = s.mark_lines(doc, one)
+    if lines.is_empty() { s.mark = .None; return }
+    let p = mark_at(lines, at.0, at.1, one)
+    let (a, b) = around(lines, p, clicks, one)
+    s.mark = .Some(Mark { id: doc.id, text: doc.text.clone(), width: doc.width, here: s.here(), tab: s.tab, file: s.file, lines: move lines, from: a, to: b, first: a, last: b, clicks })
+    s.mark_ends(one)
+}
+
+/// It moved while it's down.
+pub fn State.mark_move(mut s: State, at: (f32, f32), one: |str, ui.Font| -> f32) {
+    let .Some(m) = s.mark.clone() else { return }
+    if !m.held { return }
+    let (a, b) = around(m.lines, mark_at(m.lines, at.0, at.1, one), m.clicks, one)
+    let back = a.before(m.first)
+    s.mark = .Some(Mark { from: if back { m.last } else { m.first }, to: if back { a } else { b }, ..m })
+    s.mark_ends(one)
+}
+
+pub fn State.mark_up(mut s: State) {
+    let .Some(m) = s.mark.clone() else { return }
+    s.mark = if m.is_empty() { .None } else { .Some(Mark { held: false, ..m }) }
+}
+
+/// All of the text that something is selected in.
+pub fn State.mark_all(mut s: State, one: |str, ui.Font| -> f32) {
+    let .Some(m) = s.mark.clone() else { return }
+    let n = m.lines.len() - 1
+    let from = MarkPos { line: 0, at: 0, x: 0.0 }
+    let to = m.lines[n].place(n, m.lines[n].text().len(), one)
+    s.mark = .Some(Mark { from, to, first: from, last: to, held: false, ..m })
+    s.mark_ends(one)
+}
+
+priv fn Mark.is_empty(m: Mark) -> bool { m.from.line == m.to.line && m.from.at == m.to.at }
+priv fn Mark.span(m: Mark) -> (MarkPos, MarkPos) { if m.to.before(m.from) { (m.to, m.from) } else { (m.from, m.to) } }
+
+/// Finds where the text ends on the selected lines.
+priv fn State.mark_ends(mut s: State, one: |str, ui.Font| -> f32) {
+    let .Some(m) = s.mark.clone() else { return }
+    let (lo, hi) = m.span()
+    for i in lo.line..hi.line { if m.lines[i].end < 0.0 { let e = m.lines[i].x_of(m.lines[i].text().len(), one); m.lines[i].end = e } }
+    s.mark = .Some(move m)
+}
+
+/// Text is selected in a description or comment.
+pub fn State.has_mark(s: State) -> bool { if s.mark is .Some(m) { !m.is_empty() } else { false } }
+
+pub fn State.is_marked(s: State, doc: MarkDoc) -> bool { if s.mark is .Some(m) { m.id == doc.id && m.width == doc.width && m.text == doc.text } else { false } }
+
+/// Lets go of it when its page is left.
+pub fn State.sync_mark(mut s: State) {
+    if s.mark is .Some(m) { if m.tab != s.tab || m.file != s.file || m.here != s.here() { s.mark = .None } }
+}
+
+pub fn State.marked_text(s: State) -> str {
+    let .Some(m) = s.mark else { return "" }
+    let (lo, hi) = m.span()
+    let out: str = ""
+    for i in lo.line..hi.line + 1 {
+        let t = m.lines[i].text()
+        out.push(t[if i == lo.line { lo.at } else { 0 }..if i == hi.line { hi.at } else { t.len() }])
+        if i < hi.line { out.push(m.lines[i].gap) }
+    }
+    out
+}
+
+// ---- Drawing ----
+
+/// The selected piece of a line, in points along it.
+pub fn State.lit_at(s: State, line: u64) -> Option<(f32, f32)> {
+    let .Some(m) = s.mark else { return .None }
+    let (lo, hi) = m.span()
+    if line < lo.line || line > hi.line || m.is_empty() { return .None }
+    let from = if line == lo.line { lo.x } else { 0.0 }
+    let to = if line == hi.line { hi.x } else { m.lines[line].end }
+    if to > from { .Some((from, to)) } else { .None }
+}
+
+/// Lets the mouse select in the text just drawn, whose links still open.
+pub fn mark_on(s: State, mut v: ui.View<Msg>, doc: MarkDoc, on: Spot) {
+    let held = s.mark is .Some(m) && m.held
+    let lists = on is .Row(_)
+    v.on_input { move ev =>
+        if asks_menu(ev) { return .Send(menu_msg(ev, on.clone())) }
+        match ev.kind {
+            .Down { button: .Left, clicks } => .Send(.MarkDown { doc: doc.clone(), at: (ev.x, ev.y), clicks, extend: ev.mods.shift })
+            .Move if held => .Send(.MarkMove(ev.x, ev.y))
+            .Up { .. } | .Cancel if held => .Send(.MarkUp)
+            // The diff has no other way to know.
+            .Wheel { dy, .. } if lists => .Send(.Wheel(dy))
+            _ => .Pass
+        }
+    }
+}

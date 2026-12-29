@@ -71,6 +71,7 @@ priv fn tour(step: u64, s: oxblood.State) -> Option<(Vec<oxblood.Msg>, str)> {
         // The first message of a check that's on a line, or an image.
         20 => .Some((hint_tour(s), "hint"))
         21 => .Some(([.Tab(0), .EditTitle(.Some("A clearer title"))], "title"))
+        22 => .Some((if oxblood.body_doc(s) is .Some(doc) { [.EditTitle(.None), .MarkDown { doc: doc.clone(), at: (60.0, 5.0), clicks: 1, extend: false }, .MarkMove(300.0, 330.0), .MarkUp] } else { [] }, "marked"))
         _ => .None
     }
 }
@@ -105,6 +106,12 @@ priv fn page_tour(step: u64, name: str, s: oxblood.State) -> Option<(Vec<oxblood
     }
 }
 
+/// How wide a text is in the window, the way `View.measure_text` asks for it.
+priv fn text_width(host: u64, text: str, font: ui.Font) -> f32 needs { ui.WindowHost } {
+    if host == 0 || text.is_empty() { return 0.0 }
+    ui.WindowHost.measure_text(host, std.bytes.of_str(text), font.effective_pt(), font.face.to_u64(), std.bytes.of_str(""))
+}
+
 /// One message: the parts of it that touch the clock, clipboard, `gh` or disk happen here, and the
 /// rest is `oxblood.update`. `path` is where drafts are kept, or empty to keep none.
 priv fn step(
@@ -137,6 +144,9 @@ priv fn step(
             s.notice = if ok { "Copied $what" } else { "Couldn't reach the clipboard" }
             cmds.after(std.time.seconds(3), .ClearNotice)
         }
+        .MarkDown { doc, at, clicks, extend } => s.mark_down(doc, at, clicks, extend) { t, f => text_width(host, t, f) }
+        .MarkMove(x, y) => s.mark_move((x, y)) { t, f => text_width(host, t, f) }
+        .SelectAll if s.has_mark() => s.mark_all() { t, f => text_width(host, t, f) }
         .CopyPicked => {
             let text = s.picked_text()
             if text.is_empty() { return }

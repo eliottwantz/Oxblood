@@ -205,14 +205,20 @@ priv fn signed(l: str, sign: u8, cols: u64) -> Vec<Vec<Run>> {
 }
 
 /// Draws one of the rows with a sign.
-pub fn signed_row(mut v: ui.View<Msg>, ix: u64, r: Run) {
-    if r.sign == 'h' { v.row_ix(ix, ui.Box { h: .Fixed(NOTE_LINE_H), align: .Center }) { mut v => say(mut v, "t", r.text, 11.5, ui.FACE_SEMIBOLD, FAINT) }; return }
+pub fn signed_row(mut v: ui.View<Msg>, ix: u64, r: Run, lit: Option<(f32, f32)>) {
+    let ink = signed_ink(r)
+    let line: Vec<Run> = [Run { code: false, text: r.text.clone() }]
+    if r.sign == 'h' { lit_line(mut v, ix, line, NOTE_LINE_H, ink, .None, lit); return }
     let add = r.sign == '+'
     v.row_ix(ix, ui.Box { h: .Fixed(NOTE_LINE_H), align: .Center, style: v.style(ui.Style { bg: .Some(rgb(v, if add { ADDED } else { GONE })), clip_children: true }) }) { mut v =>
-        v.text_box("s", if add { "+" } else { "−" }, .Fixed(20.0), .Hug, v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_MONO, .Center), color: .Some(rgb(v, if add { GREEN } else { RED })) }))
-        say(mut v, "t", r.text, 12.0, ui.FACE_MONO, TEXT)
+        v.text_box("s", if add { "+" } else { "−" }, .Fixed(SIGN_W), .Hug, v.style(ui.Style { font: ui.Font.aligned(12.0, ui.FACE_MONO, .Center), color: .Some(rgb(v, if add { GREEN } else { RED })) }))
+        lit_line(mut v, 0, line, NOTE_LINE_H, ink, .None, lit)
     }
 }
+
+/// The room a sign takes in front of its line.
+pub const SIGN_W: f32 = 20.0
+pub fn signed_ink(r: Run) -> Print { if r.sign == 'h' { Print { size: 11.5, face: ui.FACE_SEMIBOLD, color: FAINT } } else { Print { size: 12.0, face: ui.FACE_MONO } } }
 
 // ---- Drawing two columns ----
 

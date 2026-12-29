@@ -74,6 +74,7 @@ pub fn State.find_h(s: State) -> f32 { if s.find is .Some(_) { FIND_H } else { 0
 
 /// Drops what no longer fits the text on the page. Runs after every change.
 pub fn State.sync_text(mut s: State) {
+    s.sync_mark()
     if s.sel is .None && s.find is .None { return }
     let key = s.pane_key()
     if s.sel is .Some(x) { if x.of != key { s.sel = .None; s.grab = .None } }
@@ -334,6 +335,7 @@ pub fn word_at(text: str, at: u64) -> (u64, u64) {
 
 pub fn State.grab_text(mut s: State, row: u64, at: TextPos, clicks: u32, extend: bool) {
     let had = !s.picked().is_empty()
+    s.mark = .None
     let key = s.pane_key()
     if extend && had {
         if s.sel is .Some(x) { s.sel = .Some(Sel { of: key.clone(), from: x.from, to: at, side: x.side }) }
@@ -357,6 +359,7 @@ pub fn State.stretch(mut s: State, to: TextPos, by: f32) {
 }
 
 pub fn State.select_all(mut s: State) {
+    s.mark = .None
     let n = s.pane_len()
     if n == 0 { return }
     let side: Option<Side> = if s.pane() is .Diff && s.is_split() { .Some(.Right) } else { .None }
@@ -395,7 +398,7 @@ priv fn State.picked(s: State) -> Vec<u64> {
 }
 
 /// Something is selected that can be copied.
-pub fn State.has_picked(s: State) -> bool { if s.sel is .Some(x) { x.from != x.to && x.of == s.pane_key() } else { false } }
+pub fn State.has_picked(s: State) -> bool { s.has_mark() || if s.sel is .Some(x) { x.from != x.to && x.of == s.pane_key() } else { false } }
 
 /// The byte of a line as it is in the file, from the byte of the one drawn, which has its tabs expanded.
 pub fn raw_at(raw: str, at: u64) -> u64 {
@@ -412,6 +415,7 @@ pub fn raw_at(raw: str, at: u64) -> u64 {
 
 /// The selected text, as it is in the file.
 pub fn State.picked_text(s: State) -> str {
+    if s.has_mark() { return s.marked_text() }
     let lines = s.picked()
     if lines.is_empty() || !s.has_picked() { return "" }
     let raw: Vec<str> = match s.pane() {

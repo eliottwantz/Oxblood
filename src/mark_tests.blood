@@ -1,0 +1,107 @@
+/// Selecting text in descriptions and comments. Every character is 10 points wide here.
+namespace oxblood
+
+priv fn ten(t: str) -> f32 { t.len().to_f32() * 10.0 }
+priv fn doc_of(text: str, width: f32) -> MarkDoc { MarkDoc { id: ui.key("d"), text: text.clone(), width, kind: .Prose(Look { repo: "o/r" }) } }
+
+/// What dragging between two points of `text` selects.
+priv fn drag_over(text: str, from: (f32, f32), to: (f32, f32)) -> str {
+    let s = opened("me")
+    s.mark_down(doc_of(text, 200.0), from, 1, false) { t, _f => ten(t) }
+    s.mark_move(to) { t, _f => ten(t) }
+    s.mark_up()
+    s.marked_text()
+}
+
+test "dragging over a description selects its text, and what the width broke is one line again" {
+    // 20 characters fit, so this is two lines of 16.25 points.
+    let text = "one two three four five six"
+    assert drag_over(text, (41.0, 5.0), (72.0, 5.0)) == "two"
+    assert drag_over(text, (72.0, 5.0), (41.0, 5.0)) == "two"
+    assert drag_over(text, (0.0, 5.0), (900.0, 900.0)) == text
+    // Paragraphs, a list and a table keep apart.
+    assert drag_over("ab\n\n- cd\n- ef\n\n|x|y|\n|-|-|\n|1|2|", (-5.0, -5.0), (900.0, 900.0)) == "ab\n\ncd\nef\n\nx\ty\n1\t2"
+    assert drag_over("**bold** and `code` [link](https://x.y)", (0.0, 5.0), (900.0, 900.0)) == "bold and code link"
+    assert drag_over("```\nlet a\n  b\n```", (-9.0, -9.0), (900.0, 900.0)) == "let a\n  b"
+    // A click selects nothing.
+    assert drag_over(text, (41.0, 5.0), (41.0, 5.0)) == ""
+}
+
+test "two clicks select a word, three a paragraph, and shift or select all goes on from there" {
+    let s = opened("me")
+    let doc = doc_of("one two three four five six\n\nnext", 200.0)
+    s.mark_down(doc, (55.0, 5.0), 2, false) { t, _f => ten(t) }
+    assert s.marked_text() == "two" && s.lit_at(0) == .Some((40.0, 70.0)) && s.lit_at(1) is .None
+    s.mark_move((5.0, 5.0)) { t, _f => ten(t) }
+    assert s.marked_text() == "one two"
+    s.mark_up()
+    s.mark_down(doc, (5.0, 20.0), 3, false) { t, _f => ten(t) }
+    s.mark_up()
+    assert s.marked_text() == "one two three four five six" && s.has_picked() && s.picked_text() == s.marked_text()
+    s.mark_down(doc, (5.0, 60.0), 1, false) { t, _f => ten(t) }
+    s.mark_up()
+    assert !s.has_mark()
+    s.mark_down(doc, (0.0, 5.0), 2, false) { t, _f => ten(t) }
+    s.mark_up()
+    s.mark_down(doc, (130.0, 5.0), 1, true) { t, _f => ten(t) }
+    s.mark_up()
+    assert s.marked_text() == "one two three"
+    s.mark_all() { t, _f => ten(t) }
+    assert s.marked_text() == "one two three four five six\n\nnext"
+    // It's offered while it's there, and leaving the page lets go of it.
+    assert find_cmd(s.commands(), "Copy selected text") is .CopyPicked
+    assert labels(s.menu_items(.Here)).contains("Copy")
+    go(mut s, [.Tab(1)])
+    assert !s.has_mark() && s.picked_text() == ""
+}
+
+test "a comment on a line can be selected, its suggested change too" {
+    let s = opened("me")
+    let doc = MarkDoc { id: ui.key("n"), text: "Try\n\n```suggestion\nnew it\n```", width: 300.0, kind: .Note(["old it"]) }
+    s.mark_down(doc, (0.0, 0.0), 1, false) { t, _f => ten(t) }
+    s.mark_move((900.0, 900.0)) { t, _f => ten(t) }
+    assert s.marked_text() == "Try\nSuggested change\nold it\nnew it"
+    // Another text, or this one once it's edited, isn't the one that's selected.
+    assert s.is_marked(doc) && !s.is_marked(MarkDoc { text: "Try", ..doc.clone() })
+}
+
+/// `update`, with the part of `main` that measures.
+priv fn on_marks(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .MarkDown { doc, at, clicks, extend } => s.mark_down(doc, at, clicks, extend) { t, _f => ten(t) }
+        .MarkMove(x, y) => s.mark_move((x, y)) { t, _f => ten(t) }
+        other => update(mut s, move other, mut cmds)
+    }
+    cmds
+}
+
+test "the mouse selects in a description all over the page, and its links still open" {
+    let s = writer()
+    s.tab = 0
+    if s.detail is .Some(d) { s.detail = .Some(Detail { body: "Read [this](https://github.com/o/r/pull/9)\n\nand all of the rest", ..d.clone() }) }
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    show(mut w, s)
+    // Look for the description, from under the tabs.
+    let found: f32 = 0.0
+    let x = s.side_w() + 240.0
+    let y = TOP_H + 80.0
+    while y < s.h && found == 0.0 {
+        w.input_with(mut s, .Down { x, y }, draw, on_marks)
+        if s.mark is .Some(m) { if m.text.starts_with("Read") { found = y } }
+        w.input_with(mut s, .Up { x, y }, draw, on_marks)
+        y += 4.0
+    }
+    assert found > 0.0
+    let far = s.w - 10.0
+    w.input_with(mut s, .Down { x, y: found }, draw, on_marks)
+    w.input_with(mut s, .Move { x: far, y: s.h - 1.0 }, draw, on_marks)
+    show(mut w, s)
+    w.input_with(mut s, .Up { x: far, y: s.h - 1.0 }, draw, on_marks)
+    assert s.marked_text().ends_with("and all of the rest") && s.mark is .Some(m) && !m.held
+    // The link is at the start of the first line, after "Read ".
+    let link = s.side_w() + 160.0
+    w.input_with(mut s, .Move { x: link, y: found }, draw, on_marks)
+    w.input_with(mut s, .Down { x: link, y: found }, draw, on_marks)
+    w.input_with(mut s, .Up { x: link, y: found }, draw, on_marks)
+    assert s.here() is .Pr(p) && p.number == 9
+}

@@ -176,7 +176,7 @@ priv fn thread_row(s: State, r: u64, t: Thread, mut v: ui.View<Msg>) {
                             small_menu(mut v, "smile", "face.smiling", "Add a reaction", .Smile(said_line(c)))
                             small_menu(mut v, "more", "ellipsis", "More", .Said(said_line(c)))
                         }
-                        note(s, plain_body(c.body), old, mut v)
+                        note(s, plain_body(c.body), old, .Row(r), mut v)
                         if reactions_h(c.reactions) > 0.0 { reaction_row(mut v, said_line(c), false) }
                     }
                 }
@@ -205,7 +205,7 @@ priv fn draft_row(s: State, r: u64, ix: u64, d: Draft, mut v: ui.View<Msg>) {
                 say(mut v, "n", "Not sent yet", 12.0, ui.FACE_SEMIBOLD, RED)
                 if d.start > 0 { say(mut v, "rng", "lines ${d.start}–${d.line}", 11.0, ui.FACE_REGULAR, FAINT) }
             }
-            note(s, d.body, s.draft_old(d), mut v)
+            note(s, d.body, s.draft_old(d), .Row(r), mut v)
             v.space()
             v.row("act", ui.Box { h: .Fixed(28.0), gap: 6.0, align: .Center }) { mut v =>
                 push(mut v, "ed", "Edit", .Soft, true, .EditDraft(ix))

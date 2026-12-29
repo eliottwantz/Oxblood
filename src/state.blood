@@ -142,6 +142,10 @@ pub enum Msg {
     /// A press on the text itself, `clicks` in a row, and a drag from there. `by` scrolls it too.
     Grab { row: u64, at: TextPos, clicks: u32, extend: bool }
     Stretch { to: TextPos, by: f32 }
+    /// The mouse on the text of a description or comment. Only `main` can say where that is.
+    MarkDown { doc: MarkDoc, at: (f32, f32), clicks: u32, extend: bool }
+    MarkMove(f32, f32)
+    MarkUp
     SelectAll
     CopyPicked
     /// Finds text in the open diff, file or log.
@@ -336,6 +340,8 @@ pub struct State {
     /// Selected text of the diff, file or log, and the press that selects it.
     pub sel: Option<Sel> = .None
     pub grab: Option<Grab> = .None
+    /// Selected text of a description or comment.
+    pub mark: Option<Mark> = .None
     pub find: Option<Find> = .None
 
     pub target: Option<Target> = .None
@@ -1280,6 +1286,8 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .SelectAll => s.select_all()
         // The clipboard is `main`'s.
         .CopyPicked => {}
+        .MarkDown { .. } | .MarkMove(_, _) => {}
+        .MarkUp => s.mark_up()
         .FindText => { s.open_find(); if s.find is .Some(_) { cmds.focus(find_id()) } }
         .FindQuery(q) => s.find_query(q)
         .FindStep { down } => s.find_step(down)

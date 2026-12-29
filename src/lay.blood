@@ -1,0 +1,172 @@
+/// Markdown laid out for a width: what's on each line and where it is. Drawing goes by this, and so
+/// does finding the text under the mouse.
+namespace oxblood
+
+/// The font and color of a line.
+@derive(Copy) pub struct Print { pub size: f32 = 13.0, pub face: u8 = ui.FACE_REGULAR, pub color: u32 = TEXT }
+
+/// A line of text, or a row of pictures. `y` is from the top of its block.
+pub struct Item { pub y: f32, pub h: f32, pub runs: Vec<Run> = [], pub pics: Vec<(Run, (f32, f32))> = [], pub ink: Print = Print {} }
+
+pub struct Cell { pub x: f32, pub w: f32, pub items: Vec<Item> = [] }
+
+/// What's in front of a block's text, or behind it.
+@derive(Copy, Eq) pub enum Lead { None, Dot { inset: f32 }, Tick { inset: f32, done: bool }, Bar, Rule, Back }
+
+/// A paragraph, a list's item, a table's row or a block of code. `top` is the room above it.
+pub struct Block { pub top: f32, pub h: f32 = 0.0, pub lead: Lead = .None, pub apart: bool = false, pub cells: Vec<Cell> = [] }
+
+/// How wide each character of a font is. A few hundred of these are measured instead of every word.
+priv struct Ruler { size: f32, face: u8, wide: Vec<f32> }
+
+/// How wide `text` is, a character at a time. `one` measures what no ruler has yet.
+priv fn wide(mut all: Vec<Ruler>, text: str, size: f32, face: u8, one: |str, ui.Font| -> f32) -> f32 {
+    let k: u64 = 0
+    while k < all.len() && !(all[k].size == size && all[k].face == face) { k += 1 }
+    if k == all.len() { all.push(Ruler { size, face, wide: Vec.filled(128, -1.0) }) }
+    let w: f32 = 0.0
+    let at: u64 = 0
+    while at < text.len() {
+        let c = text.byte(at)
+        if c < 128 {
+            if all[k].wide[c.to_u64()] < 0.0 { all[k].wide[c.to_u64()] = if c < 32 { 0.0 } else { one(text[at..at + 1].clone(), ui.Font.sized(size, face)) } }
+            w += all[k].wide[c.to_u64()]
+            at += 1
+        } else {
+            let d = std.text.decode_char(text, at)
+            w += one(text[at..at + d.len].clone(), ui.Font.sized(size, face))
+            at += d.len
+        }
+    }
+    w
+}
+
+/// The font a run is drawn in on a line of `ink`.
+pub fn run_font(r: Run, ink: Print) -> ui.Font { if r.code { ui.Font.sized(ink.size - 1.0, ui.FACE_MONO) } else { ui.Font.sized(ink.size, if r.bold { ui.FACE_SEMIBOLD } else { ink.face }) } }
+
+/// Puts runs under each other from `y`, and says where they end.
+priv fn lines_in(mut to: Vec<Item>, mut all: Vec<Ruler>, runs: Vec<Run>, y: f32, w: f32, ink: Print, one: |str, ui.Font| -> f32) -> f32 {
+    let at = y
+    let h = ink.size * 1.25
+    let lines = flow(runs, w) { r => if r.code { wide(mut all, r.text, ink.size - 1.0, ui.FACE_MONO, one) } else { wide(mut all, r.text, ink.size, if r.bold { ui.FACE_SEMIBOLD } else { ink.face }, one) } }
+    for l in lines { to.push(Item { y: at, h, runs: l.clone(), ink }); at += h }
+    at
+}
+
+/// Text from `mask_code` that fills `w` points. Text and pictures take turns, and pictures that fit
+/// beside each other share a row.
+priv fn cell(s: State, mut all: Vec<Ruler>, runs: Vec<Run>, place: (f32, f32), ink: Print, look: Look, one: |str, ui.Font| -> f32) -> (Cell, f32) {
+    let (x, w) = place
+    let items: Vec<Item> = []
+    let y: f32 = 0.0
+    let i: u64 = 0
+    while i < runs.len() {
+        let said: Vec<Run> = []
+        while i < runs.len() && s.pic_of(runs[i], look.base) is .None { said.push(pic_text(runs[i])); i += 1 }
+        let blank = true
+        for r in said { if !r.text.trim().is_empty() { blank = false } }
+        if !blank { y = lines_in(mut items, mut all, said, if y > 0.0 { y + PIC_GAP } else { y }, w, ink, one) }
+        let row: Vec<(Run, (f32, f32))> = []
+        let used: f32 = 0.0
+        let h: f32 = 0.0
+        while i < runs.len() {
+            if runs[i].pic.is_empty() && runs[i].text.trim().is_empty() { i += 1; continue }
+            let .Some(p) = s.pic_of(runs[i], look.base) else { break }
+            let size = pic_fit(p, runs[i].ask, w)
+            if row.len() > 0 && used + size.0 > w { break }
+            used += size.0 + PIC_GAP
+            h = std.num.max<f32>(h, size.1)
+            row.push((runs[i].clone(), size))
+            i += 1
+        }
+        if row.len() > 0 {
+            if y > 0.0 { y += PIC_GAP }
+            items.push(Item { y, h, pics: move row })
+            y += h
+        }
+    }
+    (Cell { x, w, items: move items }, y)
+}
+
+/// A light Markdown reading: headings, lists, quotes, links, bold, tables, code blocks and inline
+/// code. Anything else is text. `one` measures a text in a font.
+pub fn lay_prose(s: State, text: str, width: f32, look: Look, one: |str, ui.Font| -> f32) -> Vec<Block> {
+    let out: Vec<Block> = []
+    let all: Vec<Ruler> = []
+    let usual = Print { size: look.size, face: look.face, color: look.color }
+    let code: Vec<str> = []
+    let fenced = false
+    let apart = false
+    for raw in plain_body(text).lines() {
+        let l = raw.trim()
+        let top: f32 = if out.is_empty() { 0.0 } else { 6.0 }
+        if l.starts_with("```") {
+            if fenced { out.push(code_lines(mut all, code, top, apart, width, one)); code = []; apart = false }
+            fenced = !fenced
+            continue
+        }
+        if fenced { code.push(expand_tabs(raw)); continue }
+        if l.is_empty() { apart = true; continue }
+        let (clean, codes) = mask_code(l)
+        // What the line is shows before its bold and links are read.
+        let i: u64 = 0
+        while i < clean.len() && clean.byte(i) == '#' { i += 1 }
+        let b = Block { top, apart }
+        apart = false
+        // `#12` starts a sentence, not a heading.
+        if i > 0 && i < 7 && clean[i..].starts_with(" ") {
+            let (c, h) = cell(s, mut all, rich_runs(clean[i..].trim(), codes, look.repo), (0.0, width), Print { size: if i == 1 { 20.0 } else if i == 2 { 16.5 } else { 14.5 }, face: ui.FACE_SEMIBOLD, color: usual.color }, look, one)
+            // Room above it says that it belongs to what follows.
+            if !out.is_empty() { b.top += 12.0 }
+            b.h = h + 2.0
+            b.cells = [move c]
+        } else if is_rule(l) {
+            b.lead = .Rule
+            b.h = 17.0
+        } else if clean.starts_with("- ") || clean.starts_with("* ") {
+            let inset: f32 = if raw.starts_with("  ") { 20.0 } else { 2.0 }
+            let what = clean[2..].clone()
+            let x = inset + 15.0
+            b.lead = .Dot { inset }
+            if task_of(clean[2..]) is .Some((done, t)) { what = t.clone(); b.lead = .Tick { inset, done }; x = inset + 23.0 }
+            let (c, h) = cell(s, mut all, rich_runs(what, codes, look.repo), (x, width - x - 1.0), usual, look, one)
+            b.h = std.num.max<f32>(h, 16.0)
+            b.cells = [move c]
+        } else if clean.starts_with("|") {
+            if l.replace("|", "").replace("-", "").replace(":", "").trim().is_empty() { b.lead = .Rule; b.h = 1.0 } else {
+                let inner: str = if clean.len() > 1 && clean.ends_with("|") { clean[1..clean.len() - 1].clone() } else { clean[1..].clone() }
+                // In a table, even code has to escape its pipes.
+                let shown: Vec<str> = [c.replace("\\|", "|") for c in codes]
+                let cells: Vec<str> = [c.trim() for c in inner.split("|")]
+                let n = cells.len().to_f32()
+                let w = (width - 14.0 * (n - 1.0)) / n
+                for k in 0..cells.len() {
+                    let (c, h) = cell(s, mut all, rich_runs(cells[k], shown, look.repo), (k.to_f32() * (w + 14.0), w), Print { size: 12.5, ..usual }, look, one)
+                    b.h = std.num.max<f32>(b.h, h)
+                    b.cells.push(move c)
+                }
+            }
+        } else if clean.starts_with(">") {
+            b.lead = .Bar
+            let what = clean[1..].trim()
+            let name = callout(what)
+            let (c, h) = cell(s, mut all, rich_runs(name ?? what, codes, look.repo), (13.0, width - 13.0), if name is .Some(_) { Print { face: ui.FACE_SEMIBOLD } } else { Print { color: MUTED, ..usual } }, look, one)
+            b.h = std.num.max<f32>(h, 16.0)
+            b.cells = [move c]
+        } else {
+            let (c, h) = cell(s, mut all, rich_runs(clean, codes, look.repo), (0.0, width), usual, look, one)
+            b.h = h
+            b.cells = [move c]
+        }
+        out.push(move b)
+    }
+    if code.len() > 0 { out.push(code_lines(mut all, code, if out.is_empty() { 0.0 } else { 6.0 }, apart, width, one)) }
+    out
+}
+
+priv fn code_lines(mut all: Vec<Ruler>, code: Vec<str>, top: f32, apart: bool, width: f32, one: |str, ui.Font| -> f32) -> Block {
+    let items: Vec<Item> = []
+    let y: f32 = 10.0
+    for l in code { y = lines_in(mut items, mut all, [Run { code: false, text: l.clone() }], y, width - 24.0, Print { size: 12.0, face: ui.FACE_MONO }, one) }
+    Block { top, h: y + 10.0, lead: .Back, apart, cells: [Cell { x: 12.0, w: width - 24.0, items: move items }] }
+}

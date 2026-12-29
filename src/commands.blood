@@ -199,8 +199,8 @@ pub fn State.commands(s: State) -> Vec<Cmd> {
     if !(pane is .None) {
         out.push(Cmd { label: if pane is .Log { "Find in this log" } else { "Find in this file" }, key: cmd('f'), msg: .FindText })
         out.push(Cmd { label: "Select all text", key: cmd('a'), msg: .SelectAll })
-        if s.has_picked() { out.push(Cmd { label: "Copy selected text", key: cmd('c'), msg: .CopyPicked }) }
-    }
+    } else if s.has_mark() { out.push(Cmd { label: "Select all text", key: cmd('a'), msg: .SelectAll }) }
+    if s.has_picked() { out.push(Cmd { label: "Copy selected text", key: cmd('c'), msg: .CopyPicked }) }
     if s.find is .Some(_) {
         // The comment box has its own use for these.
         let free = s.target is .None
@@ -409,7 +409,7 @@ pub fn State.menu_items(s: State, on: Spot) -> Vec<Cmd> {
             if s.can_attach() { out.push(Cmd { label: "Attach files…", key: cmd_shift('a'), msg: .ChooseFiles, gap: true }) }
         }
     }
-    if s.has_picked() && (on is .Row(_) || on is .DocLine_(_)) {
+    if s.has_mark() || (s.has_picked() && (on is .Row(_) || on is .DocLine_(_))) {
         let rest = std.mem.take(mut out)
         out.push(Cmd { label: "Copy", key: cmd('c'), msg: .CopyPicked })
         for i in 0..rest.len() { out.push(Cmd { gap: i == 0 || rest[i].gap, ..rest[i].clone() }) }

@@ -18,6 +18,8 @@ pub struct Run {
     pub ask: PicSize = PicSize {}
     /// A line of a suggested change: `+`, `-`, or `h` for what's written above it.
     pub sign: u8 = 0
+    /// The last of a line that the text itself ends here, not the width.
+    pub ends: bool = false
 }
 
 priv fn Run.like(a: Run, b: Run) -> bool { a.code == b.code && a.bold == b.bold && a.link == b.link && a.pic.is_empty() && b.pic.is_empty() }
@@ -298,8 +300,9 @@ pub fn flow(runs: Vec<Run>, width: f32, measure: |Run| -> f32) -> Vec<Vec<Run>> 
                 }
             }
         }
-        if ends { out.push(move line); line = []; used = 0.0 }
+        if ends { mark_end(mut line); out.push(move line); line = []; used = 0.0 }
     }
+    mark_end(mut line)
     out.push(move line)
     // Code that breaks at a space would show the space inside its background.
     for l in mut out {
@@ -308,6 +311,8 @@ pub fn flow(runs: Vec<Run>, width: f32, measure: |Run| -> f32) -> Vec<Vec<Run>> 
     }
     out
 }
+
+priv fn mark_end(mut line: Vec<Run>) { let n = line.len(); if n > 0 { line[n - 1].ends = true } }
 
 /// A comment's lines at 13 points, before the font is measured. Heights and drawing both use it.
 /// `repo` is the one a bare `#12` belongs to. A picture is a line of its own.
