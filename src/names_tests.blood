@@ -1,0 +1,57 @@
+namespace oxblood
+
+priv fn after(text: str) -> str { if Edit.of(text).naming() is .Some(n) { "${n.0} ${n.1}" } else { "no" } }
+
+test "a name is what follows an @ that starts a word" {
+    assert after("@") == "0 " && after("Hi @an") == "3 an" && after("(@a-b") == "1 a-b"
+    assert after("me@home") == "no" && after("`@x") == "no" && after("@ann ") == "no" && after("no") == "no" && after("src/@types") == "no"
+    let e = Edit.of("cc @an")
+    e.anchor = 0
+    assert e.naming() is .None
+}
+
+/// Writing a comment on a pull request by ann, in a repository with three more people.
+priv fn namer() -> State {
+    let s = State { viewer: "me", pr: .Some(PrRef { repo: "o/r", number: 7 }), place: .Repo { name: "o/r", tab: .Pulls, rev: "", path: "" }, target: .Some(.Talk), typing: true }
+    s.detail = .Some(Detail { author: .Some(Actor { login: "ann" }) })
+    s.people_got.key = people_job("o/r").key.clone()
+    s.people = [Person { login: "me" }, Person { login: "bob", name: .Some("Robert Angel") }, Person { login: "joanna" }, Person { login: "zed" }]
+    s
+}
+
+test "the list has those on the page first, and never you" {
+    let s = namer()
+    send(mut s, [.Type(.Insert("cc @"))])
+    assert [p.login.clone() for p in s.names()] == ["ann", "bob", "joanna", "zed"]
+    send(mut s, [.Type(.Insert("an"))])
+    // By login, by a word of the name, then anywhere in the login.
+    assert [p.login.clone() for p in s.names()] == ["ann", "bob", "joanna"]
+    send(mut s, [.NameStep { down: true }, .PickName(.None)])
+    assert s.box.text == "cc @bob " && s.box.caret == 8 && s.names().is_empty()
+    send(mut s, [.Type(.Undo)])
+    assert s.box.text == "cc @an"
+}
+
+test "the list closes with Esc, for that name alone, and stays away while you move" {
+    let s = namer()
+    send(mut s, [.Type(.Insert("@a")), .NoNames, .Type(.Insert("n"))])
+    assert s.names().is_empty()
+    send(mut s, [.Type(.Insert(" @z"))])
+    assert s.names().len() == 1
+    send(mut s, [.PickName(.Some("zed"))])
+    assert s.box.text == "@an @zed "
+    send(mut s, [.Type(.Left { extend: false })])
+    assert s.names().is_empty()
+    assert name_key(.Enter, ui.Mods { cmd: true }) is .None && name_key(.Tab, ui.Mods {}) is .Some(_)
+}
+
+test "in a large repository, GitHub is asked for those who aren't listed" {
+    let s = namer()
+    for i in 0..100u64 { s.people.push(Person { login: "user$i" }) }
+    send(mut s, [.Type(.Insert("@q"))])
+    assert asked(s, .FindFolk) == 0
+    send(mut s, [.Type(.Insert("u"))])
+    assert asked(s, .FindFolk) == 1
+    reply(mut s, .FindFolk, "{\"data\":{\"repo\":{\"people\":{\"nodes\":[{\"login\":\"quinn\",\"name\":null}]}}}}")
+    assert s.names().len() == 1 && s.names()[0].login == "quinn"
+}

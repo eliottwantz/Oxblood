@@ -280,3 +280,29 @@ test "each word that changed is marked, and not what lies between" {
     assert edit("say \"é\" to them", "say \"è\" to them all") == "é > è/ all"
     assert edit("one thing entirely", "nothing alike, at all here") == " > "
 }
+
+/// Everything that reads a description or comment.
+priv fn read_all(text: str) {
+    let body = plain_body(text)
+    let _ = lay_prose(State {}, body, 300.0, Look { repo: "o/r" }) { t, _ => t.len().to_f32() * 7.0 }
+    let _ = note_flow(text, 200.0, "o/r")
+    let (m, c) = mask_code(first_line(text))
+    let _ = rich_runs(m, c, "o/r")
+    let _ = join_wrapped(text)
+}
+
+test "a letter of several bytes can be anywhere in a text, and a text can end anywhere" {
+    let parts = [
+        "a <!-- bot: x --> b `<!-- c -->` <b>d</b> <img src=\"https://x.y/a.png\" width=\"20\"> e<br>f <!-- g"
+        "# T\nS\n===\nU\n---\n* one\n  - two\n1. n\n- [x] t\n> q\n> [!NOTE]\n> w"
+        "**b** *i* _u_ ~~s~~ [l](https://a.b) ![p](q.png \"=3x4\") [![b](c)](d) #5 o/r#6 @me :tada: \\* https://a.b/c."
+        "```rs\nlet a = 1\n```\n\n| a | b |\n|---|:-:|\n| `c` | d |\n\n[t][r] [u]\n\n[r]: https://a.b\n[u]: https://c.d \"e\""
+    ]
+    for p in parts {
+        for i in 0..p.len() + 1 {
+            for x in ["é", "🎉"] { read_all("${p[0..i]}$x${p[i..]}") }
+            read_all(p[0..i])
+        }
+    }
+    assert plain_body("🎉 é <!-- x --> done") == "🎉 é  done"
+}

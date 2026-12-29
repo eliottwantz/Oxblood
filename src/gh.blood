@@ -6,7 +6,7 @@ namespace oxblood
 @derive(Copy, Eq, Show)
 pub enum Call {
     Inbox, Search, Detail, Files, Submit, Reply, Resolve, Viewed, Open, Diff, Merge, Status
-    Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar, Picture, Folk, News, Commits, CommitInfo, CommitFiles, Update
+    Repos, Info, Tree, Level, Blob, Pulls, Runs, Workflows, Releases, Tags, Run, Jobs, Log, RunAct, Avatar, Picture, Folk, FindFolk, News, Commits, CommitInfo, CommitFiles, Update
     PrCommits, Since, People, Talk, Ask, Compare, Blame, Watch, Upload, More, Drop, Retitle, Words, Sync, Prune, Labels, Behind, Plan, Create, Hints, Root, Whole
 }
 
@@ -281,6 +281,14 @@ priv const PEOPLE: str = "query($$owner: String!, $$name: String!) { repo: repos
 pub fn pr_commits_job(pr: PrRef, before: str) -> Job { read(graphql(.PrCommits, 0, PR_COMMITS.clone(), Vars { owner: pr.owner(), name: pr.name(), number: .Some(pr.number), after: before.clone() })) }
 
 /// Those who can be asked to review.
+priv const FIND_PEOPLE: str = "query($$owner: String!, $$name: String!, $$q: String!) { repo: repository(owner: $$owner, name: $$name) { people: mentionableUsers(first: 10, query: $$q) { nodes { login name } } } }"
+
+/// Those whose login or name has `q` in it, of everyone who can be mentioned.
+pub fn find_people_job(repo: str, q: str) -> Job {
+    let at = PrRef { repo: repo.clone(), number: 0 }
+    read(graphql(.FindFolk, 0, FIND_PEOPLE.clone(), Vars { owner: at.owner(), name: at.name(), q: q.clone() }))
+}
+
 pub fn people_job(repo: str) -> Job {
     let at = PrRef { repo: repo.clone(), number: 0 }
     read(graphql(.People, 0, PEOPLE.clone(), Vars { owner: at.owner(), name: at.name() }))

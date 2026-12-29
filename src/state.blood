@@ -199,6 +199,10 @@ pub enum Msg {
     Stash
     /// A text box gained or lost the keyboard.
     BoxFocus(bool)
+    /// In the list of names after an `@`: up or down, take one (or the marked one), or close it.
+    NameStep { down: bool }
+    PickName(Option<str>)
+    NoNames
     Paste
     Copy { cut: bool }
     SaveComment
@@ -430,6 +434,15 @@ pub struct State {
     pub pr_tabs: Map<str, u64> = Map.new()
     /// Those who can be asked to review.
     pub people_got: Fetch = Fetch {}
+    /// Whom GitHub found for the name you're typing.
+    pub found_people: Vec<Person> = []
+    pub found_got: Fetch = Fetch {}
+    /// You're typing, rather than moving through what's there, and which name's list you closed.
+    pub names_on: bool = false
+    pub names_off: Option<u64> = .None
+    pub name_at: u64 = 0
+    /// Where the focused text box is in the window.
+    pub box_rect: Option<ui.Rect> = .None
     pub people: Vec<Person> = []
 
     pub book: DraftBook = DraftBook {}
@@ -774,7 +787,7 @@ priv fn without_notes(s: str) -> str {
     let (from, at): (u64, u64) = (0, 0)
     while at < s.len() {
         if s.byte(at) == '`' { at = code_end(s, at); continue }
-        if !s[at..].starts_with("<!--") { at += 1; continue }
+        if s.byte(at) != '<' || !s[at..].starts_with("<!--") { at += 1; continue }
         out.push(s[from..at])
         at = std.num.min((s.find_from("-->", at) ?? s.len()) + 3, s.len())
         from = at
@@ -910,12 +923,13 @@ pub fn drop_tags(s: str) -> str {
 }
 
 /// Where the caret of the focused text box is in the window, for the input method's popup.
-/// The review panel's height varies, so there it's a close guess.
+/// Until the box has been drawn once, it's a close guess.
 pub fn State.caret_at(s: State) -> Option<(f32, f32)> {
     if !s.typing || (!s.in_summary() && s.target is .None) { return .None }
     let (e, cols, shown, x, y) = if s.in_summary() { (s.summary.clone(), SUMMARY_COLS, s.summary_rows(), s.w / 2.0 - 250.0, s.h / 2.0 - 130.0) } else {
         (s.box.clone(), s.box_cols(), DOCK_ROWS, s.side_w() + (if s.is_below() { 0.0 } else { FILES_W }) + 26.0, s.h - s.edge() - DOCK_H + 46.0)
     }
+    let (x, y) = if s.box_rect is .Some(r) { (r.x + 10.0, r.y + 10.0) } else { (x, y) }
     let rows = e.rows(cols)
     let (row, col) = e.locate(rows, e.caret)
     .Some((x + col.to_f32() * MONO_W, y + e.view(rows, row, shown).1.to_f32() * 18.0))
@@ -1245,10 +1259,13 @@ pub fn search_id() -> ui.Id { ui.key("root").child("app").child("side").child("f
 pub fn picker_id() -> ui.Id { ui.key("root").child("picker").child("place").child("panel").child("top").child("q") }
 pub fn menu_id() -> ui.Id { ui.key("root").child("context").child("place").child("menu") }
 
-/// Gives the keyboard back to the text box that's open, if any.
-priv fn State.refocus(s: State, mut cmds: ui.Cmds<Msg>) {
-    cmds.focus(if s.reviewing { summary_id() } else if s.making is .Some(_) { making_box_id() } else if s.in_summary() { words_box_id() } else if s.is_below() { talk_id() } else if s.target is .Some(_) { box_id() } else { ui.Id.none() })
+/// The text box that's open, if any.
+pub fn State.box_at(s: State) -> ui.Id {
+    if s.reviewing { summary_id() } else if s.making is .Some(_) { making_box_id() } else if s.in_summary() { words_box_id() } else if s.is_below() { talk_id() } else if s.target is .Some(_) { box_id() } else { ui.Id.none() }
 }
+
+/// Gives it the keyboard back.
+priv fn State.refocus(s: State, mut cmds: ui.Cmds<Msg>) { cmds.focus(s.box_at()) }
 
 pub fn summary_id() -> ui.Id { ui.key("root").child("review").child("panel").child("box") }
 
@@ -1521,10 +1538,17 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 let cols = s.box_cols()
                 s.box.apply(op, cols)
             }
+            s.sync_names(op)
             s.stash_soon(mut cmds)
         }
         .Stash => s.stash()
         .BoxFocus(on) => s.typing = on
+        .NameStep { down } => {
+            let n = s.names().len()
+            if n > 0 { s.name_at = (s.name_at + if down { 1 } else { n - 1 }) % n }
+        }
+        .PickName(who) => { s.pick_name(who); s.stash_soon(mut cmds); s.refocus(mut cmds) }
+        .NoNames => if s.naming() is .Some(n) { s.names_off = .Some(n.0) }
         .Paste | .Copy { .. } => {}
         .SaveComment => {
             if !s.can_save_box() { return }

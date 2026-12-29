@@ -89,6 +89,7 @@ priv fn tour(step: u64, s: oxblood.State) -> Option<(Vec<oxblood.Msg>, str)> {
         26 => .Some(([.Updating(.Getting { got: 42, all: 100 }), .ClearNotice], "getting"))
         27 => .Some(([.Updating(.Failed { error: .Network { why: "The Internet connection appears to be offline, so the rest of the update has to wait" } }), .StartTalk], "failed"))
         28 => .Some(([.CancelComment, .Updating(.Ready { version: "9.0.0" })], "ready"))
+        29 => .Some(([.StartTalk, .Type(.Insert("Thanks! cc @"))], "names"))
         _ => .None
     }
 }
@@ -354,6 +355,8 @@ pub fn main() -> u8 {
                     let leased = r.take_slot(slot)
                     if move leased is .Some(lw) {
                         moved = sight.look(s.h) { id => lw.session.scene.rect_of(id) }
+                        let box: Option<ui.Rect> = if s.typing { lw.session.scene.rect_of(s.box_at()) } else { .None }
+                        if box != s.box_rect { s.box_rect = box; if s.names().len() > 0 { moved = true } }
                         r.restore_slot(slot, move lw)
                     }
                     if moved { r.invalidate(ui.app.MAIN) }

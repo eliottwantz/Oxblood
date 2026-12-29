@@ -77,6 +77,7 @@ pub fn text_box(s: State, mut v: ui.View<Msg>, key: str, label: str, hint: str, 
             }
         }
     }
+    let naming = s.names().len() > 0
     let tall: Vec<u64> = [e.lines_of(x) for x in rows]
     v.on_input { move ev =>
         let row = first
@@ -88,6 +89,7 @@ pub fn text_box(s: State, mut v: ui.View<Msg>, key: str, label: str, hint: str, 
             .Down { button: .Left, .. } => .Send(.Type(.Place { row, col, extend: ev.mods.shift }))
             .Text { text } => .Send(.Type(.Insert(text.clone())))
             .Composing { text, .. } => .Send(.Type(.Compose(text.clone())))
+            .Key { key: k, .. } if naming && name_key(k, ev.mods) is .Some(_) => match name_key(k, ev.mods) { .Some(m) => .Send(m), .None => .Pass }
             .Key { key: k, .. } => match edit_key(k, ev.mods) { .Some(m) => .Send(m), .None => .Pass }
             .Focus => .Send(.BoxFocus(true))
             .Blur => .Send(.BoxFocus(false))

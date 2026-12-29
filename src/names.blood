@@ -1,0 +1,147 @@
+/// The people to pick from while you type `@` and a part of a name in a text box.
+namespace oxblood
+
+const NAMES_MAX: u64 = 6
+const NAME_ROW_H: f32 = 30.0
+const NAMES_W: f32 = 270.0
+
+priv fn in_login(c: u8) -> bool { c == '-' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
+/// The name being typed at the caret: where its `@` is, and what follows it.
+pub fn Edit.naming(e: Edit) -> Option<(u64, str)> {
+    if e.caret != e.anchor || !e.composing.is_empty() { return .None }
+    let i = e.caret
+    while i > 0 && in_login(e.text.byte(i - 1)) { i -= 1 }
+    if i == 0 || e.text.byte(i - 1) != '@' { return .None }
+    let at = i - 1
+    // Not in an email address, a path or code.
+    if at > 0 { let c = e.text.byte(at - 1); if in_login(c) || c == '_' || c == '.' || c == '/' || c == '`' || c == '@' || c >= 128 { return .None } }
+    .Some((at, e.text[i..e.caret].clone()))
+}
+
+/// The text box you type in.
+pub fn State.open_edit(s: State) -> Option<Edit> {
+    if !s.typing { return .None }
+    if s.in_summary() { .Some(s.summary.clone()) } else if s.target is .Some(_) { .Some(s.box.clone()) } else { .None }
+}
+
+/// The name being typed, unless you closed its list or only moved through the text.
+pub fn State.naming(s: State) -> Option<(u64, str)> {
+    if !s.names_on || s.sending || s.merge_open || !(s.menu is .None) || !(s.picker is .None) { return .None }
+    let .Some(e) = s.open_edit() else { return .None }
+    let .Some(n) = e.naming() else { return .None }
+    if s.names_off == .Some(n.0) { return .None }
+    .Some((n.0, n.1.clone()))
+}
+
+/// How well someone matches: 0 for the start of their login, then of a word of their name, then anywhere. Empty text fits all.
+priv fn name_rank(p: Person, q: str) -> Option<u64> {
+    let (login, name, want) = (p.login.lower(), (p.name ?? "").lower(), q.lower())
+    if login.starts_with(want) { return .Some(0) }
+    for w in name.split(" ") { if w.starts_with(want) { return .Some(1) } }
+    if login.contains(want) { .Some(2) } else { .None }
+}
+
+/// Those on the page first, then others who can be mentioned. Not yourself.
+pub fn State.names(s: State) -> Vec<Person> {
+    let .Some((_, q)) = s.naming() else { return [] }
+    let all: Vec<Person> = []
+    let seen: Vec<str> = [s.viewer.clone(), "", "ghost"]
+    if s.detail is .Some(d) && s.making is .None {
+        let here: Vec<str> = [login_of(d.author)]
+        for t in d.threads.nodes { for c in t.comments.nodes { here.push(login_of(c.author)) } }
+        for c in d.comments.nodes { here.push(login_of(c.author)) }
+        for r in d.reviews.nodes { here.push(login_of(r.author)) }
+        for n in d.requests.nodes { if n.who is .Some(w) { here.push(w.login.clone()) } }
+        for a in d.assignees.nodes { here.push(a.login.clone()) }
+        for x in here {
+            if seen.contains(x) { continue }
+            seen.push(x.clone())
+            let name: Option<str> = .None
+            for p in s.people { if p.login == x { name = p.name.clone() } }
+            all.push(Person { login: x.clone(), name: move name })
+        }
+    }
+    for p in s.people { if !seen.contains(p.login) { seen.push(p.login.clone()); all.push(p.clone()) } }
+    for p in s.found_people { if !seen.contains(p.login) { seen.push(p.login.clone()); all.push(p.clone()) } }
+    let out: Vec<Person> = []
+    for r in 0..3u64 { for p in all { if out.len() < NAMES_MAX && name_rank(p, q) == .Some(r) { out.push(p.clone()) } } }
+    // Written in full, there's nothing left to pick.
+    if out.len() == 1 && out[0].login.lower() == q.lower() { return [] }
+    out
+}
+
+/// After what was typed: starts at the top again, and asks GitHub for those it lacks.
+pub fn State.sync_names(mut s: State, op: EditOp) {
+    s.names_on = op is .Insert(_) || op is .Backspace || op is .Compose(_)
+    s.name_at = 0
+    let .Some(e) = s.open_edit() else { return }
+    let .Some((at, q)) = e.naming() else { s.names_off = .None; return }
+    if s.names_off is .Some(x) && x != at { s.names_off = .None }
+    if s.naming() is .None { return }
+    let repo = s.here().repo()
+    if repo.is_empty() { return }
+    s.need_people(repo)
+    // Only the first 100 are listed, so in a large repository the rest have to be looked up.
+    if s.people.len() < 100 || q.len() < 2 || s.names().len() >= 3 { return }
+    let j = find_people_job(repo, q)
+    if s.found_got.key == j.key { return }
+    s.found_got = Fetch { key: j.key.clone(), busy: true }
+    s.ask(move j)
+}
+
+/// Puts the picked name in, or the one that's marked.
+pub fn State.pick_name(mut s: State, who: Option<str>) {
+    let .Some((at, _)) = s.naming() else { return }
+    let all = s.names()
+    let login = if who is .Some(w) { w.clone() } else if s.name_at < all.len() { all[s.name_at].login.clone() } else { return }
+    let cols = s.box_cols()
+    if s.in_summary() { if !s.summary_locked() { s.summary.swap(at, "@$login ", SUMMARY_COLS) } } else { s.box.swap(at, "@$login ", cols) }
+    s.names_on = false
+}
+
+/// Replaces what's between `from` and the caret.
+pub fn Edit.swap(mut e: Edit, from: u64, text: str, cols: u64) {
+    e.anchor = from
+    e.apply(.Insert(text.clone()), cols)
+}
+
+/// What a key does while the list is up.
+pub fn name_key(key: ui.KeyIn, m: ui.Mods) -> Option<Msg> {
+    if m.cmd || m.opt || m.ctrl || m.shift { return .None }
+    match key {
+        .Down => .Some(.NameStep { down: true })
+        .Up => .Some(.NameStep { down: false })
+        .Enter | .Tab => .Some(.PickName(.None))
+        .Escape => .Some(.NoNames)
+        _ => .None
+    }
+}
+
+pub fn names_view(s: State, mut v: ui.View<Msg>) {
+    let all = s.names()
+    if all.is_empty() { return }
+    let .Some((x, y)) = s.caret_at() else { return }
+    let h = all.len().to_f32() * NAME_ROW_H + 10.0
+    // Above the line, as the box is mostly at the window's foot.
+    let top = if y - h - 6.0 > TOP_H { y - h - 6.0 } else { y + 24.0 }
+    let left = std.num.max<f32>(8.0, std.num.min<f32>(x - 14.0, s.w - NAMES_W - 8.0))
+    v.col("names", ui.Box { h: .Fill, pad: ui.Insets { left, top }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        let look = v.style(ui.Style { overlay: true, bg: .Some(rgb(v, 0x1E1A22)), border_w: 1.0, border: .Some(rgb(v, 0x3A3440)), radius: 9.0, pad: ui.Insets.all(5.0), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.4 })
+        v.col("list", ui.Box { w: .Fixed(NAMES_W), h: .Fixed(h), style: look }) { mut v =>
+            for i in 0..all.len() {
+                let p = all[i]
+                let st = v.style(ui.Style { radius: 5.0, pad: ui.Insets.xy(8.0, 0.0), bg: .Some(if s.name_at == i { rgb(v, BLOOD).with_alpha(0.4) } else { ui.Color.clear() }), hover_bg: .Some(rgb(v, BLOOD).with_alpha(0.25)) })
+                v.row_ix(i, ui.Box { h: .Fixed(NAME_ROW_H), gap: 8.0, align: .Center, style: st }) { mut v =>
+                    face(s, mut v, "f", p.login, 18.0)
+                    let w = v.measure_text(p.login, ui.Font.sized(13.0, ui.FACE_MEDIUM))
+                    clipped(mut v, "l", p.login, NAMES_W - 60.0, 13.0, ui.FACE_MEDIUM, TEXT)
+                    if p.name is .Some(n) && w < NAMES_W - 110.0 { clipped(mut v, "n", n, NAMES_W - 70.0 - w, 12.0, ui.FACE_REGULAR, MUTED) }
+                }
+                v.describe_click_label("Mention ${p.login}")
+                // On the press: a click would come after the text box has lost the keyboard.
+                v.on_input { move ev => if ev.kind is .Down { button: .Left, .. } { .Send(.PickName(.Some(p.login.clone()))) } else { .Pass } }
+            }
+        }
+    }
+}

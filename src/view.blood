@@ -637,6 +637,7 @@ pub fn draw_in(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
         if s.titling is .Some(t) { title_panel(s, t, mut v) }
         if s.picker is .Some(p) { picker(s, p, mut v) }
         if s.menu is .Some(m) { context_menu(m, mut v) }
+        names_view(s, mut v)
         toasts(s, mut v)
         tip_view(s, mut v)
     }

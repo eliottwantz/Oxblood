@@ -83,6 +83,12 @@ pub fn State.take_people(mut s: State, a: Answer) {
     s.people = r.people.nodes.clone()
 }
 
+pub fn State.take_found_people(mut s: State, a: Answer) {
+    let got = std.json.decode<PeopleReply>(a.out) ?? PeopleReply {}
+    let .Some(PeopleData { repo: .Some(r) }) = got.data else { return }
+    s.found_people = r.people.nodes.clone()
+}
+
 /// Whom the picker offers to ask.
 pub fn State.people_picks(s: State, q: str) -> Vec<Cmd> {
     let author = if s.detail is .Some(d) { login_of(d.author) } else { "" }
