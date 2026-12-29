@@ -141,7 +141,7 @@ pub fn compare_page(s: State, mut seen: Sight, repo: str, mut v: ui.View<Msg>) {
     v.col("commit", ui.Box { h: .Fill }) { mut v =>
         repo_tabs(s, repo, .Commits, mut v)
         bar(mut v) { mut v =>
-            let room = std.num.max<f32>((s.w - s.side_w() - 720.0) / 2.0, 90.0)
+            let room = std.num.max<f32>((s.main_w() - 720.0) / 2.0, 90.0)
             say(mut v, "w1", "Changes from", 12.0, ui.FACE_REGULAR, FAINT)
             chooser(mut v, "from", "arrow.triangle.branch", if from.is_empty() { "…" } else { rev_label(from) }, room, .PickIn(.Base))
             say(mut v, "w2", "to", 12.0, ui.FACE_REGULAR, FAINT)

@@ -4,6 +4,8 @@ namespace oxblood
 
 pub const SIDE_W: f32 = 300.0
 pub const FILES_W: f32 = 264.0
+/// Between the page and the window's top, right and bottom, beside the sidebar. The page has a line around it.
+pub const GAP: f32 = 8.0
 /// The strip with the window's own close, minimize and zoom buttons, the page's title and what it
 /// can do; it also drags the window.
 pub const TOP_H: f32 = 52.0
@@ -660,12 +662,16 @@ pub fn State.viewed_count(s: State) -> u64 {
 /// The sidebar's width with its rule, or nothing while it's hidden.
 pub fn State.side_w(s: State) -> f32 { if s.prefs.side_hidden { 0.0 } else { SIDE_W } }
 
-pub fn State.diff_w(s: State) -> f32 { std.num.max<f32>(s.w - s.side_w() - FILES_W, 320.0) }
+/// What the page leaves free on the right and at the bottom: its line and the gap. It fills the window without the sidebar.
+pub fn State.edge(s: State) -> f32 { if s.prefs.side_hidden { 0.0 } else { GAP + 1.0 } }
+pub fn State.main_w(s: State) -> f32 { s.w - s.side_w() - s.edge() }
+
+pub fn State.diff_w(s: State) -> f32 { std.num.max<f32>(s.main_w() - FILES_W, 320.0) }
 
 pub fn State.diff_h(s: State) -> f32 {
     let dock = if s.target is .Some(_) { DOCK_H } else { 0.0 }
     let head = if s.in_commit() { TABS_H + 2.0 + s.commit_h() } else if s.in_compare() { TABS_H + 2.0 + BAR_H } else { HEAD_H }
-    std.num.max<f32>(s.h - TOP_H - head - BAR_H - dock - s.find_h(), 60.0)
+    std.num.max<f32>(s.h - s.edge() - TOP_H - head - BAR_H - dock - s.find_h(), 60.0)
 }
 
 /// The height of a line of code and the advance of its font, at the size you chose.
@@ -676,7 +682,7 @@ pub fn State.code_cols(s: State) -> u64 {
     if s.is_split() { return std.num.max<u64>(((s.half_w() - HALF_GUTTER - 8.0) / s.mono_w()).to_u64(), 20) }
     std.num.max<u64>(((s.diff_w() - GUTTER_W - 20.0) / s.mono_w()).to_u64(), 20)
 }
-pub fn State.box_cols(s: State) -> u64 { std.num.max<u64>((((if s.is_below() { s.w - s.side_w() } else { s.diff_w() }) - 56.0) / MONO_W).to_u64(), 20) }
+pub fn State.box_cols(s: State) -> u64 { std.num.max<u64>((((if s.is_below() { s.main_w() } else { s.diff_w() }) - 56.0) / MONO_W).to_u64(), 20) }
 pub fn State.note_w(s: State) -> f32 { std.num.min<f32>(s.diff_w() - 72.0, 720.0) }
 
 /// The diff row at `y` points below the top of the list.
@@ -766,7 +772,7 @@ pub fn drop_tags(s: str) -> str {
 pub fn State.caret_at(s: State) -> Option<(f32, f32)> {
     if !s.typing || (!s.in_summary() && s.target is .None) { return .None }
     let (e, cols, shown, x, y) = if s.in_summary() { (s.summary.clone(), SUMMARY_COLS, s.summary_rows(), s.w / 2.0 - 250.0, s.h / 2.0 - 130.0) } else {
-        (s.box.clone(), s.box_cols(), DOCK_ROWS, s.side_w() + (if s.is_below() { 0.0 } else { FILES_W }) + 26.0, s.h - DOCK_H + 46.0)
+        (s.box.clone(), s.box_cols(), DOCK_ROWS, s.side_w() + (if s.is_below() { 0.0 } else { FILES_W }) + 26.0, s.h - s.edge() - DOCK_H + 46.0)
     }
     let rows = e.rows(cols)
     let (row, col) = e.locate(rows, e.caret)

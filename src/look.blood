@@ -4,6 +4,8 @@ namespace oxblood
 // Colors are named by what they are in a dark window. `rgb` in `theme.blood` gives the light one's.
 pub const BG: u32 = 0x100E11
 pub const PANEL: u32 = 0x17141A
+/// Behind the sidebar and around the page.
+pub const SIDE: u32 = 0x0A080B
 pub const RAISED: u32 = 0x211D25
 pub const LINE: u32 = 0x2C2731
 pub const TEXT: u32 = 0xECE7EB

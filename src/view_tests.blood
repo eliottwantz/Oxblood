@@ -170,7 +170,7 @@ test "⌘B hides the sidebar and gives the page its room, even while you write a
     let (wide, cols) = (s.diff_w(), s.code_cols())
     w.input_with(mut s, .Key { key: .Char { ch: 'b' }, mods: ui.Mods { cmd: true } }, draw, on)
     show(mut w, s)
-    assert s.prefs.side_hidden && s.save_prefs && s.diff_w() == wide + SIDE_W && s.code_cols() > cols
+    assert s.prefs.side_hidden && s.save_prefs && s.diff_w() == wide + SIDE_W + GAP + 1.0 && s.code_cols() > cols
 
     // What's drawn moved with it: the diff's fourth row opens the comment box.
     click(mut w, mut s, FILES_W + 200.0, TOP_H + HEAD_H + 1.0 + BAR_H + 28.0 + ROW_H * 2.5)

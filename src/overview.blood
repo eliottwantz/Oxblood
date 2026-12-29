@@ -6,7 +6,7 @@ const READ_MAX: f32 = 860.0
 pub fn overview_tab(s: State, mut seen: Sight, name: str, rev: str, mut v: ui.View<Msg>) {
     let p = s.page
     if p.info is .None { blank(p.got, "Nothing here", mut v); return }
-    let room = s.w - s.side_w()
+    let room = s.main_w()
     let side: f32 = if room >= 960.0 { 320.0 } else { 260.0 }
     v.row("body", ui.Box { h: .Fill }) { mut v =>
         v.col("read", ui.Box { h: .Fill }) { mut v =>

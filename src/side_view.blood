@@ -26,7 +26,7 @@ pub fn repo_name(mut v: ui.View<Msg>, key: str, full: str, room: f32, size: f32,
 priv fn repo_row(s: State, i: u64, name: str, note: str, mut v: ui.View<Msg>) {
     // An open pull request has its own row.
     let on = !(s.here() is .Pr(_)) && s.here().repo() == name
-    let st = ui.Style { pad: ui.Insets.xy(16.0, 6.0), bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.28) } else { rgb(v, RAISED) }) }
+    let st = ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 7.0, bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.28) } else { rgb(v, RAISED) }) }
     v.row_ix(i, ui.Box { gap: 8.0, align: .Center, style: v.style(st) }) { mut v =>
         v.on_click(.Go(s.repo_start(name)))
         v.system_symbol("s", "book.closed", 15.0, 11.5, 1, .Color { color: rgb(v, FAINT) })
@@ -58,11 +58,13 @@ priv fn section(s: State, ix: u64, slot: Slot, sec: Section, mut v: ui.View<Msg>
         if sec.items.is_empty() {
             v.row("e", ui.Box { pad: ui.Insets.xy(16.0, 2.0) }) { mut v => say(mut v, "t", sec.empty, 12.0, ui.FACE_REGULAR, FAINT) }
         }
-        v.col("items", ui.Box {}) { mut v => for i in 0..sec.items.len() { brief_row(s, i, sec.items[i], mut v) } }
+        v.col("items", ui.Box { pad: SIDE_PAD }) { mut v => for i in 0..sec.items.len() { brief_row(s, i, sec.items[i], mut v) } }
     }
 }
 
 const RECENT: u64 = 8
+/// Between a row's background and the edges of the sidebar.
+const SIDE_PAD: ui.Insets = ui.Insets { left: 8.0, right: 8.0 }
 
 priv fn side_slot(s: State, ix: u64, slot: Slot, mut v: ui.View<Msg>) {
     let at: Option<u64> = match slot.id { "requested" => .Some(0), "mine" => .Some(1), "reviewed" => .Some(2), _ => .None }
@@ -72,7 +74,7 @@ priv fn side_slot(s: State, ix: u64, slot: Slot, mut v: ui.View<Msg>) {
         v.col_ix(ix, ui.Box { pad: ui.Insets { bottom: 14.0 } }) { mut v =>
             heading(ix, slot, slot_title(slot.id), 0, mut v)
             if slot.folded { return }
-            v.col("items", ui.Box {}) { mut v => for i in 0..s.prefs.pinned.len() { repo_row(s, i, s.prefs.pinned[i], "", mut v) } }
+            v.col("items", ui.Box { pad: SIDE_PAD }) { mut v => for i in 0..s.prefs.pinned.len() { repo_row(s, i, s.prefs.pinned[i], "", mut v) } }
         }
         return
     }
@@ -82,7 +84,7 @@ priv fn side_slot(s: State, ix: u64, slot: Slot, mut v: ui.View<Msg>) {
         if !s.repos.got.error.is_empty() && s.repos.list.is_empty() && s.trouble is .None {
             v.row("e", ui.Box { pad: ui.Insets.xy(16.0, 2.0) }) { mut v => para(mut v, "t", s.repos.got.error, 12.0, ui.FACE_REGULAR, RED) }
         }
-        v.col("items", ui.Box {}) { mut v =>
+        v.col("items", ui.Box { pad: SIDE_PAD }) { mut v =>
             let n: u64 = 0
             for r in s.repos.list {
                 if n >= RECENT { break }
@@ -91,16 +93,18 @@ priv fn side_slot(s: State, ix: u64, slot: Slot, mut v: ui.View<Msg>) {
                 n += 1
             }
         }
-        let st = v.style(ui.Style { pad: ui.Insets.xy(16.0, 6.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)) })
-        v.row("all", ui.Box { style: st }) { mut v =>
-            v.on_click(.Go(.Home))
-            say(mut v, "t", if s.repos.total > 0 { "All ${s.repos.total} repositories" } else { "All repositories" }, 12.0, ui.FACE_REGULAR, MUTED)
+        let st = v.style(ui.Style { pad: ui.Insets.xy(8.0, 6.0), radius: 7.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)) })
+        v.col("more", ui.Box { pad: SIDE_PAD }) { mut v =>
+            v.row("all", ui.Box { style: st }) { mut v =>
+                v.on_click(.Go(.Home))
+                say(mut v, "t", if s.repos.total > 0 { "All ${s.repos.total} repositories" } else { "All repositories" }, 12.0, ui.FACE_REGULAR, MUTED)
+            }
         }
     }
 }
 
 pub fn sidebar(s: State, mut v: ui.View<Msg>) {
-    v.col("side", ui.Box { w: .Fixed(SIDE_W - 1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)) }) }) { mut v =>
+    v.col("side", ui.Box { w: .Fixed(SIDE_W - 1.0), h: .Fill, pad: ui.Insets { top: TOP_H - GAP }, style: v.style(ui.Style { bg: .Some(rgb(v, SIDE)) }) }) { mut v =>
         v.col("find", ui.Box { pad: ui.Insets { left: 12.0, right: 12.0, top: 4.0, bottom: 10.0 } }) { mut v =>
             let fs = v.style(ui.Style { bg: .Some(rgb(v, BG)), border_w: 1.0, border: .Some(rgb(v, LINE)), radius: 7.0, color: .Some(rgb(v, TEXT)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
             v.field("q", "Find pull requests, or owner/repo", s.query, ui.FieldSpec { h: .Fixed(32.0), style: fs }) { move q => .Query(move q) }

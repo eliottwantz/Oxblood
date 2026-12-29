@@ -25,7 +25,7 @@ pub fn rev_chooser(s: State, rev: str, room: f32, mut v: ui.View<Msg>) {
 /// The tree on its own, with the last commit of everything in it. Folders open in place.
 priv fn wide_tree(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>) {
     let p = s.page
-    let w = s.w - s.side_w()
+    let w = s.main_w()
     v.col("wide", ui.Box { h: .Fill }) { mut v =>
         bar(mut v) { mut v =>
             rev_chooser(s, rev, 220.0, mut v)

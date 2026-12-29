@@ -69,7 +69,7 @@ priv fn update_about(s: State) -> str {
 pub fn settings_page(s: State, mut v: ui.View<Msg>) {
     let p = s.prefs
     rule(mut v, "hr")
-    middle(mut v, "settings", std.num.min<f32>(s.w - s.side_w() - 56.0, SET_W), 22.0) { mut v =>
+    middle(mut v, "settings", std.num.min<f32>(s.main_w() - 56.0, SET_W), 22.0) { mut v =>
         group(mut v, "general", "General") { mut v =>
             setting(mut v, "start", "Open the app on", "") { mut v => choices(mut v, [("All repositories", !p.resume, .Pref(.Resume(false))), ("Where you left off", p.resume, .Pref(.Resume(true)))]) }
             rule(mut v, "r8")
