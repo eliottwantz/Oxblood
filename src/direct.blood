@@ -1,0 +1,170 @@
+/// Reads that skip `gh`: they go straight to GitHub, over connections that stay open, which takes
+/// less than half the time. `gh` still owns sign-in and makes every change.
+///
+/// The token is borrowed from `gh auth token` and handed to `mac/oxblood_net.m`, which keeps it in
+/// memory and sends it only to GitHub. It's never saved, shown or put in an error.
+namespace oxblood
+
+/// The requests a worker makes, in `mac/oxblood_net.m`.
+pub shareable extern service Net {
+    fn has_token() -> u32 = "ox_has_token"
+    fn set_token(token: [u8]) = "ox_set_token"
+    fn send(url: [u8], accept: [u8], body: [u8], signed: u32) -> u64 = "ox_send"
+    fn status(reply: u64) -> u32 = "ox_status"
+    fn size(reply: u64) -> u64 = "ox_size"
+    fn read(reply: u64, mut out: [u8]) = "ox_read"
+    fn link(reply: u64, mut out: [u8]) -> u64 = "ox_link"
+    fn done(reply: u64) = "ox_done"
+}
+
+const API: str = "https://api.github.com/"
+/// What `Net.status` says when no answer came.
+const LOST: u32 = 0
+const TOO_LATE: u32 = 1
+
+/// One request. An empty `body` makes it a GET.
+@derive(Eq, Show)
+pub struct Ask { pub url: str, pub accept: str = "", pub body: str = "", pub all_pages: bool = false }
+
+/// The request a job makes, or `None` when it's for `gh`: a change, or anything this doesn't know.
+pub fn ask_of(job: Job) -> Option<Ask> {
+    if job.program != "gh" || job.args.is_empty() || job.args[0] != "api" { return .None }
+    let a = Ask { url: "" }
+    let i: u64 = 1
+    while i < job.args.len() {
+        let x = job.args[i].clone()
+        let next: str = if i + 1 < job.args.len() { job.args[i + 1].clone() } else { "" }
+        if x == "--paginate" { a.all_pages = true; i += 1; continue }
+        if x == "-H" && next.starts_with("Accept: ") { a.accept = next[8..].clone(); i += 2; continue }
+        // `shape` does what these ask of `gh`.
+        if x == "-q" && has_shape(job.call) { i += 2; continue }
+        if x == "--input" && next == "-" { a.body = job.stdin.clone(); i += 2; continue }
+        if x.starts_with("-") || !a.url.is_empty() { return .None }
+        a.url = if x.contains("://") { x.clone() } else { "$API$x" }
+        i += 1
+    }
+    if a.url.is_empty() { return .None }
+    // Everything with a body changes something, except a GraphQL query.
+    let query = a.url == "${API}graphql" && a.body.starts_with("{\"query\":\"query")
+    if query || (a.body.is_empty() && a.url != "${API}graphql") { .Some(move a) } else { .None }
+}
+
+/// The page after this one, from a `Link` header. Only GitHub's own API can be one.
+pub fn next_page(link: str) -> Option<str> {
+    for part in link.split(",") {
+        if !part.contains("rel=\"next\"") { continue }
+        let from = part.find("<") ?? continue
+        let to = part.find(">") ?? continue
+        if to < from { continue }
+        let url = part[from + 1..to].clone()
+        return if url.starts_with(API) { .Some(move url) } else { .None }
+    }
+    .None
+}
+
+@derive(std.Json) priv struct CommitWire { pub files: Vec<FileWire> = [] }
+@derive(std.Json) priv struct RootWire { pub merge_base_commit: BaseReply = BaseReply {} }
+
+priv fn has_shape(c: Call) -> bool { c is .Labels || c is .CommitFiles || c is .Root }
+
+/// Puts the pages of an answer together the way `gh` prints them. `None` when they can't be read.
+pub fn shape(call: Call, pages: Vec<str>) -> Option<str> {
+    let out: str = ""
+    match call {
+        .Labels => for p in pages { for x in std.json.decode<Vec<Label>>(p) ?? return .None { out.push(std.json.encode<Label>(x)); out.push("\n") } }
+        .CommitFiles => for p in pages { for x in (std.json.decode<CommitWire>(p) ?? return .None).files { out.push(std.json.encode<FileWire>(x)); out.push("\n") } }
+        .Root => for p in pages { out.push(std.json.encode<BaseReply>((std.json.decode<RootWire>(p) ?? return .None).merge_base_commit)) }
+        _ => {
+            if pages.len() == 1 { return .Some(pages[0].clone()) }
+            // One list out of many.
+            for p in pages {
+                let t = p.trim()
+                if t.len() < 2 || !t.starts_with("[") || !t.ends_with("]") { return .None }
+                let items = t[1..t.len() - 1].trim()
+                if items.is_empty() { continue }
+                out.push(if out.is_empty() { "[" } else { "," })
+                out.push(items)
+            }
+            out.push(if out.is_empty() { "[]" } else { "]" })
+        }
+    }
+    .Some(move out)
+}
+
+/// Why GitHub refused, or "" when it didn't. The words match those of `gh`. GraphQL refuses with a
+/// status of 200.
+pub fn why_not(status: u32, graphql: bool, body: str) -> str {
+    let fine = status >= 200 && status < 300
+    if fine && !graphql { return "" }
+    let r = std.json.decode<ErrorReply>(body) ?? ErrorReply {}
+    if fine { return if r.errors.is_empty() { "" } else { "gh: ${r.errors[0].message}" } }
+    "gh: ${if r.message.is_empty() { "GitHub couldn't answer" } else { r.message }} (HTTP $status)"
+}
+
+/// Asks `gh` for the token.
+priv fn borrow_token(gh: str) -> bool needs { std.sys.Process, Net } {
+    let cmd = std.sys.command(gh)
+    // Without the host, `gh` could answer with the token of a company's own GitHub.
+    for a in ["auth", "token", "--hostname", "github.com"] { std.sys.arg(mut cmd, a) }
+    cmd.timeout_ns = 10_000_000_000
+    let got: Option<str> = try {
+        let o = std.sys.Process.run_status(cmd)?
+        if o.status is .Code(0) { .Some(o.stdout.trim()) } else { .None }
+    } catch { std.sys.IoError { .. } => .None }
+    Net.set_token(std.bytes.of_str(got ?? ""))
+    got is .Some(_)
+}
+
+struct Reply { status: u32, body: Vec<u8> = [], link: str = "" }
+
+priv fn fetch(a: Ask, signed: bool) -> Reply needs { Net } {
+    let id = Net.send(std.bytes.of_str(a.url), std.bytes.of_str(a.accept), std.bytes.of_str(a.body), if signed { 1 } else { 0 })
+    let bytes: Vec<u8> = Vec.filled(Net.size(id), 0u8)
+    Net.read(id, mut bytes)
+    let link: Vec<u8> = Vec.filled(4096, 0u8)
+    let n = Net.link(id, mut link)
+    let r = Reply { status: Net.status(id), body: move bytes, link: std.text.from_utf8_lossy(link[0..n]) }
+    Net.done(id)
+    r
+}
+
+/// Sends it with your sign-in, or answers `LOST` when there's none to borrow. A token GitHub turns
+/// away may have been replaced since, so `gh` is asked once more.
+priv fn send_signed(gh: str, a: Ask) -> Reply needs { std.sys.Process, Net } {
+    if Net.has_token() == 0 && !borrow_token(gh) { return Reply { status: LOST } }
+    let r = fetch(a, true)
+    if r.status != 401 || !borrow_token(gh) { return r }
+    fetch(a, true)
+}
+
+/// Runs a job: a read straight away, and anything else through `gh`. So does a read that got no
+/// answer, and `gh` then says what's wrong.
+pub fn run(gh: str, direct: bool, job: Job) -> Answer needs { std.sys.Process, Net } {
+    if !direct { return run_job(gh, job) }
+    let .Some(ask) = ask_of(job) else { return run_job(gh, job) }
+    let lost = Answer { call: job.call, seq: job.seq, key: job.key.clone(), ok: false, out: "", err: "" }
+    let pages: Vec<str> = []
+    let at = ask.clone()
+    loop {
+        let r = send_signed(gh, at)
+        if r.status == TOO_LATE { return Answer { err: "GitHub took too long to answer", ..lost } }
+        if r.status == LOST { return run_job(gh, job) }
+        let text = std.text.from_utf8_lossy(r.body)
+        let why = why_not(r.status, !ask.body.is_empty(), text)
+        if !why.is_empty() { return Answer { out: move text, err: move why, ..lost } }
+        pages.push(move text)
+        if !ask.all_pages { break }
+        at.url = next_page(r.link) ?? break
+    }
+    let .Some(out) = shape(job.call, pages) else { return run_job(gh, job) }
+    Answer { ok: true, out: out.clone(), ..lost }
+}
+
+/// Fetches an image to a file. `None` when no answer came.
+pub fn save_direct(gh: str, a: Ask, signed: bool, path: str) -> Option<bool> needs { std.sys.Process, std.sys.Fs, Net } {
+    let r = if signed { send_signed(gh, a) } else { fetch(a, false) }
+    if r.status == LOST { return .None }
+    if r.status != 200 { return .Some(false) }
+    std.sys.Fs.write(path, r.body) ?? return .Some(false)
+    .Some(true)
+}

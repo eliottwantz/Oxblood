@@ -9,15 +9,15 @@ namespace oxblood.main
 priv fn now_s() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000_000 }
 
 /// Runs jobs until the window closes the channel.
-priv fn work(gh: str, from: (str, str), cache: str, save: bool, jobs: std.sync.Channel<oxblood.Job>, answers: std.sync.Channel<oxblood.Answer>) needs { std.sys.Process, std.sys.Fs, oxblood.Waker } {
+priv fn work(gh: str, direct: bool, from: (str, str), cache: str, save: bool, jobs: std.sync.Channel<oxblood.Job>, answers: std.sync.Channel<oxblood.Answer>) needs { std.sys.Process, std.sys.Fs, oxblood.Waker, oxblood.Net } {
     let at = gh.clone()
     loop {
         let job = jobs.recv() ?? return
-        let a = if job.call is .Avatar { oxblood.run_avatar(cache, job) } else if job.call is .Picture { oxblood.run_picture(at, cache, job) } else { oxblood.run_job(at, job) }
+        let a = if job.call is .Avatar { oxblood.run_avatar(cache, job) } else if job.call is .Picture { oxblood.run_picture(at, direct, cache, job) } else { oxblood.run(at, direct, job) }
         // It may have been installed since.
         if !a.ok && a.err == oxblood.NO_GH {
             at = oxblood.gh_in(from.0, from.1)
-            if at != "gh" { a = oxblood.run_job(at, job) }
+            if at != "gh" { a = oxblood.run(at, direct, job) }
         }
         if save { oxblood.save_answer(cache, a) }
         let _ = answers.send(a)
@@ -223,7 +223,7 @@ priv fn step(
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, oxblood.Mac, oxblood.Waker, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.sys.Host, ui.WindowHost, oxblood.Mac, oxblood.Waker, oxblood.Net, std.tasks.Tasks = std.tasks.PoolTasks } {
         let args = std.os.args()
         let shots = if args.len() > 1 && args[0] == "--shots" { args[1].clone() } else { "" }
         if !shots.is_empty() { let _ = std.sys.Fs.make_dir_all(shots) ?? () }
@@ -231,6 +231,8 @@ pub fn main() -> u8 {
 
         let gh = oxblood.find_gh()
         let from = oxblood.gh_from()
+        // `gh` can be set to a company's own GitHub, which only it knows how to reach.
+        let direct = (std.sys.Env.var("GH_HOST") ?? "github.com") == "github.com"
         let path = if shots.is_empty() { oxblood.drafts_path() } else { "" }
         let s = oxblood.State { now: now_s(), zone: oxblood.zone_now(), gh: gh.clone() }
         // Shots draw GitHub's pages, not the app's own news.
@@ -259,14 +261,14 @@ pub fn main() -> u8 {
         let looks = std.sync.Channel.unbounded<oxblood.Job>()
         let answers = std.sync.Channel.unbounded<oxblood.Answer>()
         scope {
-            let w1 = fork { work(gh, from, cache, !saved.is_empty(), jobs, answers) }
-            let w2 = fork { work(gh, from, cache, !saved.is_empty(), jobs, answers) }
-            let w3 = fork { work(gh, from, cache, !saved.is_empty(), jobs, answers) }
-            let w4 = fork { work(gh, from, cache, !saved.is_empty(), jobs, answers) }
-            let w5 = fork { work(gh, from, cache, false, looks, answers) }
-            let w6 = fork { work(gh, from, cache, false, looks, answers) }
-            let w7 = fork { work(gh, from, cache, false, looks, answers) }
-            let w8 = fork { work(gh, from, cache, false, looks, answers) }
+            let w1 = fork { work(gh, direct, from, cache, !saved.is_empty(), jobs, answers) }
+            let w2 = fork { work(gh, direct, from, cache, !saved.is_empty(), jobs, answers) }
+            let w3 = fork { work(gh, direct, from, cache, !saved.is_empty(), jobs, answers) }
+            let w4 = fork { work(gh, direct, from, cache, !saved.is_empty(), jobs, answers) }
+            let w5 = fork { work(gh, direct, from, cache, false, looks, answers) }
+            let w6 = fork { work(gh, direct, from, cache, false, looks, answers) }
+            let w7 = fork { work(gh, direct, from, cache, false, looks, answers) }
+            let w8 = fork { work(gh, direct, from, cache, false, looks, answers) }
             // Before there's a window, so that it opens on what was kept, with the rest on its way.
             // Neither of these leaves anything for later.
             let early = ui.Cmds.new<oxblood.Msg>()

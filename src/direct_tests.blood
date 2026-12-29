@@ -1,0 +1,40 @@
+namespace oxblood
+
+test "reads go straight to GitHub, and every change goes through gh" {
+    let pr = PrRef { repo: "o/r", number: 3 }
+    assert ask_of(files_job(pr, 0)) == .Some(Ask { url: "https://api.github.com/repos/o/r/pulls/3/files?per_page=100", all_pages: true })
+    assert ask_of(diff_job(pr, 0, "")) == .Some(Ask { url: "https://api.github.com/repos/o/r/pulls/3", accept: "application/vnd.github.diff" })
+    assert ask_of(pic_job("https://github.com/user-attachments/assets/u")) == .Some(Ask { url: "https://github.com/user-attachments/assets/u", accept: "application/vnd.github.raw" })
+    for j in [inbox_job(), search_job("a", 0), detail_job(pr, 0), repos_job(""), info_job("o/r", ""), labels_job("o/r"), commit_files_job("o/r", "a"), log_job("o/r", 1), update_job(), merge_status_job(pr, "u")] { assert ask_of(j) is .Some(_) }
+    for j in [
+        reply_job("t", "query", 0), resolve_job("t", true, 0), viewed_job("p", "a", false, 0), status_job(Detail {}, .Closed), merge_job(pr, NewMerge { sha: "a" }), submit_job(pr, 0, NewReview { commit_id: "a", event: "COMMENT", body: "", comments: [] })
+        talk_job(pr, 0, "a"), body_job(pr, 0, "a"), run_act_job("o/r", 1, "cancel"), open_job("https://x.io"), folder_job("/tmp")
+    ] { assert ask_of(j) is .None }
+    // What it doesn't know is left to `gh`.
+    assert ask_of(Job { call: .Run, seq: 0, args: ["api", "-X", "DELETE", "repos/o/r"] }) is .None
+    assert ask_of(Job { call: .Run, seq: 0, args: ["api", "-q", ".a", "repos/o/r"] }) is .None
+    assert ask_of(Job { call: .Run, seq: 0, args: ["api", "graphql"] }) is .None
+    assert ask_of(Job { call: .Run, seq: 0, args: ["api"] }) is .None
+}
+
+test "the next page comes from the Link header, and only from GitHub" {
+    assert next_page("<https://api.github.com/r?page=1>; rel=\"prev\", <https://api.github.com/r?page=3>; rel=\"next\"") == .Some("https://api.github.com/r?page=3")
+    assert next_page("<https://api.github.com/r?page=1>; rel=\"last\"") is .None && next_page("") is .None
+    assert next_page("<https://api.github.com.x.io/r>; rel=\"next\"") is .None
+}
+
+test "pages come together the way gh prints them" {
+    assert shape(.Files, ["[{\"a\":1}]", " [] ", "[2,3]\n"]) == .Some("[{\"a\":1},2,3]") && shape(.Files, ["[]", "[]"]) == .Some("[]")
+    assert shape(.Log, ["[not json"]) == .Some("[not json") && shape(.Files, ["[]", "{}"]) is .None
+    let files = read_files(shape(.CommitFiles, ["{\"sha\":\"x\",\"files\":[{\"filename\":\"a\",\"patch\":\"@@\\n+é\"}]}", "{\"files\":[{\"filename\":\"b\"}]}", "{}"]) ?? "") ?? []
+    assert files.len() == 2 && files[0].patch == .Some("@@\n+é") && files[1].filename == "b" && files[1].patch is .None
+    assert (shape(.Labels, ["[{\"id\":1,\"name\":\"bug\",\"color\":\"f00\",\"description\":null}]"]) ?? "").contains("\"name\":\"bug\"")
+    assert shape(.Root, ["{\"url\":\"u\",\"merge_base_commit\":{\"sha\":\"abc\"}}"]) == .Some("{\"sha\":\"abc\"}") && shape(.Root, ["<html>"]) is .None
+}
+
+test "a refusal reads like the one gh gives" {
+    assert why_not(200, false, "{\"message\":\"a file\"}").is_empty() && why_not(200, true, "{\"data\":{}}").is_empty()
+    assert why_not(200, true, "{\"data\":null,\"errors\":[{\"message\":\"Bad thing\"}]}") == "gh: Bad thing"
+    assert why_not(404, false, "{\"message\":\"Not Found\"}") == "gh: Not Found (HTTP 404)" && why_not(502, true, "<html>") == "gh: GitHub couldn't answer (HTTP 502)"
+    assert trouble_of("", why_not(401, false, "{\"message\":\"Bad credentials\"}")) == .Some(.BadLogin)
+}

@@ -6,6 +6,7 @@
 #include <stdatomic.h>
 #include <unistd.h>
 #include "oxblood_mac.h"
+#include "oxblood_net.h"
 
 static int g_pipe[2] = {-1, -1};
 static _Atomic uint32_t g_notes = 0;
@@ -86,8 +87,8 @@ static void read_settings(void) {
 
 - (void)gotKeyboard:(NSNotification *)note { take_drops(note.object); }
 
-// Back from System Settings, the answer may be another one.
-- (void)cameForward:(NSNotification *)note { read_settings(); }
+// Back from System Settings or a terminal, the answers may be other ones.
+- (void)cameForward:(NSNotification *)note { read_settings(); ox_doubt_token(); }
 
 - (void)userNotificationCenter:(UNUserNotificationCenter *)c willPresentNotification:(UNNotification *)n withCompletionHandler:(void (^)(UNNotificationPresentationOptions))done {
     done(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList | UNNotificationPresentationOptionSound);

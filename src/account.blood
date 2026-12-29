@@ -131,7 +131,7 @@ priv fn command_box(mut v: ui.View<Msg>, key: str, text: str) {
 pub fn sign_in(s: State, t: Trouble, mut v: ui.View<Msg>) {
     let (title, why): (str, str) = match t {
         .NoGh => ("Get the GitHub CLI", "Oxblood does all its work on GitHub through the GitHub CLI, gh, and this Mac doesn't have it yet. Run these in a terminal, one after the other.")
-        .SignedOut => ("Sign in to GitHub", "Oxblood uses the account of the GitHub CLI, gh, and never sees your password or token. Run this in a terminal and follow what it says.")
+        .SignedOut => ("Sign in to GitHub", "Oxblood uses the account of the GitHub CLI, gh. It never sees your password, and never saves your token. Run this in a terminal and follow what it says.")
         .BadLogin => ("Sign in to GitHub again", "The GitHub CLI, gh, has an account saved, but GitHub doesn't accept its login anymore. Run this in a terminal and follow what it says.")
     }
     v.col("signin", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>

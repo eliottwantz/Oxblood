@@ -1,5 +1,5 @@
-/// Every request the app makes, as a `gh` command line plus its stdin. `gh` owns sign-in and
-/// tokens, so the app never sees one.
+/// Every request the app makes, as a `gh` command line plus its stdin. `gh` runs the ones that change
+/// something, and `direct.blood` sends the reads itself.
 namespace oxblood
 
 /// What a job was for, carried back with its answer.

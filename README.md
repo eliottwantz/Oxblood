@@ -50,7 +50,8 @@ whether it tells you about new versions, and the cache, which it can also show i
 ## Run it
 
 You need [mise](https://mise.jdx.dev), which installs Blood, and the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`.
-The app does all its GitHub work through `gh` and never sees your token. When `gh` is missing or signed out,
+`gh` owns your sign-in and makes every change on GitHub. To read faster, the app asks it for your token, keeps
+that in memory only, and sends it to GitHub alone. When `gh` is missing or signed out,
 the app says what to run, and carries on once it works.
 
 ```sh
@@ -168,7 +169,7 @@ mise run shots owner/repo         # the same for a repository's pages; add light
 `state.blood` holds the state and the pure `update`; `commands.blood` lists every
 command once, for the shortcuts, the picker and the menus; `view.blood`, `diff_view.blood`, `editor.blood`
 and `look.blood` draw it; `prose.blood` wraps text that has inline code;
-`gh.blood` builds and runs the `gh` commands; `main.blood` connects them.
+`gh.blood` builds and runs the `gh` commands, `direct.blood` sends the reads among them straight to GitHub, and `main.blood` connects them.
 
 `place.blood` names every page and reads links. `pages.blood` holds the repository and run pages,
 `page_view.blood` draws them and `page_commands.blood` lists their commands. `doc.blood` lays out files and

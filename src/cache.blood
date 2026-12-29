@@ -61,19 +61,15 @@ pub fn saved_image(dir: str, job: Job) -> Option<Answer> needs { std.sys.Fs } {
 }
 
 /// Fetches the avatar a job names, unless it's on disk, and answers with where it is.
-pub fn run_avatar(dir: str, job: Job) -> Answer needs { std.sys.Fs, std.sys.Process } {
+pub fn run_avatar(dir: str, job: Job) -> Answer needs { std.sys.Fs, std.sys.Process, Net } {
     if saved_image(dir, job) is .Some(a) { return a.clone() }
     let done = image_at(dir, job)
-    let (url, path) = (job.key.clone(), done.out.clone())
     let lost = Answer { ok: false, out: "", ..done.clone() }
     std.sys.Fs.make_dir_all("$dir/avatars") ?? return lost
-    let part = "$path.part"
-    let cmd = std.sys.command("/usr/bin/curl")
-    for a in ["-sSfL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "15", "--max-filesize", "2000000", "-o", part.clone(), url.clone()] { std.sys.arg(mut cmd, a) }
-    cmd.timeout_ns = 20_000_000_000
-    let ok = try { std.sys.Process.run_status(cmd)?.status is .Code(0) } catch { std.sys.IoError { .. } => false }
-    if !ok { return lost }
-    std.sys.Fs.rename(part, path) ?? return lost
+    let part = "${done.out}.part"
+    // They're public, so your sign-in stays out of it.
+    if save_direct("", Ask { url: job.key.clone() }, false, part) != .Some(true) { return lost }
+    std.sys.Fs.rename(part, done.out) ?? return lost
     done
 }
 
@@ -82,10 +78,10 @@ pub const PIC_W: u32 = 1720
 const PIC_PIXELS: u64 = 12_000_000
 const PIC_BYTES: u64 = 40_000_000
 
-/// Fetches the picture a job names, unless it's on disk, and answers with where it is. `gh` does it,
-/// because what's attached to a private repository needs your sign-in. A picture with more pixels
+/// Fetches the picture a job names, unless it's on disk, and answers with where it is. It goes
+/// out with your sign-in, which what's attached to a private repository needs. A picture with more pixels
 /// than the page can show is saved smaller, so that reading it back is quick.
-pub fn run_picture(gh: str, dir: str, job: Job) -> Answer needs { std.sys.Fs, std.sys.Process } {
+pub fn run_picture(gh: str, direct: bool, dir: str, job: Job) -> Answer needs { std.sys.Fs, std.sys.Process, Net } {
     if saved_image(dir, job) is .Some(a) { return a.clone() }
     let done = image_at(dir, job)
     let lost = Answer { ok: false, out: "", ..done.clone() }
@@ -99,15 +95,21 @@ pub fn run_picture(gh: str, dir: str, job: Job) -> Answer needs { std.sys.Fs, st
         std.sys.Fs.rename(part, done.out) ?? return lost
         return done
     }
-    // The shell only sends what `gh` prints to a file. Everything else reaches it as an argument.
-    let cmd = std.sys.command("/bin/sh")
-    for a in ["-c", "g=$$1; p=$$2; shift 2; exec \"$$g\" \"$$@\" > \"$$p\"", "sh", gh.clone(), part.clone()] { std.sys.arg(mut cmd, a) }
-    for a in job.args { std.sys.arg(mut cmd, a) }
-    cmd.timeout_ns = 60_000_000_000
-    let ok = try { std.sys.Process.run_status(cmd)?.status is .Code(0) } catch { std.sys.IoError { .. } => false }
+    let got: Option<bool> = .None
+    if direct && ask_of(job) is .Some(ask) { got = save_direct(gh, ask, true, part) }
+    let ok = got ?? gh_to_file(gh, job, part)
     if !ok || !shrink(part) { std.sys.Fs.remove(part) ?? (); return lost }
     std.sys.Fs.rename(part, done.out) ?? return lost
     done
+}
+
+priv fn gh_to_file(gh: str, job: Job, path: str) -> bool needs { std.sys.Process } {
+    // The shell only sends what `gh` prints to a file. Everything else reaches it as an argument.
+    let cmd = std.sys.command("/bin/sh")
+    for a in ["-c", "g=$$1; p=$$2; shift 2; exec \"$$g\" \"$$@\" > \"$$p\"", "sh", gh.clone(), path.clone()] { std.sys.arg(mut cmd, a) }
+    for a in job.args { std.sys.arg(mut cmd, a) }
+    cmd.timeout_ns = 60_000_000_000
+    try { std.sys.Process.run_status(cmd)?.status is .Code(0) } catch { std.sys.IoError { .. } => false }
 }
 
 /// Saves a picture again at the size the page needs. False when it isn't one Blood can read.
