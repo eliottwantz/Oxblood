@@ -333,7 +333,7 @@ pub fn main() -> u8 {
                 mut s,
                 { s, mut sh =>
                     let title = s.title()
-                    sh.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: size.0, h: size.1 }, min: .Some(ui.app.Size { w: oxblood.MIN_W, h: oxblood.MIN_H }), toolbar: .Unified {} }, theme: if s.is_light() { .Light } else { .Dark } })
+                    sh.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size { w: size.0, h: size.1 }, min: .Some(ui.Size { w: oxblood.MIN_W, h: oxblood.MIN_H }), toolbar: .Unified {} }, theme: if s.is_light() { .Light } else { .Dark } })
                     sh.on_change { info => .Resize { w: info.w, h: info.h } }
                     if news >= 0 { sh.fd(news, .MacNews) }
                     if s.waiting > 0 || !shots.is_empty() { sh.every("poll", std.time.millis(if news >= 0 { 1000 } else { 50 }), .Tick) } else if s.is_live() || s.now < s.run.watch || s.watched.len() > 0 { sh.every("live", std.time.seconds(2), .Tick) } else if s.trouble is .Some(_) { sh.every("retry", std.time.seconds(oxblood.RETRY_S), .Tick) } else { sh.every("idle", std.time.seconds(30), .Tick) }

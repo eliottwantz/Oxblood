@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2 - 2026-12-29
+
+- Fixed: when Oxblood started on a page, a long path or piece of code in its text could miss a few letters at the end of a line.
+- Built with Blood 0.0.26 and version 0.3.0 of its updater.
+
 ## 0.3.1 - 2026-12-29
 
 - Fixed: a commit by someone without a GitHub account, whose name starts with a letter like É, closed the app.
