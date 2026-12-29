@@ -1,0 +1,128 @@
+/// Which merges and other changes of status a pull request allows, and why not.
+namespace oxblood
+
+@derive(Copy, Eq, Show)
+pub enum Verdict { Comment, Approve, RequestChanges }
+pub fn Verdict.wire(v: Verdict) -> str {
+    match v { .Comment => "COMMENT", .Approve => "APPROVE", .RequestChanges => "REQUEST_CHANGES" }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Method { Squash, Merge, Rebase }
+pub fn Method.wire(m: Method) -> str { match m { .Squash => "squash", .Merge => "merge", .Rebase => "rebase" } }
+pub fn Method.of(id: str) -> Option<Method> { match id { "squash" => .Some(.Squash), "merge" => .Some(.Merge), "rebase" => .Some(.Rebase), _ => .None } }
+
+/// Where a pull request stands, short of merged.
+@derive(Copy, Eq, Show)
+pub enum Status { Open, Draft, Closed }
+
+pub fn Detail.status(d: Detail) -> Status { if d.state == "CLOSED" { .Closed } else if d.is_draft { .Draft } else { .Open } }
+
+/// A merge GitHub is working on. It goes on when you open another pull request.
+pub struct Merging {
+    pub pr: PrRef
+    /// Every pull request it takes, bottom first.
+    pub numbers: Vec<u64>
+    pub uuid: str = ""
+    /// Status checks in a row that got no answer.
+    pub misses: u64 = 0
+}
+
+/// The open pull request's stack, bottom first, and where in it this one is.
+pub fn State.stack(s: State) -> Option<(Vec<StackPr>, u64)> {
+    let .Some(d) = s.detail else { return .None }
+    let .Some(k) = d.stack else { return .None }
+    let entries = k.entries.nodes.clone()
+    entries.sort_by { a, b => a.position.cmp(b.position) }
+    let prs: Vec<StackPr> = []
+    for e in entries { if e.pr is .Some(p) { prs.push(p.clone()) } }
+    for i in 0..prs.len() { if prs[i].number == d.number { return .Some((prs, i)) } }
+    .None
+}
+
+pub fn State.can_merge(s: State) -> bool {
+    let p = s.rules.permission ?? ""
+    s.is_open() && (p == "WRITE" || p == "MAINTAIN" || p == "ADMIN")
+}
+
+/// The statuses you can give the open pull request, with its own among them. Empty when you can't
+/// change it.
+pub fn State.statuses(s: State) -> Vec<Status> {
+    let .Some(d) = s.detail else { return [] }
+    if d.state == "MERGED" || s.changing is .Some(_) || (s.merging is .Some(m) && s.pr == .Some(m.pr.clone())) { return [] }
+    let now = d.status()
+    let out: Vec<Status> = []
+    if now is .Closed {
+        if !d.can_reopen { return [] }
+        out.push(.Open)
+        // Reopening keeps a draft a draft, and the change after that needs more rights.
+        if d.can_update || d.is_draft { out.push(.Draft) }
+        if d.is_draft && !d.can_update { out.retain { x => x != Status.Open } }
+        out.push(.Closed)
+        return out
+    }
+    if d.can_update || now is .Open { out.push(.Open) }
+    if d.can_update || now is .Draft { out.push(.Draft) }
+    if d.can_close { out.push(.Closed) }
+    if out.len() > 1 { out } else { [] }
+}
+
+/// The merge methods the repository allows.
+pub fn State.methods(s: State) -> Vec<Method> {
+    let out: Vec<Method> = []
+    if s.rules.can_squash { out.push(.Squash) }
+    if s.rules.can_merge { out.push(.Merge) }
+    if s.rules.can_rebase { out.push(.Rebase) }
+    out
+}
+
+/// What merging this pull request merges, bottom first: it and every open one below it.
+pub fn State.merge_prs(s: State) -> Vec<StackPr> {
+    let .Some(d) = s.detail else { return [] }
+    let .Some((prs, at)) = s.stack() else {
+        return [StackPr {
+            number: d.number, title: d.title.clone(), state: d.state.clone(), is_draft: d.is_draft
+            base_ref: d.base_ref.clone(), mergeable: d.mergeable.clone(), merge_state: d.merge_state.clone()
+        }]
+    }
+    let out: Vec<StackPr> = []
+    for i in 0..at + 1 { if prs[i].state == "OPEN" { out.push(prs[i].clone()) } }
+    out
+}
+
+/// Why this can't be merged yet, or "" when GitHub would take it.
+pub fn State.merge_block(s: State) -> str {
+    let .Some(d) = s.detail else { return "Still loading" }
+    if s.is_old() { return s.old_text() }
+    if s.merging is .Some(m) && s.pr != .Some(m.pr.clone()) { return "#${m.pr.number} is still merging" }
+    if d.is_queued { return "This is already in the merge queue" }
+    for p in s.merge_prs() {
+        if p.is_draft { return "#${p.number} is still a draft" }
+        if p.mergeable == "CONFLICTING" { return "#${p.number} has conflicts to fix first" }
+        // With a queue, "blocked" can also mean that the queue is the only way in.
+        if d.has_queue { continue }
+        if p.merge_state == "BLOCKED" { return "The branch's rules block #${p.number}: a review or a check is missing" }
+        if p.merge_state == "BEHIND" { return "#${p.number} must be updated with ${p.base_ref} first" }
+    }
+    if !d.has_queue && s.methods().is_empty() { return "This repository allows no merge method" }
+    ""
+}
+
+/// "#4", "#4 and #5" or "#4, #5 and #6".
+pub fn number_list(ns: Vec<u64>) -> str {
+    let out: str = ""
+    for i in 0..ns.len() {
+        if i > 0 { out.push(if i + 1 == ns.len() { " and " } else { ", " }) }
+        out.push("#${ns[i]}")
+    }
+    out
+}
+
+pub fn State.merge_failed(mut s: State, why: str) {
+    let .Some(m) = s.merging else { return }
+    let here = s.pr == .Some(m.pr.clone())
+    if s.merge_open && here { s.merge_error = why.clone() } else { s.tell(.Bad, "#${m.pr.number} wasn't merged: $why") }
+    s.merging = .None
+    // What it said may be news, like a conflict or a commit that arrived since.
+    if here { s.reload_detail() }
+}

@@ -1,0 +1,221 @@
+/// Everything that can happen: what you do, and what comes back from outside.
+namespace oxblood
+
+/// What happens to the sidebar's edge. Places are counted from the window's left.
+@derive(Copy, Eq)
+pub enum EdgeOp {
+    Over(bool)
+    Grab(f32)
+    To(f32)
+    Done
+    /// Back to the width it first had.
+    Usual
+}
+
+pub enum Msg {
+    Tick
+    /// The pointer moved over a button with a label, and left it.
+    Point { text: str, cmd: str, rect: ui.Rect, at: u64 }
+    Unpoint { rect: ui.Rect, at: u64 }
+    ShowTip(u64)
+    Resize { w: f32, h: f32 }
+    /// The edge between the sidebar and the page.
+    Edge(EdgeOp)
+    /// The window has held this size for a moment, so it's the one to open at.
+    KeepSize { w: f32, h: f32 }
+    Refresh
+    Query(str)
+    Search
+    ClearSearch
+    OpenPr(PrRef)
+    /// Opens a number that may turn out to be an issue, which opens on GitHub.
+    Follow(PrRef)
+    Tab(u64)
+    PickFile(u64)
+    StepFile { down: bool }
+    ToggleViewed
+    Wheel(f32)
+    Page { down: bool }
+    Hover(Option<u64>)
+    /// A press on a diff row, a drag across rows, and its end.
+    Press { row: u64, extend: bool }
+    Drag { row: u64 }
+    Release
+    /// A press on the text itself, `clicks` in a row, and a drag from there. `by` scrolls it too.
+    Grab { row: u64, at: TextPos, clicks: u32, extend: bool }
+    Stretch { to: TextPos, by: f32 }
+    /// The mouse on the text of a description or comment. Only `main` can say where that is.
+    MarkDown { doc: MarkDoc, at: (f32, f32), clicks: u32, extend: bool }
+    MarkMove(f32, f32)
+    MarkUp
+    /// The next step to a newer version: looks for it, downloads it, or restarts into it.
+    Install
+    /// You asked whether there's a newer version, and want to see it wherever you are.
+    LookForUpdate
+    /// Changes a shortcut.
+    Keys(KeyOp)
+    /// The shortcut for updates: looks for one, or takes the next step with the one that shows.
+    NextUpdate
+    StopUpdate
+    /// Hides it for a day.
+    PutOffUpdate
+    /// Never tells about this version again, unless you ask.
+    SkipUpdate
+    /// Takes away what the toast says.
+    HushUpdate
+    ShowNotes(bool)
+    /// It can't restart, and this is why.
+    CantRestart(str)
+    /// The updater says what happens.
+    Updating(updater.Event)
+    SelectAll
+    CopyPicked
+    /// Finds text in the open diff, file or log.
+    FindText
+    FindQuery(str)
+    FindStep { down: bool }
+    CloseFind
+    Type(EditOp)
+    /// Keeps what's being written, in case the app goes away.
+    Stash
+    /// A text box gained or lost the keyboard.
+    BoxFocus(bool)
+    /// In the list of names after an `@`: up or down, take one (or the marked one), or close it.
+    NameStep { down: bool }
+    PickName(Option<str>)
+    NoNames
+    Paste
+    Copy { cut: bool }
+    SaveComment
+    /// Sends the comment by itself, without a review.
+    SendNow
+    /// Puts the commented lines in the box, to change them.
+    Suggest
+    /// Opens the box for a comment on the whole pull request.
+    StartTalk
+    EditBody
+    /// Changes a comment that was sent.
+    FixSaid(Said)
+    /// Asks before deleting a comment for good. `None` changes your mind, and `Doom` goes ahead.
+    AskDoom(Option<Said>)
+    Doom
+    React { id: str, content: str, on: bool }
+    /// Opens the title's box, with what's typed in it, or closes it.
+    EditTitle(Option<str>)
+    SaveTitle
+    /// Goes to the next or previous conversation nobody has resolved.
+    StepThread { down: bool }
+    /// Asks for files to attach.
+    ChooseFiles
+    Attach(Vec<Picked>)
+    /// Takes out the attachment this character stands for.
+    Unattach(u32)
+    AskReview { who: str, on: bool }
+    /// Only what's new since your last review, or all changes.
+    Since(bool)
+    CancelComment
+    EditDraft(u64)
+    DeleteDraft(u64)
+    ReplyTo(str)
+    Resolve { thread: str, resolved: bool }
+    ToggleThread(str)
+    GoToHint(u64)
+    GoToThread(u64)
+    StartReview
+    CancelReview
+    PickVerdict(Verdict)
+    SubmitReview
+    /// Fetches the diffs GitHub left out for their size.
+    LoadDiff
+    /// Lists only some of a repository's pull requests: now, or once you stop typing.
+    Sift(Sift)
+    SiftText(str)
+    SiftNow(u64)
+    /// Shows these lines of the open file, which its diff leaves out, or only the diff again.
+    Grow { from: u64, to: u64 }
+    Shrink
+    /// The command picker. `RunPick` takes a row, or the picked one.
+    OpenPicker
+    ClosePicker
+    PickQuery(str)
+    MovePick { down: bool }
+    ScrollPicks(f32)
+    RunPick(Option<u64>)
+    /// A right-click at a point of the window.
+    OpenMenu { x: f32, y: f32, on: Spot }
+    CloseMenu
+    MoveMenu { down: bool }
+    RunMenu(Option<u64>)
+    /// Puts text on the clipboard and says it copied `what`.
+    CopyText { text: str, what: str }
+    OpenUrl(str)
+    FindPr
+    CommentAt { path: str, side: Side, line: u64 }
+    SetViewed { path: str, viewed: bool }
+    Go(Place)
+    Back
+    Forward
+    CloseCompare
+    /// Asks again about what's still running.
+    Poll
+    OnPage(PageOp)
+    Pref(PrefOp)
+    /// Deletes what's kept on disk to open faster.
+    ClearCache
+    /// Opens the cache's folder in the Finder.
+    ShowCache
+    /// The file icons are ready to draw.
+    Icons(Vec<ui.ImageId>)
+    /// Opens the picker on one kind of thing.
+    PickIn(From)
+    /// Opens a result of a code search at its line.
+    LeapTo { path: str, line: str }
+    /// An item of the menu bar.
+    RunBar(u64)
+    AllChecks
+    StartMerge
+    CancelMerge
+    PickMethod(Method)
+    ConfirmMerge
+    /// Shows the merge's commit message, to change it.
+    StartWords
+    WordTitle(str)
+    /// Brings the branch up to date with its base.
+    Sync { rebase: bool }
+    Synced(u64)
+    /// Deletes the merged branch on GitHub.
+    Prune
+    /// Opens the window for a new pull request, from the comparison on screen.
+    StartPr
+    CancelPr
+    PrTitle(str)
+    PrDrafted(bool)
+    MakePr
+    SetLabel { label: Label, on: bool }
+    SetAssignee { who: str, on: bool }
+    PollMerge
+    /// Opens or closes the menu under the state pill.
+    ToggleStatus
+    SetStatus(Status)
+    OpenInBrowser
+    /// Opens the pull request above or below this one in its stack, on the same tab.
+    StepStack { up: bool }
+    Reload
+    ClearNotice
+    /// The time of this notice is over.
+    EndNotice(u64)
+    /// The pointer is on the notice, or left it.
+    HoldNotice(bool)
+    /// macOS has something to say: a clicked notification, or other settings.
+    MacNews
+    /// Tells when the open run ends.
+    WatchRun(bool)
+    /// Opens the page a notification is about.
+    OpenNote(str)
+    /// Where macOS lets you turn notifications on.
+    NoteSettings
+    /// An avatar is ready to draw. One that couldn't be read has no image.
+    Drawn { url: str, image: ui.ImageId }
+    /// The same for a picture, with its size.
+    Pictured { key: str, image: ui.ImageId, w: f32, h: f32 }
+}

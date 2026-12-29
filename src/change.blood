@@ -1,0 +1,532 @@
+/// What each message does to the state.
+namespace oxblood
+
+pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    s.change(move msg, mut cmds)
+    s.sync_leap()
+    s.sync_text()
+    s.sync_box()
+}
+
+priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    s.hush_tip(msg)
+    match move msg {
+        .Tick => {}
+        .Point { text, cmd, rect, at } => if s.point(text, cmd, rect, at) { cmds.after(std.time.millis(TIP_WAIT_MS), .ShowTip(s.tip_seq)) }
+        .Unpoint { rect, at } => s.unpoint(rect, at)
+        .ShowTip(seq) => if s.tip is .Some(t) { if t.seq == seq { s.tip = .Some(Tip { shown: true, ..t.clone() }) } }
+        .Resize { w, h } => {
+            if w != s.w || h != s.h {
+                s.menu = .None
+                s.w = w
+                s.h = h
+                s.relist(false)
+                s.lay_docs(false)
+                cmds.after(std.time.millis(400), .KeepSize { w, h })
+            }
+        }
+        .Edge(op) => {
+            let was = s.side_w()
+            match op {
+                .Over(on) => s.edge_over = on
+                .Grab(x) => s.edge_held = .Some(was - x)
+                .To(x) => if s.edge_held is .Some(d) { s.prefs.side_w = std.f32.round(s.side_fit(x + d)).to_u64() }
+                .Usual => { s.edge_held = .None; s.prefs.side_w = SIDE_W.to_u64(); s.save_prefs = true }
+                .Done => { s.edge_held = .None; s.save_prefs = true }
+            }
+            if s.side_w() != was { s.menu = .None; s.relist(false); s.lay_docs(false) }
+        }
+        // Another size since means the edge is still being dragged.
+        .KeepSize { w, h } => if w == s.w && h == s.h { s.keep_size(); s.need_news() }
+        .Refresh => { s.load_inbox(); if s.repos.got.key.is_empty() { s.load_repos() } }
+        .Query(q) => { s.query = q.clone(); if q.trim().is_empty() { s.found = .None } }
+        .Search => {
+            if s.query.trim().is_empty() { return }
+            if parse_ref(s.query) is .Some(pr) { update(mut s, .Follow(pr.clone()), mut cmds); return }
+            if parse_place(s.query) is .Some(p) {
+                let _ = s.visit(p, true)
+                return
+            }
+            s.search_seq += 1
+            s.search_busy = true
+            let job = search_job(search_query(s.query), s.search_seq)
+            s.outbox.push(move job)
+        }
+        .ClearSearch => { s.query = ""; s.found = .None; s.search_busy = false; s.search_seq += 1; cmds.focus(ui.Id.none()) }
+        .OpenPr(pr) => { let _ = s.visit(.Pr(pr.clone()), true) }
+        .Follow(pr) => { if s.here() != .Pr(pr.clone()) { s.guess = s.visit(.Pr(pr.clone()), true) } }
+        .Go(p) => { let _ = s.visit(p, true) }
+        .Back => s.retrace(true)
+        .Forward => s.retrace(false)
+        .CloseCompare => s.close_compare()
+        .Poll => { s.poll(); s.poll_watched(); s.look_for_update() }
+        .OnPage(op) => { s.page_op(op); s.sync_pics() }
+        .Pref(op) => {
+            let was = s.side_w()
+            s.prefs.change(op)
+            s.save_prefs = true
+            if s.can_install && (op is .Updates || op is .Reset) { s.orders.push(.Change { habits: s.habits() }) }
+            // Lines wrap to the room they have.
+            if op is .Calm(_) || op is .Reset {
+                for f in mut s.files { f.parsed = false }
+                s.drag = .None
+            }
+            if op is .Split(_) || op is .Calm(_) || s.side_w() != was || op is .Tree || op is .CodeSize(_) || op is .Reset { s.menu = .None; s.relist(false); s.lay_docs(false) }
+            if op is .Commits || op is .Reset { s.need() }
+        }
+        .ClearCache => { s.kept = []; s.cache_size = .None }
+        // The folder is only known where the disk is.
+        .ShowCache => {}
+        .Icons(ids) => s.icons = ids.clone()
+        .AllChecks => s.all_checks = !s.all_checks
+        .StepStack { up } => {
+            let .Some(pr) = s.pr else { return }
+            let .Some((prs, at)) = s.stack() else { return }
+            if (up && at + 1 >= prs.len()) || (!up && at == 0) { return }
+            let tab = s.tab
+            let to = PrRef { repo: pr.repo.clone(), number: prs[if up { at + 1 } else { at - 1 }].number }
+            update(mut s, .OpenPr(to.clone()), mut cmds)
+            // It stays put when an unsent reply is in the way.
+            if s.pr == .Some(move to) { s.tab = tab }
+        }
+        .Reload => {
+            s.quiet = false
+            if s.pr is .None { s.reload_page(); return }
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
+            s.leave_since()
+            s.pr_commits.got = Fetch {}
+            s.load_pr()
+            s.need_pr()
+        }
+        .Tab(t) => { s.tab = t; s.need_pr() }
+        .Since(on) => s.show_since(on)
+        .AskReview { who, on } => {
+            let .Some(pr) = s.pr.clone() else { return }
+            if !s.can_ask() { return }
+            s.outbox.push(ask_job(pr, s.seq, who, on))
+            s.tell(.Busy, if on { "Asking ${who.replace("@", "")}…" } else { "Taking it back…" })
+        }
+        .StartTalk => {
+            if s.detail is .None || s.target is .Some(.Talk) { return }
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
+            s.open_box(.Talk, Edit {}, mut cmds)
+        }
+        .EditBody => {
+            let .Some(d) = s.detail else { return }
+            if !d.can_update || s.target is .Some(.Body { .. }) { return }
+            let was = d.body.replace("\r\n", "\n")
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
+            s.open_box(.Body { was: was.clone() }, Edit.of(was), mut cmds)
+        }
+        .FixSaid(c) => s.fix_said(c, mut cmds)
+        .AskDoom(c) => s.dooming = c.clone()
+        .Doom => s.doom()
+        .React { id, content, on } => s.react(id, content, on)
+        .EditTitle(t) => {
+            if t is .Some(_) && s.titling is .None { cmds.focus(title_id()) }
+            if !s.title_busy { s.titling = t.clone() }
+        }
+        .SaveTitle => s.save_title()
+        .StepThread { down } => s.step_thread(down)
+        .ChooseFiles => {}
+        .Attach(files) => s.attach(files, mut cmds)
+        .Unattach(c) => if !(if s.in_summary() { s.summary_locked() } else { s.sending }) { s.unattach(c) }
+        .SendNow => s.send_now()
+        .Suggest => if !s.sending { s.suggest() }
+        .PickFile(ix) => s.pick_file(ix)
+        .StepFile { down } => {
+            if s.tab != 1 { s.tab = 1; return }
+            if down { s.pick_file(s.file + 1) } else if s.file > 0 { s.pick_file(s.file - 1) }
+        }
+        .ToggleViewed => {
+            if s.tab != 1 || s.file >= s.files.len() { return }
+            let id = if s.detail is .Some(d) { d.id.clone() } else { return }
+            let now = !s.files[s.file].viewed
+            s.files[s.file].viewed = now
+            let job = viewed_job(id, s.files[s.file].path, now, s.seq)
+            s.outbox.push(move job)
+            // Marking a file viewed moves on to the next one that isn't.
+            if now && s.prefs.next_file {
+                for i in s.file + 1..s.files.len() { if !s.files[i].viewed { s.pick_file(i); return } }
+            }
+        }
+        .Wheel(dy) => { let _ = s.list.scroll_by(dy); s.hover = .None }
+        .Page { down } => {
+            if !s.on_diff() {
+                if s.shows_doc() { let step = s.file_h() * 0.85; s.page_op(.Scroll(if down { step } else { 0.0 - step })) }
+                return
+            }
+            let step = s.diff_h() * 0.85
+            let _ = s.list.scroll_by(if down { step } else { 0.0 - step })
+        }
+        .Hover(row) => s.hover = row
+        .Press { row, extend } => {
+            if !s.takes_notes() { return }
+            let line = s.line_of(row) ?? return
+            if s.files[s.file].lines[line].anchor() is .None { return }
+            let from = if extend && s.drag is .Some(d) { d.0 } else { line }
+            s.drag = .Some((from, line))
+            s.pressing = true
+        }
+        .Drag { row } => {
+            if !s.pressing { return }
+            let .Some(d) = s.drag else { return }
+            if s.line_of(row) is .Some(line) {
+                if s.files[s.file].lines[line].anchor() is .Some(_) { s.drag = .Some((d.0, line)) }
+            }
+        }
+        .Grab { row, at, clicks, extend } => {
+            if extend && s.pane() is .Diff && !s.has_picked() { s.change(.Press { row, extend }, mut cmds); return }
+            s.grab_text(row, at, clicks, extend)
+        }
+        .Stretch { to, by } => s.stretch(to, by)
+        .SelectAll => s.select_all()
+        // The clipboard is `main`'s.
+        .CopyPicked => {}
+        .MarkDown { .. } | .MarkMove(_, _) => {}
+        .Install => s.install()
+        .LookForUpdate => s.look_now()
+        .Keys(op) => s.key_op(op)
+        .NextUpdate => if s.next_update() is .Some(m) { update(mut s, m.clone(), mut cmds) }
+        .StopUpdate => s.orders.push(.Stop)
+        .PutOffUpdate => s.put_off_update()
+        .SkipUpdate => s.skip_update()
+        .HushUpdate => if !s.up.say.is_empty() { s.up.say = "" } else if s.greeting { s.greeting = false } else { s.up.hidden = true }
+        .ShowNotes(on) => s.noting = on && s.up.notes.len() > 0
+        .CantRestart(why) => s.tell_update(why, true)
+        .Updating(e) => s.take_event(e)
+        .MarkUp => s.mark_up()
+        .FindText => { s.open_find(); if s.find is .Some(_) { cmds.focus(find_id()) } }
+        .FindQuery(q) => s.find_query(q)
+        .FindStep { down } => s.find_step(down)
+        .CloseFind => { s.close_find(); s.refocus(mut cmds) }
+        .Release => {
+            if s.grab is .Some(g) {
+                s.grab = .None
+                // A plain click on code comments on its line, unless it was to let go of a selection.
+                if g.moved || g.had || !(s.pane() is .Diff) { return }
+                s.change(.Press { row: g.row, extend: false }, mut cmds)
+            }
+            if !s.pressing { return }
+            s.pressing = false
+            let .Some(d) = s.drag else { return }
+            let .Some(t) = s.range_target(d.0, d.1) else { return }
+            if t is .New { path, side, line, start } {
+                if !s.can_note(path, side, line) || (start > 0 && !s.can_note(path, side, start)) { s.tell(.Hint, if s.since.on { NOT_HERE.clone() } else { NOT_CHANGED.clone() }); s.drag = .None; return }
+            }
+            // Moving an unsent comment to other lines keeps its text.
+            if s.target is .Some(.New { .. }) {
+                s.target = .Some(t.clone())
+                cmds.focus(box_id())
+                return
+            }
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); s.drag = .None; return }
+            s.drag = .Some(d)
+            s.open_box(t.clone(), Edit {}, mut cmds)
+        }
+        .Type(op) => {
+            // Copied from here, maybe.
+            let op: EditOp = if op is .Insert(t) { .Insert(s.fold_in(t)) } else { op.clone() }
+            if s.in_summary() {
+                if !s.summary_locked() { s.summary.apply(op, SUMMARY_COLS) }
+            } else if !s.sending {
+                let cols = s.box_cols()
+                s.box.apply(op, cols)
+            }
+            s.sync_names(op)
+            s.stash_soon(mut cmds)
+        }
+        .Stash => s.stash()
+        .BoxFocus(on) => s.typing = on
+        .NameStep { down } => {
+            let n = s.names().len()
+            if n > 0 { s.name_at = (s.name_at + if down { 1 } else { n - 1 }) % n }
+        }
+        .PickName(who) => { s.pick_name(who); s.stash_soon(mut cmds); s.refocus(mut cmds) }
+        .NoNames => if s.naming() is .Some(n) { s.names_off = .Some(n.0) }
+        .Paste | .Copy { .. } => {}
+        .SaveComment => {
+            if !s.can_save_box() { return }
+            if s.target is .Some(.Fix { .. }) { s.send_fix(); return }
+            if s.is_below() { s.send_now(); return }
+            if s.target is .Some(.Reply { thread }) {
+                let job = reply_job(thread, s.written(s.box.text).trim(), s.seq)
+                s.outbox.push(move job)
+                s.sending = true
+                return
+            }
+            s.keep_comment()
+            s.close_box()
+            s.sync_pics()
+        }
+        .CancelComment => if !s.sending { s.close_box() }
+        .EditDraft(ix) => {
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
+            let .Some(set) = s.draft_set() else { return }
+            if ix >= s.book.sets[set].comments.len() { return }
+            let text = s.book.sets[set].comments[ix].body.clone()
+            s.open_box(.Edit { ix }, Edit.of(text), mut cmds)
+        }
+        .DeleteDraft(ix) => {
+            let .Some(set) = s.draft_set() else { return }
+            if ix >= s.book.sets[set].comments.len() { return }
+            // The box may be editing a draft whose index is about to shift.
+            if s.target is .Some(.Edit { .. }) { s.target = .None; s.box = Edit {} }
+            let _ = s.book.sets[set].comments.try_remove(ix)
+            s.drop_empty_sets()
+            s.save = true
+            s.relist(false)
+        }
+        .ReplyTo(thread) => {
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
+            s.open_box(.Reply { thread: thread.clone() }, Edit {}, mut cmds)
+        }
+        .Resolve { thread, resolved } => {
+            if s.detail is .Some(d) {
+                let next = d.clone()
+                for t in mut next.threads.nodes { if t.id == thread { t.is_resolved = resolved } }
+                s.detail = .Some(move next)
+            }
+            for t in mut s.whole.threads.nodes { if t.id == thread { t.is_resolved = resolved } }
+            let job = resolve_job(thread, resolved, s.seq)
+            s.outbox.push(move job)
+            s.relist(false)
+        }
+        .ToggleThread(id) => {
+            if s.open_threads.contains(id) { s.open_threads.retain { x => x != id } } else { s.open_threads.push(id.clone()) }
+            s.relist(false)
+        }
+        .GoToHint(ix) => s.go_to_hint(ix, mut cmds)
+        .GoToThread(ix) => {
+            let .Some(d) = s.detail else { return }
+            if ix >= d.threads.nodes.len() { return }
+            let path = d.threads.nodes[ix].path.clone()
+            for i in 0..s.files.len() {
+                if s.files[i].path != path { continue }
+                s.pick_file(i)
+                for r in 0..s.rows.len() { if s.rows[r] == Row.Thread(ix) { s.reveal(r); return } }
+                return
+            }
+            s.tell(.Hint, "That file is no longer part of this pull request")
+        }
+        .StartReview => {
+            if !s.takes_notes() || s.reviewing || s.merge_open { return }
+            s.status_open = false
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
+            s.relist(false)
+            let text = if s.draft_set() is .Some(i) { s.book.sets[i].summary.clone() } else { "" }
+            let text = s.fold_in(text)
+            s.summary = Edit.of(text)
+            s.sync_pics()
+            s.reviewing = true
+            s.review_error = ""
+            s.verdict = .Comment
+            cmds.focus(summary_id())
+        }
+        .CancelReview => {
+            if s.submitting { return }
+            // The summary is kept for next time.
+            let text = s.written(s.summary.text)
+            if s.ensure_set() is .Some(i) {
+                s.book.sets[i].summary = move text
+                s.drop_empty_sets()
+                s.save = true
+            }
+            s.reviewing = false
+        }
+        .PickVerdict(v) => if !s.submitting && (s.is_open() || v is .Comment) { s.verdict = v }
+        .SubmitReview => {
+            if !s.reviewing || s.submitting || !s.submit_block().is_empty() { return }
+            let .Some(pr) = s.pr else { return }
+            let .Some(d) = s.detail else { return }
+            let comments: Vec<NewComment> = []
+            if s.draft_set() is .Some(i) {
+                for c in s.book.sets[i].comments {
+                    comments.push(NewComment {
+                        path: c.path.clone(), line: c.line, side: c.side.clone(), body: c.body.clone()
+                        start_line: if c.start > 0 { .Some(c.start) } else { .None }
+                        start_side: if c.start > 0 { .Some(c.side.clone()) } else { .None }
+                    })
+                }
+            }
+            let review = NewReview { commit_id: d.head.clone(), event: s.verdict.wire(), body: s.written(s.summary.text).trim(), comments: move comments }
+            let job = submit_job(pr, s.seq, review)
+            s.outbox.push(move job)
+            s.submitting = true
+            s.review_error = ""
+        }
+        .LoadDiff => s.load_diff()
+        .Grow { from, to } => s.grow(from, to)
+        .Shrink => s.shrink()
+        .Sift(f) => s.sift(f)
+        .SiftText(q) => { s.page.sift_text = q.clone(); s.page.sift_seq += 1; cmds.after(std.time.millis(SIFT_WAIT_MS), .SiftNow(s.page.sift_seq)) }
+        .SiftNow(n) => if n == s.page.sift_seq { s.sift(Sift { text: s.page.sift_text.clone(), ..s.page.sift.clone() }) }
+        .OpenPicker => {
+            if s.is_covered() { return }
+            s.picker = .Some(Picker {})
+            cmds.focus(picker_id())
+        }
+        .PickIn(from) => {
+            if s.is_covered() { return }
+            // Without files to go to, everything else is a fair answer.
+            let none = from is .Files && s.here().repo().is_empty()
+            s.picker = .Some(Picker { from: if none { .All } else { from }, query: if from is .Code && s.dug.repo == s.here().repo() { s.dug.q.clone() } else { "" } })
+            s.fill_picker()
+            s.need()
+            cmds.focus(picker_id())
+        }
+        .ClosePicker => { s.picker = .None; s.refocus(mut cmds) }
+        .PickQuery(q) => if s.picker is .Some(_) { s.picker = .Some(Picker { query: q.clone(), from: (s.picker ?? Picker {}).from }); s.fill_picker() }
+        .MovePick { down } => {
+            let .Some(p) = s.picker.clone() else { return }
+            let at = step_row(.Some(p.at), s.picks().len(), down)
+            let y = at.to_f32() * PICK_ROW_H
+            let room = (PICK_ROWS - 1).to_f32() * PICK_ROW_H
+            s.picker = .Some(Picker { at, off: std.num.max<f32>(std.num.min<f32>(p.off, y), y - room), ..p.clone() })
+        }
+        .ScrollPicks(dy) => {
+            let .Some(p) = s.picker.clone() else { return }
+            let most = std.num.max<f32>(s.picks().len().to_f32() - PICK_ROWS.to_f32(), 0.0) * PICK_ROW_H
+            s.picker = .Some(Picker { off: std.num.max<f32>(std.num.min<f32>(p.off + dy, most), 0.0), ..p.clone() })
+        }
+        .RunPick(row) => {
+            let .Some(p) = s.picker.clone() else { return }
+            if p.from is .Code && row is .None { if s.dig(p.query) { return } }
+            let picks = s.picks()
+            let at = row ?? p.at
+            if at >= picks.len() { return }
+            // Several labels or people are picked in a row.
+            if p.from.stays() { s.picker = .Some(Picker { at, ..p.clone() }) } else { s.picker = .None; s.refocus(mut cmds) }
+            // Sent rather than run here, because copying needs the clipboard.
+            cmds.send(picks[at].msg.clone())
+        }
+        .OpenMenu { x, y, on } => {
+            if s.merge_open || s.status_open || s.picker is .Some(_) { return }
+            let items = s.menu_items(on)
+            if items.is_empty() { return }
+            let left = std.num.max<f32>(std.num.min<f32>(x, s.w - MENU_W - 8.0), 8.0)
+            let top = std.num.max<f32>(std.num.min<f32>(y, s.h - menu_h(items) - 8.0), 8.0)
+            s.menu = .Some(Menu { x: left, y: top, items: move items })
+            s.hover = .None
+            cmds.focus(menu_id())
+        }
+        .CloseMenu => { s.menu = .None; s.refocus(mut cmds) }
+        .MoveMenu { down } => {
+            let .Some(m) = s.menu.clone() else { return }
+            s.menu = .Some(Menu { at: .Some(step_row(m.at, m.items.len(), down)), ..m.clone() })
+        }
+        .LeapTo { path, line } => s.leap_to(path, line, mut cmds)
+        .RunBar(i) => s.run_bar(i, mut cmds)
+        .RunMenu(row) => {
+            let .Some(m) = s.menu.clone() else { return }
+            let at = row ?? m.at ?? return
+            if at >= m.items.len() { return }
+            s.menu = .None
+            s.refocus(mut cmds)
+            cmds.send(m.items[at].msg.clone())
+        }
+        .CopyText { .. } => {}
+        .OpenUrl(url) => {
+            if !is_web(url) { s.tell(.Hint, "That isn't a web address, so it stays closed"); return }
+            let job = open_job(url)
+            s.outbox.push(move job)
+        }
+        .FindPr => {
+            if s.prefs.side_hidden { update(mut s, .Pref(.Side), mut cmds) }
+            cmds.focus(search_id())
+        }
+        .CommentAt { path, side, line } => {
+            if !s.takes_notes() || s.file >= s.files.len() { return }
+            if s.files[s.file].path != path { return }
+            if !s.can_note(path, side, line) { s.tell(.Hint, if s.since.on { NOT_HERE.clone() } else { NOT_CHANGED.clone() }); return }
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
+            for i in 0..s.files[s.file].lines.len() { if s.files[s.file].lines[i].anchor() == .Some((side, line)) { s.drag = .Some((i, i)) } }
+            s.open_box(.New { path: path.clone(), side, line, start: 0 }, Edit {}, mut cmds)
+        }
+        .SetViewed { path, viewed } => {
+            let id = if s.detail is .Some(d) { d.id.clone() } else { return }
+            for f in mut s.files { if f.path == path { f.viewed = viewed } }
+            let job = viewed_job(id, path, viewed, s.seq)
+            s.outbox.push(move job)
+        }
+        .StartMerge => {
+            if !s.can_merge() || s.reviewing || s.merge_open { return }
+            s.status_open = false
+            if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
+            s.relist(false)
+            s.merge_open = true
+            s.wording = .None
+            s.merge_error = ""
+            let own: Method = match s.rules.default_method { "MERGE" => .Merge, "REBASE" => .Rebase, _ => .Squash }
+            let usual = Method.of(s.prefs.method) ?? own
+            let allowed = s.methods()
+            s.method = if allowed.contains(usual) || allowed.is_empty() { usual } else { allowed[0] }
+        }
+        .CancelMerge => s.merge_open = false
+        .PickMethod(m) => if s.merging is .None { s.method = m; s.put_words() }
+        .ConfirmMerge => {
+            if !s.merge_open || s.merging is .Some(_) || !s.merge_block().is_empty() { return }
+            let .Some(pr) = s.pr else { return }
+            let .Some(d) = s.detail else { return }
+            let job = merge_job(pr, s.new_merge(d))
+            s.merging = .Some(Merging { pr: pr.clone(), numbers: [p.number for p in s.merge_prs()] })
+            s.merge_error = ""
+            s.notice = ""
+            s.outbox.push(move job)
+        }
+        .StartPr => s.start_making(mut cmds)
+        .CancelPr => s.stop_making()
+        .PrTitle(t) => if s.making is .Some(m) && !m.busy { s.making = .Some(Making { title: t.clone(), ..m.clone() }); s.stash_soon(mut cmds) }
+        .PrDrafted(on) => if s.making is .Some(m) && !m.busy { s.making = .Some(Making { draft: on, ..m.clone() }) }
+        .MakePr => s.make_pr()
+        .StartWords => s.start_words()
+        .WordTitle(t) => if s.wording is .Some(w) && s.merging is .None { s.wording = .Some(Wording { title: t.clone(), ..w.clone() }) }
+        .Sync { rebase } => s.sync_branch(rebase)
+        .Synced(seq) => {
+            if seq != s.seq || !s.syncing { return }
+            if s.sync_left == 0 { s.syncing = false; return }
+            s.sync_left -= 1
+            s.reload_detail()
+            cmds.after(std.time.seconds(3), .Synced(seq))
+        }
+        .Prune => s.prune()
+        .SetLabel { label, on } => s.set_label(label, on)
+        .SetAssignee { who, on } => s.set_assignee(who, on)
+        .PollMerge => {
+            let .Some(m) = s.merging else { return }
+            let job = merge_status_job(m.pr, m.uuid)
+            s.outbox.push(move job)
+        }
+        .ToggleStatus => {
+            if s.reviewing || s.merge_open { return }
+            s.status_open = !s.status_open && !s.statuses().is_empty()
+        }
+        .SetStatus(to) => {
+            s.status_open = false
+            let .Some(pr) = s.pr else { return }
+            let .Some(d) = s.detail else { return }
+            if d.status() == to || !s.statuses().contains(to) { return }
+            let job = status_job(d, to)
+            s.changing = .Some((pr.clone(), to))
+            s.outbox.push(move job)
+        }
+        .OpenInBrowser => {
+            let job = open_job(s.here().url())
+            s.outbox.push(move job)
+        }
+        .ClearNotice => { s.notice = ""; s.notice_held = false }
+        .EndNotice(seq) => s.end_notice(seq)
+        .HoldNotice(on) => s.hold_notice(on)
+        .MacNews => {}
+        .WatchRun(on) => s.watch_run(on)
+        .OpenNote(link) => s.open_note(link)
+        .NoteSettings => s.outbox.push(folder_job("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.develiott.Oxblood"))
+        .Pictured { key, image, w, h } => {
+            let here = false
+            for p in mut s.pics { if p.key == key { p.file = ""; p.image = image; p.w = w; p.h = h; p.lost = image.is_none(); here = true } }
+            if !here && !image.is_none() { s.spent.push(image) }
+            s.relist(false)
+        }
+        .Drawn { url, image } => for f in mut s.faces { if f.url == url { f.image = image; f.file = "" } }
+    }
+}

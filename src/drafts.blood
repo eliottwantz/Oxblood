@@ -1,0 +1,118 @@
+/// Comments you're still writing, until the review with them is sent. `store.blood` keeps them on disk.
+namespace oxblood
+
+/// A line comment that hasn't been sent. `start` is 0 unless it covers a range.
+@derive(std.Json, Eq)
+pub struct Draft {
+    pub path: str
+    pub line: u64
+    pub side: str
+    pub start: u64 = 0
+    pub body: str
+}
+
+/// One pull request's unsent review. `head` is the commit it was written against.
+@derive(std.Json)
+pub struct DraftSet {
+    pub repo: str
+    pub number: u64
+    pub head: str
+    pub comments: Vec<Draft> = []
+    pub summary: str = ""
+}
+@derive(std.Json) pub struct DraftBook { pub sets: Vec<DraftSet> = [], pub prs: Vec<PrDraft> = [], pub open: Vec<OpenBox> = [] }
+
+pub fn State.draft_set(s: State) -> Option<u64> {
+    let .Some(pr) = s.pr else { return .None }
+    for i in 0..s.book.sets.len() {
+        if s.book.sets[i].repo == pr.repo && s.book.sets[i].number == pr.number { return .Some(i) }
+    }
+    .None
+}
+
+pub fn State.draft_count(s: State) -> u64 {
+    if s.draft_set() is .Some(i) { s.book.sets[i].comments.len() } else { 0 }
+}
+
+/// Drafts were written against a commit that is no longer the head.
+pub fn State.drafts_stale(s: State) -> bool {
+    let .Some(i) = s.draft_set() else { return false }
+    let .Some(d) = s.detail else { return false }
+    s.book.sets[i].comments.len() > 0 && s.book.sets[i].head != d.head
+}
+
+/// Why the review can't be sent yet, or "" when it can.
+pub fn State.submit_block(s: State) -> str {
+    let body = !s.summary.is_blank()
+    if s.is_old() { return s.old_text() }
+    if s.review_waits() { return "Wait for the files to upload" }
+    match s.verdict {
+        .Approve => if s.is_mine() { "You can't approve your own pull request" } else { "" }
+        .RequestChanges => if s.is_mine() { "You can't request changes on your own pull request" } else if body { "" } else { "Say what needs to change" }
+        .Comment => if body || s.draft_count() > 0 { "" } else { "Write a summary or comment on a line first" }
+    }
+}
+
+/// The draft set of the open pull request, made on first use.
+pub fn State.ensure_set(mut s: State) -> Option<u64> {
+    if s.draft_set() is .Some(i) { return .Some(i) }
+    let .Some(pr) = s.pr else { return .None }
+    let head = if s.detail is .Some(d) { d.head.clone() } else { "" }
+    let set = DraftSet { repo: pr.repo.clone(), number: pr.number, head: move head }
+    s.book.sets.push(move set)
+    .Some(s.book.sets.len() - 1)
+}
+
+pub fn State.drop_empty_sets(mut s: State) {
+    s.book.sets.retain { d => d.comments.len() > 0 || !d.summary.trim().is_empty() }
+}
+
+/// Keeps what's in the comment box as a draft. False when it holds a reply, which can't be one.
+pub fn State.settle_box(mut s: State) -> bool {
+    if s.target is .None { return true }
+    if s.sending { return false }
+    let before: Option<str> = match s.target.clone() { .Some(.Body { was }) => .Some(was), .Some(.Fix { was, .. }) => .Some(was), _ => .None }
+    if before is .Some(was) {
+        if s.written(s.box.text) != was { return false }
+    } else if !s.box.is_blank() {
+        if s.target is .Some(.Reply { .. }) || s.target is .Some(.Talk) { return false }
+        s.keep_comment()
+    }
+    s.target = .None
+    s.box = Edit {}
+    s.drag = .None
+    true
+}
+
+pub fn State.keep_comment(mut s: State) {
+    let body = s.written(s.box.text).trim()
+    let .Some(set) = s.ensure_set() else { return }
+    match s.target.clone() {
+        .Some(.New { path, side, line, start }) => {
+            s.book.sets[set].comments.push(Draft { path: path.clone(), line, side: side.wire(), start, body: move body })
+        }
+        .Some(.Edit { ix }) => if ix < s.book.sets[set].comments.len() { s.book.sets[set].comments[ix].body = move body }
+        _ => return
+    }
+    s.save = true
+}
+
+const NOT_HERE: str = "GitHub takes comments only on lines the whole pull request changes. Show all changes to comment there."
+const NOT_CHANGED: str = "GitHub takes comments only on changed lines and the few around them"
+pub const REPLY_FIRST: str = "Send or cancel your comment first"
+
+pub fn State.close_box(mut s: State) {
+    s.target = .None
+    s.box = Edit {}
+    s.drag = .None
+    s.relist(false)
+}
+
+pub fn State.open_box(mut s: State, move target: Target, move box: Edit, mut cmds: ui.Cmds<Msg>) {
+    s.target = .Some(move target)
+    let text = s.fold_in(box.text)
+    s.box = if text == box.text { move box } else { Edit.of(text) }
+    s.sync_pics()
+    s.relist(false)
+    s.refocus(mut cmds)
+}

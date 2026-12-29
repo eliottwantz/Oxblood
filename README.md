@@ -182,12 +182,16 @@ mise run shots owner/repo         # the same for a repository's pages; add light
 
 `mise tasks` lists them all.
 
-`state.blood` holds the state and the pure `update`; `commands.blood` lists every
+`state.blood` holds the state, `msg.blood` lists everything that can happen, `change.blood` is the pure `update`,
+and `answers.blood` takes in what GitHub answers. `sizes.blood` knows how big everything is, `drafts.blood` holds the
+comments you're writing, `merge.blood` says what a pull request allows, and `tidy.blood` cleans GitHub's text up.
+`commands.blood` lists every
 command once, for the shortcuts, the picker and the menus; `view.blood`, `diff_view.blood`, `editor.blood`
 and `look.blood` draw it; `prose.blood` wraps text that has inline code;
 `gh.blood` builds and runs the `gh` commands, `direct.blood` sends the reads among them straight to GitHub, and `main.blood` connects them.
 
 `place.blood` names every page and reads links. `pages.blood` holds the repository and run pages,
+`load.blood` asks for what they need, `visit.blood` goes from one to the next,
 `page_view.blood` draws them and `page_commands.blood` lists their commands. `doc.blood` lays out files and
 logs, `tree.blood` works out the file tree and `code_view.blood` draws the Code tab,
 `overview.blood` the Overview. `commits.blood` holds the history and the commit page, and `commit_view.blood` draws them. `bar_view.blood` draws the title bar,

@@ -1,0 +1,173 @@
+/// Text as GitHub sends it, made ready to show: without hidden notes and HTML, with emoji for their names.
+namespace oxblood
+
+/// A comment's text without HTML comments, which bots use for hidden data.
+pub fn plain_body(s: str) -> str {
+    let out = drop_tags(without_notes(s.replace("\r", "")))
+    if out.contains("]: ") { out = inline_refs(out) }
+    named_emoji(plain_heads(out)).trim()
+}
+
+/// Text without what's between `<!--` and `-->`, which code keeps.
+priv fn without_notes(s: str) -> str {
+    if !s.contains("<!--") { return s.clone() }
+    let out: str = ""
+    let (from, at): (u64, u64) = (0, 0)
+    while at < s.len() {
+        if s.byte(at) == '`' { at = code_end(s, at); continue }
+        if s.byte(at) != '<' || !s[at..].starts_with("<!--") { at += 1; continue }
+        out.push(s[from..at])
+        at = std.num.min((s.find_from("-->", at) ?? s.len()) + 3, s.len())
+        from = at
+    }
+    out.push(s[std.num.min(from, s.len())..])
+    out
+}
+
+/// Where the code ends that starts with the backtick at `at`: a block at its closing line, and code in a
+/// line on that line. Backticks that start nothing end after themselves.
+pub fn code_end(s: str, at: u64) -> u64 {
+    let open = at
+    while open < s.len() && s.byte(open) == '`' { open += 1 }
+    let sign = s[at..open].clone()
+    let start = at
+    while start > 0 && (s.byte(start - 1) == ' ' || s.byte(start - 1) == '\t') { start -= 1 }
+    if open - at >= 3 && (start == 0 || s.byte(start - 1) == '\n') && !(s[open..s.find_from("\n", open) ?? s.len()].contains("`")) {
+        let i = s.find_from("\n", open) ?? return s.len()
+        while i < s.len() {
+            let end = s.find_from("\n", i + 1) ?? s.len()
+            if s[i + 1..end].trim().starts_with(sign) { return end }
+            i = end
+        }
+        return s.len()
+    }
+    let i = open
+    while i < s.len() && s.byte(i) != '\n' {
+        if s.byte(i) != '`' { i += 1; continue }
+        let end = i
+        while end < s.len() && s.byte(end) == '`' { end += 1 }
+        if end - i == open - at { return end }
+        i = end
+    }
+    open
+}
+
+/// Headings underlined with `===` or `---`, written with `#` instead.
+priv fn plain_heads(s: str) -> str {
+    if !s.contains("\n==") && !s.contains("\n--") { return s.clone() }
+    let out: Vec<str> = []
+    let fenced = false
+    for l in s.split("\n") {
+        let t = l.trim()
+        if t.starts_with("```") { fenced = !fenced }
+        let under = !fenced && !l.starts_with("    ") && ((t.len() >= 2 && t.replace("=", "").is_empty()) || (t.len() >= 2 && t.replace("-", "").is_empty()))
+        if under && out.len() > 0 {
+            let k = out.len() - 1
+            if !out[k].trim().starts_with("```") && !starts_block(out[k].trim()) { out[k] = "${if t.byte(0) == '=' { "#" } else { "##" }} ${out[k].trim()}"; continue }
+        }
+        out.push(l.clone())
+    }
+    join_lines(out)
+}
+
+/// `:tada:` as the emoji it names. Code keeps it as it's written, and so do names GitHub doesn't have.
+pub fn named_emoji(s: str) -> str {
+    if !s.contains(":") { return s.clone() }
+    let out: str = ""
+    let (from, at): (u64, u64) = (0, 0)
+    while at < s.len() {
+        let c = s.byte(at)
+        if c == '`' { at = code_end(s, at); continue }
+        if c != ':' { at += 1; continue }
+        let end = at + 1
+        while end < s.len() && end - at < 60 && ((s.byte(end) >= 'a' && s.byte(end) <= 'z') || (s.byte(end) >= '0' && s.byte(end) <= '9') || s.byte(end) == '_' || s.byte(end) == '+' || s.byte(end) == '-') { end += 1 }
+        if end >= s.len() || s.byte(end) != ':' || end < at + 2 { at = std.num.max(end, at + 1); continue }
+        let name = "\n${s[at + 1..end]} "
+        // In `10:30:15` the middle names nothing.
+        let k = EMOJI.find(name) ?? { at = end; continue }
+        let to = k + name.len()
+        out.push(s[from..at])
+        out.push(EMOJI[to..EMOJI.find_from("\n", to) ?? EMOJI.len()])
+        at = end + 1
+        from = at
+    }
+    out.push(s[from..])
+    out
+}
+
+const TAGS: [str; 36] = [
+    "picture", "source", "img", "sub", "sup", "br", "details", "summary", "p", "div", "span", "a", "b", "i", "em"
+    "strong", "kbd", "code", "pre", "ul", "ol", "li", "table", "tr", "td", "th", "tbody", "thead", "hr", "blockquote"
+    "h1", "h2", "h3", "h4", "h5", "h6"
+]
+
+/// An attribute of an HTML tag, or "".
+priv fn attr(tag: str, name: str) -> str {
+    let low = tag.lower().replace("\n", " ")
+    let at = (low.find(" $name=") ?? return "") + name.len() + 2
+    if at >= tag.len() || low.len() != tag.len() { return "" }
+    let q = tag.byte(at)
+    if q == '"' || q == '\'' { return tag[at + 1..tag.find_from(if q == '"' { "\"" } else { "'" }, at + 1) ?? tag.len()].clone() }
+    let end = low.find_from(" ", at) ?? tag.len()
+    tag[at..end].clone().replace("/", "")
+}
+
+/// Text without the HTML tags GitHub allows. Code between backticks and anything that isn't one of
+/// those tags, like `Vec<T>`, stays. An image is written the way Markdown does, with its size as the title.
+pub fn drop_tags(s: str) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    let from: u64 = 0
+    while at < s.len() {
+        let c = s.byte(at)
+        if c == '`' { at = code_end(s, at); continue }
+        if c != '<' { at += 1; continue }
+        let end = s.find_from(">", at) ?? break
+        let i = if s.byte(at + 1) == '/' { at + 2 } else { at + 1 }
+        let j = i
+        while j < end && s.byte(j) != ' ' && s.byte(j) != '/' && s.byte(j) != '\n' { j += 1 }
+        let name = s[i..j].lower()
+        let known = false
+        for g in TAGS { if g == name { known = true } }
+        if !known { at += 1; continue }
+        out.push(s[from..at])
+        let ends_block = name == "summary" || name == "p" || name == "div" || name == "li" || name == "tr"
+        if name.len() == 2 && name.byte(0) == 'h' && name != "hr" {
+            out.push("\n")
+            if s.byte(at + 1) != '/' { out.push("######"[0..std.num.min((name.byte(1) - '0').to_u64(), 6)]); out.push(" ") }
+        }
+        if name == "br" || (ends_block && s.byte(at + 1) == '/') { out.push("\n") }
+        if name == "img" {
+            let tag = s[at..end].clone()
+            let alt = attr(tag, "alt").replace("[", "").replace("]", "").replace("\n", " ")
+            let src = attr(tag, "src").replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+            out.push(if src.is_empty() { alt } else { "![$alt]($src \"=${attr(tag, "width")}x${attr(tag, "height")}\")" })
+        }
+        at = end + 1
+        from = at
+    }
+    out.push(s[from..])
+    out
+}
+
+/// Markdown links as their text alone: `[docs](https://x)` reads "docs".
+pub fn unlink(s: str) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    while at < s.len() {
+        let mid = s.find_from("](", at) ?? s.len()
+        if mid >= s.len() { break }
+        let end = s.find_from(")", mid) ?? s.len()
+        if end >= s.len() { break }
+        // The nearest `[` before the `](` opens the text.
+        let open = mid
+        while open > at && s.byte(open) != '[' { open -= 1 }
+        if s.byte(open) != '[' { out.push(s[at..end + 1]); at = end + 1; continue }
+        let from = if open > at && s.byte(open - 1) == '!' { open - 1 } else { open }
+        out.push(s[at..from])
+        out.push(s[open + 1..mid])
+        at = end + 1
+    }
+    if at < s.len() { out.push(s[at..]) }
+    out
+}

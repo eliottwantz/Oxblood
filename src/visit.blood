@@ -1,0 +1,181 @@
+/// Going from page to page, and what the buttons on a page do.
+namespace oxblood
+
+pub fn State.pick_job(mut s: State, id: u64) {
+    if s.run.job == id && s.run.log_got.error.is_empty() { return }
+    s.run.job = id
+    s.run.log = Doc {}
+    s.run.log_got = Fetch {}
+}
+
+const TRAIL_MAX: u64 = 100
+
+/// Goes to a page. False when an unsent reply is in the way.
+pub fn State.visit(mut s: State, to: Place, record: bool) -> bool {
+    let from = s.here()
+    if from == to { return true }
+    if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return false }
+    if s.making is .Some(m) { if m.busy { return false }; s.stop_making() }
+    if record {
+        s.back.push(from.clone())
+        if s.back.len() > TRAIL_MAX { let _ = s.back.try_remove(0) }
+        s.ahead = []
+    }
+    if from is .Pr(pr) { s.pr_tabs.insert(pr.label(), s.tab) }
+    s.place = to.clone()
+    s.quiet = false
+    // What it says is about the page you leave.
+    s.notice = ""
+    s.close_pr()
+    let repo = to.repo()
+    if !(to is .Pr(_)) && !repo.is_empty() && s.page.name != repo { s.page = RepoPage { name: repo.clone() } }
+    match to {
+        .Pr(pr) => s.open_pr(pr)
+        .Repo { rev, .. } => if s.page.rev != rev { s.page.rev = rev.clone(); s.page.commit = .None }
+        .Run { repo, id, job } => if s.run.id != id || s.run.repo != repo { s.run = RunPage { repo: repo.clone(), id, job } } else if job > 0 { s.pick_job(job) }
+        // Its files went away with the last page, so it's read again. What's kept shows at once.
+        .Commit { repo, oid } => { s.commit = CommitPage { repo: repo.clone(), oid: oid.clone() }; s.tab = 1; s.files_old = false }
+        .Compare { repo, .. } => { s.cmp = ComparePage { repo: repo.clone() }; s.tab = 1; s.files_old = false }
+        .Home | .Settings => {}
+    }
+    s.cache_size = .None
+    if s.prefs.resume && !(to is .Settings) { s.prefs.last = to.url(); s.save_prefs = true }
+    s.need()
+    s.sync_pics()
+    true
+}
+
+pub fn State.retrace(mut s: State, back: bool) {
+    let from = s.here()
+    let to = (if back { try s.back.pop() } else { try s.ahead.pop() }).ok() ?? return
+    if !s.visit(to, false) {
+        if back { s.back.push(to.clone()) } else { s.ahead.push(to.clone()) }
+        return
+    }
+    if back { s.ahead.push(move from) } else { s.back.push(move from) }
+    // A pull request opens again on the tab it was left on.
+    if to is .Pr(pr) { if s.pr_tabs.lookup(pr.label()) is .Some(t) { s.tab = t; s.need_pr() } }
+}
+
+/// Reads the open page again.
+pub fn State.reload_page(mut s: State) {
+    match s.place.clone() {
+        .Home => s.load_repos()
+        .Pr(_) | .Settings => {}
+        .Repo { tab, .. } => {
+            s.page.got = Fetch {}
+            match tab {
+                .Overview | .Code => { if !s.page.tree_got.error.is_empty() { s.page.tree_got = Fetch {} }; if !s.page.blob_got.error.is_empty() { s.page.blob_got = Fetch {} }; if !s.page.news_got.error.is_empty() { s.page.news_got = Fetch {}; s.page.news_at = "" }; if !s.page.folk_got.error.is_empty() { s.page.folk_got = Fetch {} }; s.page.level_got = Fetch {} }
+                .Commits => s.page.history_of = "?"
+                .Pulls => s.page.pulls_got = Fetch {}
+                .Actions => { s.page.runs_got = Fetch {}; s.page.flows_got = Fetch {}; s.page.runs_page = 1 }
+                .Releases => { s.page.rel_got = Fetch {}; s.page.rel_page = 1; s.page.tags_got = Fetch {} }
+            }
+        }
+        .Commit { .. } => { s.commit.got = Fetch {}; if !s.commit.files_got.error.is_empty() { s.commit.files_got = Fetch {} } }
+        .Compare { .. } => { s.page.got = Fetch {}; s.cmp.got = Fetch {} }
+        .Run { .. } => { s.run.got = Fetch {}; s.run.jobs_got = Fetch {}; if !s.run.log_got.error.is_empty() { s.run.log_got = Fetch {} } }
+    }
+    s.need()
+}
+
+/// Asks again about what's still running, at most every few seconds.
+pub fn State.poll(mut s: State) {
+    if !s.is_live() && s.now >= s.run.watch { return }
+    let every: i64 = if s.pr is .Some(_) { 20 } else if s.place is .Run { .. } { 5 } else { 12 }
+    if s.now - s.polled < every { return }
+    s.polled = s.now
+    if !s.page_busy() { s.quiet = true }
+    if s.pr is .Some(_) { if !s.detail_busy && s.rest.is_empty() { s.reload_detail() }; return }
+    match s.place.clone() {
+        .Run { repo, id, .. } => {
+            let (a, b) = (run_info_job(repo, id), jobs_job(repo, id))
+            if !s.run.got.busy { s.run.got = Fetch { done: true, ..begun(a) }; s.outbox.push(move a) }
+            if !s.run.jobs_got.busy { s.run.jobs_got = Fetch { done: true, ..begun(b) }; s.outbox.push(move b) }
+        }
+        .Repo { name, tab: .Actions, .. } => {
+            let a = runs_job(name, s.page.flow, 1)
+            if !s.page.runs_got.busy { s.page.runs_got = Fetch { done: true, ..begun(a) }; s.outbox.push(move a) }
+        }
+        _ => {}
+    }
+}
+
+pub fn State.page_op(mut s: State, op: PageOp) {
+    match op {
+        .Filter(q) => s.repos.filter = q.clone()
+        .PullState(x) => {
+            if s.page.pull_state == x { return }
+            s.page.pull_state = x.clone()
+            s.relist_pulls()
+        }
+        .MorePulls => {
+            if s.page.pulls_got.busy || s.page.pulls_next.is_empty() { return }
+            let j = s.listed_job(s.page.pulls_next)
+            s.page.pulls_got = Fetch { done: true, ..begun(j) }
+            s.ask(move j)
+        }
+        .MoreCommits => s.more_history()
+        .Flow(id) => {
+            if s.page.flow == id { return }
+            s.page.flow = id
+            s.page.runs = []
+            s.page.runs_page = 1
+            s.page.runs_got = Fetch {}
+            s.need()
+        }
+        .MoreRuns => {
+            if s.page.runs_got.busy { return }
+            s.page.runs_page += 1
+            let j = runs_job(s.page.name, s.page.flow, s.page.runs_page)
+            s.page.runs_got = Fetch { done: true, ..begun(j) }
+            s.ask(move j)
+        }
+        // The list reaches only as far back as both of its halves do, so the shorter one goes on.
+        .MoreShipped => {
+            let (r, g) = (s.page.rel_reach(), s.page.tag_reach())
+            if s.page.rel_more && !s.page.rel_got.busy && (r >= g || s.page.rel_only) {
+                s.page.rel_page += 1
+                let j = releases_job(s.page.name, s.page.rel_page)
+                s.page.rel_got = Fetch { done: true, ..begun(j) }
+                s.ask(move j)
+            }
+            if !s.page.tags_next.is_empty() && !s.page.tags_got.busy && g >= r && !s.page.rel_only {
+                let j = tags_job(s.page.name, s.page.tags_next)
+                s.page.tags_got = Fetch { done: true, ..begun(j) }
+                s.ask(move j)
+            }
+        }
+        .OnlyReleases(on) => s.page.rel_only = on
+        .Raw(on) => { s.page.raw = on; if !on && s.blame.on && is_markdown(s.page.blob_path) { s.show_blame(false) } }
+        .ShowBlame(on) => { s.show_blame(on); s.need() }
+        .Fold(path) => { s.fold(path); s.need() }
+        .CloseFolders => { s.page.files.open = []; s.lay_tree(); s.need_news() }
+        .ScrollTree(dy) => { let _ = s.page.files.list.scroll_by(dy); s.need_news() }
+        .PickJob(id) => { s.pick_job(id); s.need() }
+        .GoStep { job, step } => {
+            if s.run.job != job { s.pick_job(job); s.need(); return }
+            for j in s.run.jobs.clone() {
+                if j.id != job { continue }
+                for x in j.steps ?? [] {
+                    if x.number != step { continue }
+                    if s.run.log.line_at(x.started_at ?? "") is .Some(i) { s.run.log.go_to(i) }
+                }
+            }
+        }
+        .Act { what } => {
+            if s.run.id == 0 || !s.can_write() { return }
+            let j = run_act_job(s.run.repo, s.run.id, what)
+            s.outbox.push(move j)
+            s.tell(.Busy, if what == "cancel" { "Cancelling…" } else { "Starting again…" })
+        }
+        .Scroll(dy) => { if s.place is .Run { .. } { let _ = s.run.log.list.scroll_by(dy) } else { let _ = s.page.doc.list.scroll_by(dy) } }
+        .FirstError => if s.run.log.first_error() is .Some(i) { s.run.log.go_to(i) }
+        .ToggleGroup(line) => s.run.log.toggle(line)
+        .AllGroups(on) => {
+            s.run.log.open = []
+            if on { for i in 0..s.run.log.lines.len() { if s.run.log.is_head(i) { s.run.log.open.push(i) } } }
+            s.lay_docs(false)
+        }
+    }
+}

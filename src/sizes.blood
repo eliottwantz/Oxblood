@@ -1,0 +1,113 @@
+/// How big everything in the window is, and what's at a point of it.
+namespace oxblood
+
+/// The sidebar's width, until you drag its edge.
+pub const SIDE_W: f32 = 300.0
+/// The title bar's buttons have to fit above it.
+pub const SIDE_MIN: f32 = 240.0
+pub const SIDE_MAX: f32 = 520.0
+/// What the page needs at least.
+pub const PAGE_MIN: f32 = 670.0
+pub const FILES_W: f32 = 264.0
+/// Between the page and the window's top, right and bottom, beside the sidebar.
+pub const GAP: f32 = 8.0
+/// The strip with the window's own close, minimize and zoom buttons, the page's title and what it
+/// can do; it also drags the window.
+pub const TOP_H: f32 = 52.0
+/// What's under the title of a pull request or a run, and a repository's tabs.
+pub const HEAD_H: f32 = 70.0
+pub const TABS_H: f32 = 37.0
+pub const BAR_H: f32 = 40.0
+pub const DOCK_H: f32 = 208.0
+pub const ROW_H: f32 = 20.0
+pub const GUTTER_W: f32 = 112.0
+
+/// Advance of the 12 pt monospaced font, rounded up. Drawing measures the real one.
+pub const MONO_W: f32 = 7.3
+pub const NOTE_LINE_H: f32 = 18.0
+/// Rows of text the comment box and the review summary show at once.
+pub const DOCK_ROWS: u64 = 6
+pub const SUMMARY_ROWS: u64 = 7
+pub const SUMMARY_COLS: u64 = 68
+
+/// The sidebar's width, or nothing while it's hidden.
+pub fn State.side_w(s: State) -> f32 { if s.prefs.side_hidden { 0.0 } else { s.side_fit(s.prefs.side_w.to_f32()) } }
+
+/// The width nearest to `w` that the sidebar can have in this window.
+pub fn State.side_fit(s: State, w: f32) -> f32 { std.num.clamp<f32>(w, SIDE_MIN, std.num.clamp<f32>(s.w - PAGE_MIN, SIDE_MIN, SIDE_MAX)) }
+
+/// What the page leaves free on the right and at the bottom: the gap. It fills the window without the sidebar.
+pub fn State.edge(s: State) -> f32 { if s.prefs.side_hidden { 0.0 } else { GAP } }
+pub fn State.main_w(s: State) -> f32 { s.w - s.side_w() - s.edge() }
+
+pub fn State.diff_w(s: State) -> f32 { std.num.max<f32>(s.main_w() - FILES_W, 320.0) }
+
+pub fn State.diff_h(s: State) -> f32 {
+    let dock = if s.target is .Some(_) { DOCK_H } else { 0.0 }
+    let head = if s.in_commit() { TABS_H + 2.0 + s.commit_h() } else if s.in_compare() { TABS_H + 2.0 + BAR_H } else { HEAD_H }
+    std.num.max<f32>(s.h - s.edge() - TOP_H - head - BAR_H - dock - s.find_h(), 60.0)
+}
+
+/// The height of a line of code and the advance of its font, at the size you chose.
+pub fn State.row_h(s: State) -> f32 { ROW_H - 12.0 + s.prefs.code_size.to_f32() }
+pub fn State.mono_w(s: State) -> f32 { MONO_W * s.prefs.code_size.to_f32() / 12.0 }
+
+pub fn State.code_cols(s: State) -> u64 {
+    if s.is_split() { return std.num.max<u64>(((s.half_w() - HALF_GUTTER - 8.0) / s.mono_w()).to_u64(), 20) }
+    std.num.max<u64>(((s.diff_w() - GUTTER_W - 20.0) / s.mono_w()).to_u64(), 20)
+}
+pub fn State.box_cols(s: State) -> u64 { std.num.max<u64>((((if s.is_below() { s.main_w() } else { s.diff_w() }) - 56.0) / MONO_W).to_u64(), 20) }
+pub fn State.note_w(s: State) -> f32 { std.num.min<f32>(s.diff_w() - 72.0, 720.0) }
+
+/// The diff row at `y` points below the top of the list.
+pub fn State.row_at(s: State, y: f32) -> Option<u64> {
+    let at = s.list.shown()
+    let top = at.top
+    let i = at.anchor
+    while i < s.heights.len() {
+        if y >= top && y < top + s.heights[i] { return .Some(i) }
+        top += s.heights[i]
+        i += 1
+    }
+    .None
+}
+
+/// Where the caret of the focused text box is in the window, for the input method's popup.
+/// Until the box has been drawn once, it's a close guess.
+pub fn State.caret_at(s: State) -> Option<(f32, f32)> {
+    if !s.typing || (!s.in_summary() && s.target is .None) { return .None }
+    let (e, cols, shown, x, y) = if s.in_summary() { (s.summary.clone(), SUMMARY_COLS, s.summary_rows(), s.w / 2.0 - 250.0, s.h / 2.0 - 130.0) } else {
+        (s.box.clone(), s.box_cols(), DOCK_ROWS, s.side_w() + (if s.is_below() { 0.0 } else { FILES_W }) + 26.0, s.h - s.edge() - DOCK_H + 46.0)
+    }
+    let (x, y) = if s.box_rect is .Some(r) { (r.x + 10.0, r.y + 10.0) } else { (x, y) }
+    let rows = e.rows(cols)
+    let (row, col) = e.locate(rows, e.caret)
+    .Some((x + col.to_f32() * MONO_W, y + e.view(rows, row, shown).1.to_f32() * 18.0))
+}
+
+/// Height of a thread card. `diff_view.blood` draws to the same numbers.
+pub fn thread_h(s: State, t: Thread) -> f32 {
+    if !thread_open(s, t) { return 44.0 }
+    let h: f32 = 12.0 + 38.0 + 8.0
+    let old = s.thread_old(t)
+    for c in t.comments.nodes {
+        h += 20.0 + s.note_h(plain_body(c.body), old) + 10.0 + reactions_h(c.reactions)
+    }
+    h
+}
+
+pub fn draft_h(s: State, d: Draft) -> f32 {
+    12.0 + 20.0 + s.note_h(d.body, s.draft_old(d)) + 38.0 + 8.0
+}
+
+/// The pointer has the shape for dragging the sidebar's edge.
+pub fn State.on_edge(s: State) -> bool { !s.prefs.side_hidden && (s.edge_held is .Some(_) || (s.edge_over && !s.is_covered())) }
+
+/// Remembers the window's size for the next time it opens.
+pub fn State.keep_size(mut s: State) {
+    let (w, h) = (std.f32.round(s.w).to_u64(), std.f32.round(s.h).to_u64())
+    if s.full || (w == s.prefs.win_w && h == s.prefs.win_h) { return }
+    s.prefs.win_w = w
+    s.prefs.win_h = h
+    s.save_prefs = true
+}
