@@ -17,8 +17,9 @@ const SEEN_MAX: u64 = 20_000
 /// The part of something to draw, in points from its top. `h` is its height once it was drawn whole.
 @derive(Copy) priv struct Seen { id: ui.Id, from: f32 = 0.0, to: f32 = FIRST, h: f32 = -1.0, rev: u64 = 0, whole: bool = false, used: u64 = 0 }
 
-/// A text that's laid out already. `tops` and `lines` have where each block starts, and the total last.
-pub struct Laid { id: ui.Id, text: str, width: f32, pics: u64, base: str, pub blocks: Vec<Block>, pub tops: Vec<f32>, pub lines: Vec<u64> }
+/// A text that's laid out already. `tops` and `lines` have where each block starts, and the total last. `digit` is
+/// how wide a digit was: before the window is there, the first drawing only has estimates to go by.
+pub struct Laid { id: ui.Id, text: str, width: f32, digit: f32, pics: u64, base: str, pub blocks: Vec<Block>, pub tops: Vec<f32>, pub lines: Vec<u64> }
 
 pub struct Sight {
     priv seen: Vec<Seen> = []
@@ -95,15 +96,16 @@ pub fn Sight.room(mut k: Sight, id: ui.Id, rev: u64) -> Option<f32> {
 /// Lays a text out, unless it is already, and says which it is in `laid` and what of it to draw.
 pub fn Sight.lay(mut k: Sight, s: State, id: ui.Id, text: str, width: f32, look: Look, one: |str, ui.Font| -> f32) -> (u64, u64, u64) {
     let base: str = if look.base is .Some(b) { "${b.repo} ${b.rev} ${b.dir}" } else { look.repo.clone() }
+    let digit = one("0", ui.Font.sized(12.0, ui.FACE_MONO))
     let i = k.laid_at.get_cloned(id) ?? k.laid.len()
-    let fresh = i < k.laid.len() && k.laid[i].width == width && k.laid[i].pics == k.pics && k.laid[i].base == base && k.laid[i].text == text
+    let fresh = i < k.laid.len() && k.laid[i].width == width && k.laid[i].digit == digit && k.laid[i].pics == k.pics && k.laid[i].base == base && k.laid[i].text == text
     if !fresh {
         let blocks = lay_prose(s, text, width, look, one)
         let lines: Vec<u64> = [0]
         let n: u64 = 0
         for b in blocks { for c in b.cells { n += c.items.len() }; lines.push(n) }
         let tops = tops_of([b.top + b.h for b in blocks])
-        let made = Laid { id, text: text.clone(), width, pics: k.pics, base: move base, blocks: move blocks, tops: move tops, lines: move lines }
+        let made = Laid { id, text: text.clone(), width, digit, pics: k.pics, base: move base, blocks: move blocks, tops: move tops, lines: move lines }
         if i < k.laid.len() { k.laid[i] = move made } else { k.laid.push(move made); k.laid_at.insert(id, i) }
     }
     let x = k.seen_of(id)

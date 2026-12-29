@@ -88,3 +88,13 @@ test "what a commit holds is asked for once, and what can change every time" {
     let pr = PrRef { repo: "o/r", number: 1 }
     for j in [tree_job("o/r", "main"), blob_job("o/r", "main", "a"), diff_job(pr, 1, oid), files_job(pr, 1), detail_job(pr, 1), commit_job("o/r", oid), info_job("o/r", oid)] { assert !is_fixed(j.call, j.key) }
 }
+
+test "a text laid out before the font could be measured is laid out again" {
+    let seen = Sight.new()
+    let id = ui.key("text")
+    let long = "`src/a/path/that/has/no/spaces/in/it`"
+    let (a, _, _) = seen.lay(State {}, id, long, 150.0, Look {}) { t, _ => t.len().to_f32() * 5.0 }
+    let few = seen.laid[a].lines[1]
+    let (b, _, _) = seen.lay(State {}, id, long, 150.0, Look {}) { t, _ => t.len().to_f32() * 10.0 }
+    assert a == b && seen.laid[b].lines[1] > few
+}
