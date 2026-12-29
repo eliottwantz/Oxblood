@@ -15,12 +15,6 @@ static void tell(void) {
     if (g_pipe[1] >= 0) { ssize_t n = write(g_pipe[1], "!", 1); (void)n; }
 }
 
-// The little of Sparkle that's used. It's loaded from inside the app's bundle, so nothing links to it.
-@interface NSObject (OxSparkle)
-- (instancetype)initWithStartingUpdater:(BOOL)start updaterDelegate:(id)updater userDriverDelegate:(id)driver;
-- (void)checkForUpdates:(id)sender;
-@end
-
 @interface OxListener : NSObject <UNUserNotificationCenterDelegate>
 @property (atomic, copy) NSString *clicked;
 @end
@@ -217,26 +211,4 @@ size_t ox_file(uint8_t *out, size_t cap) {
         if (n > 0) return n;
     }
     return 0;
-}
-
-static NSBundle *sparkle(void) {
-    NSBundle *app = NSBundle.mainBundle;
-    // Without a key to check it with, no update could be trusted.
-    if (![app objectForInfoDictionaryKey:@"SUPublicEDKey"] || ![app objectForInfoDictionaryKey:@"SUFeedURL"]) return nil;
-    return [NSBundle bundleWithURL:[app.privateFrameworksURL URLByAppendingPathComponent:@"Sparkle.framework"]];
-}
-
-uint32_t ox_can_update(void) { return sparkle() != nil; }
-
-uint32_t ox_update(void) {
-    static id controller = nil;
-    if (!controller) {
-        NSBundle *b = sparkle();
-        if (![b loadAndReturnError:nil]) return 0;
-        controller = [[b classNamed:@"SPUStandardUpdaterController"] alloc];
-        controller = [controller initWithStartingUpdater:YES updaterDelegate:nil userDriverDelegate:nil];
-    }
-    if (!controller) return 0;
-    [controller checkForUpdates:nil];
-    return 1;
 }

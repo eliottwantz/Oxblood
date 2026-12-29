@@ -14,8 +14,6 @@ pub extern service Mac {
     fn choose() = "ox_choose"
     fn paste() -> u32 = "ox_paste"
     fn file(mut out: [u8]) -> u64 = "ox_file"
-    fn can_update() -> u32 = "ox_can_update"
-    fn update() -> u32 = "ox_update"
 }
 
 /// The one part a worker calls: it wakes the window.

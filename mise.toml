@@ -57,10 +57,6 @@ run = "scripts/bump.sh ${usage_part?} && scripts/notes.sh"
 description = "Draft the notes of the version in package.blood in CHANGELOG.md, with Claude Code"
 run = "scripts/notes.sh"
 
-[tasks."release:key"]
-description = "Make the key that updates are signed with, once, and keep its private half in your keychain"
-run = "scripts/release-key.sh"
-
 [tasks.release]
 description = "Make the signed and notarized DMG in build/release"
 run = "scripts/release.sh"
@@ -70,5 +66,5 @@ description = "Try a release without Apple or GitHub; its DMG isn't for sharing"
 run = "scripts/release.sh --rehearse"
 
 [tasks."release:draft"]
-description = "Make the DMG and upload it to a draft release on GitHub"
+description = "Make the DMG and the signed update, and upload them to a draft release on GitHub"
 run = "scripts/release.sh --draft"

@@ -120,6 +120,6 @@ pub fn sidebar(s: State, mut v: ui.View<Msg>) {
                 for i in 0..s.prefs.sidebar.len() { if s.prefs.sidebar[i].on { side_slot(s, i, s.prefs.sidebar[i], mut v) } }
             }
         }
-        if s.news_of_app() is .Some(n) { update_row(s, n, mut v) }
+        if s.can_install { update_part(s, mut v) } else if s.news_of_app() is .Some(n) { update_row(n, mut v) }
     }
 }

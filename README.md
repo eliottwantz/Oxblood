@@ -188,8 +188,10 @@ updates, words and cleans up a merge, `meta.blood` holds labels and assignees, a
 `theme.blood` holds the colors: each is written as its dark one, and `rgb(v, …)` turns it light when needed.
 `tip.blood` the labels on buttons, `side_view.blood` the sidebar and `settings_view.blood` the settings, which
 `settings.blood` holds.
-`account.blood` helps with signing in and looks for newer versions. [Sparkle](https://sparkle-project.org) installs them:
-`scripts/sparkle.sh` downloads it when the app is packaged, so `app:dev` has no Install button.
+`account.blood` helps with signing in. `updates.blood` shows how an update goes, and
+[blood-updater](https://github.com/eliottwantz/blood-updater) does it: it looks for one, checks its signatures, puts it in
+place once the app quits, and brings the old version back, with your settings and drafts, if the new one doesn't open.
+`app:dev` can't update itself. `scripts/updater.sh` gets the release command from the commit that `package.lock` names.
 `cache.blood` keeps answers and avatars in `~/Library/Caches/Oxblood`, for a month and up to 300 MB. It's safe to
 delete. What a commit holds never changes, so files, folders and commit diffs aren't asked for again while they're kept.
 `sight.blood` keeps long pages fast: only what's near the visible part is drawn. A list in a page that scrolls goes
@@ -208,12 +210,12 @@ Once per Mac, with a paid Apple Developer account:
 1. Put the team's **Developer ID Application** certificate and its private key in your keychain, from a `.p12`.
 2. Save a login for Apple's notary service, using an [app-specific password](https://support.apple.com/102654):
    `xcrun notarytool store-credentials notary-profile`
+3. Get what signs updates: `mise use -g packslip zstd`, and [1Password's `op`](https://developer.1password.com/docs/cli/).
 
-Then once for the app, run `mise run release:key` and commit `assets/sparkle-public-key.txt`. This makes the key that
-updates are signed with. Its private half stays in your keychain; back it up the way the script says. Do this
-before the first release, because a copy released without it can't install updates.
-
-To sign with another team, set `OXBLOOD_TEAM_ID`.
+Updates are signed with a key of their own. Its public half is `assets/update-key.pub`, which is also in
+`src/updates.blood`. The private half is in 1Password: the document "Oxblood update key" in the vault "Dev". Installed
+copies only take what this key and the same Apple team signed, so losing either means that people have to download the
+next version by hand. To keep the key elsewhere, set `OXBLOOD_KEY_COMMAND` to what prints it.
 
 For each release, raise the version with `mise run bump patch` (or `minor`, `major`). It also has Claude Code draft the
 version's notes in `CHANGELOG.md`, from the commits since the last release. Read and edit them, as people see them in the
@@ -223,11 +225,12 @@ GitHub. Then run one of these:
 ```sh
 mise run release:rehearse   # everything but Apple's part
 mise run release            # builds build/release/Oxblood-VERSION.dmg
-mise run release:draft      # also uploads it to a draft release on GitHub, for you to publish
+mise run release:draft      # also signs the update, and uploads both to a draft release on GitHub, for you to publish
 ```
 
-The draft also has `appcast.xml`, which tells copies of the app about the version. They see it once you publish the
-release, as long as it's the latest one.
+The draft has the DMG for new people, the packed app and patches from the last three versions for those who have it, and
+`packslip.sigstore.json`, which tells them about the version. They see it once you publish the release, as long as it's
+the latest one. The signature also goes to a public log, for good, with the name of this repository.
 
 People who use the app need `gh`, signed in.
 
@@ -247,6 +250,7 @@ People who use the app need `gh`, signed in.
 
 ## Credits
 
-Updates are installed by [Sparkle](https://sparkle-project.org), under its [license](https://github.com/sparkle-project/Sparkle/blob/2.x/LICENSE).
+Updates are installed by [blood-updater](https://github.com/eliottwantz/blood-updater), under the MIT License. Its signature checker has
+Rust libraries by others, whose licenses are in the app.
 
 The file icons are [Pierre's](https://github.com/pierrecomputer/vscode-icons), under the [MIT License](assets/pierre-icons/LICENSE.md).

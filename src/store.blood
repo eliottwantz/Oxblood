@@ -1,9 +1,10 @@
 /// Keeps unsent comments on disk, so quitting never loses a draft.
 namespace oxblood
 
-pub fn drafts_path() -> str needs { std.sys.Env } {
-    "${std.sys.Env.var("HOME") ?? "."}/Library/Application Support/Oxblood/drafts.json"
-}
+/// Where your settings and drafts are, and the updater's own notes.
+pub fn support_path() -> str needs { std.sys.Env } { "${std.sys.Env.var("HOME") ?? "."}/Library/Application Support/Oxblood" }
+
+pub fn drafts_path() -> str needs { std.sys.Env } { "${support_path()}/drafts.json" }
 
 /// Where drafts were kept while the app was called BloodyReview.
 pub fn old_drafts_path() -> str needs { std.sys.Env } {
@@ -26,9 +27,7 @@ pub fn save_drafts(path: str, book: DraftBook) -> bool needs { std.sys.Fs } {
     true
 }
 
-pub fn prefs_path() -> str needs { std.sys.Env } {
-    "${std.sys.Env.var("HOME") ?? "."}/Library/Application Support/Oxblood/settings.json"
-}
+pub fn prefs_path() -> str needs { std.sys.Env } { "${support_path()}/settings.json" }
 
 /// Your arrangement. A missing or damaged file gives the usual one.
 pub fn load_prefs(path: str) -> Prefs needs { std.sys.Fs } {

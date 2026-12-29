@@ -146,8 +146,17 @@ pub enum Msg {
     MarkDown { doc: MarkDoc, at: (f32, f32), clicks: u32, extend: bool }
     MarkMove(f32, f32)
     MarkUp
-    /// Looks for a newer version, and installs it.
+    /// The next step to a newer version: looks for it, downloads it, or restarts into it.
     Install
+    StopUpdate
+    SkipUpdate
+    /// Takes away what went wrong.
+    HushUpdate
+    ShowNotes(bool)
+    /// It can't restart, and this is why.
+    CantRestart(str)
+    /// The updater says what happens.
+    Updating(updater.Event)
     SelectAll
     CopyPicked
     /// Finds text in the open diff, file or log.
@@ -299,7 +308,15 @@ pub struct State {
     pub inbox_error: str = ""
     /// Nothing works until this is fixed, and the page says how.
     pub trouble: Option<Trouble> = .None
-    /// A newer version of the app, and when it was last looked for.
+    /// How an update of this copy goes, whether its notes are open, what the updater is to do, and
+    /// whether to restart into it.
+    pub up: Update = Update {}
+    pub noting: bool = false
+    pub orders: Vec<updater.Order> = []
+    pub restart: bool = false
+    /// Why this copy can't update itself.
+    pub blocked: str = ""
+    /// A newer version, for a copy that can't update itself, and when it was last looked for.
     pub update: Option<NewVersion> = .None
     pub update_at: i64 = 0
     pub query: str = ""
@@ -469,7 +486,7 @@ pub struct State {
 
 /// Something is open over the window, so its shortcuts rest.
 pub fn State.is_covered(s: State) -> bool {
-    s.reviewing || s.merge_open || s.status_open || !(s.making is .None) || !(s.dooming is .None) || !(s.titling is .None) || !(s.picker is .None) || !(s.menu is .None)
+    s.reviewing || s.merge_open || s.status_open || !(s.making is .None) || !(s.dooming is .None) || s.noting || !(s.titling is .None) || !(s.picker is .None) || !(s.menu is .None)
 }
 
 pub fn State.draft_set(s: State) -> Option<u64> {
@@ -1173,6 +1190,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let was = s.side_w()
             s.prefs.change(op)
             s.save_prefs = true
+            if s.can_install && (op is .Updates || op is .Reset) { s.orders.push(.Change { habits: s.habits() }) }
             // Lines wrap to the room they have.
             if op is .Calm(_) || op is .Reset {
                 for f in mut s.files { f.parsed = false }
@@ -1290,7 +1308,18 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .SelectAll => s.select_all()
         // The clipboard is `main`'s.
         .CopyPicked => {}
-        .MarkDown { .. } | .MarkMove(_, _) | .Install => {}
+        .MarkDown { .. } | .MarkMove(_, _) => {}
+        .Install => s.install()
+        .StopUpdate => s.orders.push(.Stop)
+        .SkipUpdate => s.skip_update()
+        .HushUpdate => s.up.say = ""
+        .ShowNotes(on) => s.noting = on && s.up.notes.len() > 0
+        .CantRestart(why) => s.tell_update(why, true)
+        .Updating(e) => {
+            s.take_event(e)
+            // The settings say it themselves.
+            if !s.up.say.is_empty() && !s.up.is_bad && !(s.here() is .Settings) { s.notice = s.up.say.clone(); cmds.after(std.time.seconds(3), .ClearNotice) }
+        }
         .MarkUp => s.mark_up()
         .FindText => { s.open_find(); if s.find is .Some(_) { cmds.focus(find_id()) } }
         .FindQuery(q) => s.find_query(q)

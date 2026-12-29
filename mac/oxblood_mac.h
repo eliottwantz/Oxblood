@@ -29,8 +29,3 @@ void ox_choose(void);
 uint32_t ox_paste(void);
 /// The next file you chose, pasted or dropped on the window, or 0 bytes. Taking it forgets it.
 size_t ox_file(uint8_t *out, size_t cap);
-
-/// This copy of the app can replace itself with a newer one.
-uint32_t ox_can_update(void);
-/// Looks for a newer one and, once you agree, installs it, in Sparkle's own window. 0 when it can't.
-uint32_t ox_update(void);

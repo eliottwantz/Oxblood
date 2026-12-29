@@ -8,11 +8,11 @@ usage() {
   cat <<'TEXT'
 usage: scripts/release.sh [--draft | --rehearse]
   (nothing)    builds build/release/Oxblood-VERSION.dmg, signed and notarized
-  --draft      also uploads it to a draft release on GitHub, for you to publish
+  --draft      also signs the update for people who have the app, and uploads both to a draft release on GitHub
   --rehearse   does everything but Apple's part and the upload; the DMG isn't for sharing
 
-OXBLOOD_TEAM_ID          the Apple Developer team that signs it (default: TU3N92HFXF)
 OXBLOOD_NOTARY_PROFILE   the saved notarization login (default: notary-profile)
+OXBLOOD_KEY_COMMAND      prints the private update key (default: from the Dev vault of 1Password)
 TEXT
 }
 say() { printf '\n==> %s\n' "$*"; }
@@ -36,7 +36,11 @@ OUT=build/release
 APP=$OUT/Oxblood.app
 DMG=$OUT/Oxblood-$VERSION.dmg
 PROFILE=${OXBLOOD_NOTARY_PROFILE:-notary-profile}
-TEAM=${OXBLOOD_TEAM_ID:-TU3N92HFXF}
+KEY_COMMAND=${OXBLOOD_KEY_COMMAND:-op document get "Oxblood update key" --vault Dev}
+# Installed copies only take updates by the team they know.
+TEAM=$(sed -n 's/^pub const UPDATE_TEAM: str = "\(.*\)"/\1/p' src/updates.blood)
+PROJECT=$(sed -n 's/^pub const HOME_REPO: str = "\(.*\)"/\1/p' src/account.blood)
+UPDATE=$OUT/update
 
 # Everything that can be wrong is checked before the slow part.
 if ! $REHEARSE; then
@@ -49,7 +53,10 @@ fi
 if $DRAFT; then
   COMMIT=$(git rev-parse HEAD)
   REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || die "gh can't find this repository on GitHub"
-  [[ -s assets/sparkle-public-key.txt ]] || die "there's no key to sign updates with yet, so nobody could install the next version from the app. Run: mise run release:key"
+  [[ $REPO == "$PROJECT" ]] || die "this is $REPO, but the app looks for updates in $PROJECT"
+  for tool in packslip zstd; do command -v "$tool" >/dev/null || die "$tool isn't installed. Get it with: mise use -g $tool"; done
+  [[ $KEY_COMMAND != op\ * ]] || command -v op >/dev/null || die "1Password's op isn't installed, and it has the update key"
+  grep -qE "^## \[?$VERSION\]?( |$)" CHANGELOG.md 2>/dev/null || die "CHANGELOG.md has no notes for $VERSION. Draft them with: mise run notes"
   gh api "repos/$REPO/commits/$COMMIT" --silent 2>/dev/null || die "push commit ${COMMIT:0:12} to $REPO first"
   # Lists drafts too, which looking a release up by its tag wouldn't find.
   TAGS=$(gh api --paginate "repos/$REPO/releases" --jq '.[].tag_name') || die "can't read the releases of $REPO"
@@ -63,6 +70,7 @@ blood lint
 
 say "Building $VERSION"
 scripts/package.sh --out "$OUT"
+if $DRAFT; then RELEASE=$(scripts/updater.sh --build)/build/release; fi
 
 TMP=$(mktemp -d)
 DONE=false
@@ -91,9 +99,9 @@ rm -f "$DMG" "$DMG.sha256"
 # Apple only notarizes apps with the hardened runtime.
 if $REHEARSE; then
   DMG=$OUT/Oxblood-$VERSION-rehearsal.dmg
-  scripts/sign.sh "$APP" --options runtime --sign -
+  codesign --force --options runtime --sign - "$APP"
 else
-  scripts/sign.sh "$APP" --options runtime --timestamp --sign "$ID"
+  codesign --force --options runtime --timestamp --sign "$ID" "$APP"
 fi
 if ! $REHEARSE; then
   codesign --verify --strict -R "=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists \
@@ -128,22 +136,7 @@ hdiutil attach -quiet -readonly -nobrowse -mountpoint "$TMP/mount" "$DMG"
 codesign --verify --strict "$TMP/mount/Oxblood.app" || die "the app inside the DMG has a broken signature"
 hdiutil detach -quiet "$TMP/mount"
 
-# The feed has the DMG's signature, so it's made last. Stapling changes the DMG.
-feed() {
-  [[ -s assets/sparkle-public-key.txt ]] || { echo "No assets/sparkle-public-key.txt, so no appcast.xml"; return; }
-  [[ $("$(scripts/sparkle.sh)/bin/generate_keys" --account com.develiott.Oxblood -p) == "$(tr -d '[:space:]' < assets/sparkle-public-key.txt)" ]] ||
-    die "the key in your keychain isn't the one the app trusts. See scripts/release-key.sh"
-  scripts/appcast.sh "$DMG" "$APP" "https://github.com/eliottwantz/Oxblood/releases/download/$TAG/${DMG##*/}" > "$TMP/appcast.xml"
-  local sum
-  sum=$(sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p' "$TMP/appcast.xml")
-  "$(scripts/sparkle.sh)/bin/sign_update" --account com.develiott.Oxblood --verify "$DMG" "$sum" || die "the update's signature is wrong"
-  xmllint --noout "$TMP/appcast.xml"
-  mv "$TMP/appcast.xml" "$OUT/appcast.xml"
-}
-rm -f "$OUT/appcast.xml"
-
 if $REHEARSE; then
-  feed
   DONE=true
   say "Rehearsal done: $DMG. Don't share it: other Macs will block it."
   exit 0
@@ -155,13 +148,15 @@ xcrun stapler staple "$DMG"
 xcrun stapler validate "$DMG"
 spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
 (cd "$OUT" && shasum -a 256 "${DMG##*/}" > "${DMG##*/}.sha256")
-feed
 DONE=true
 say "Ready to share: $DMG"
 
 if $DRAFT; then
-  say "Uploading a draft release"
-  # Copies of the app look for appcast.xml in the latest release.
-  gh release create "$TAG" "$DMG" "$DMG.sha256" "$OUT/appcast.xml" --repo "$REPO" --draft --target "$COMMIT" --title "Oxblood $VERSION" --generate-notes
-  echo "Read it over and publish it there. That also creates the $TAG tag."
+  say "Signing the update. 1Password may ask for your permission"
+  rm -rf "$UPDATE"
+  # The log is public and for good, so a signature that isn't yours can be noticed. The update is made from the
+  # finished app, with patches from the last versions, and the DMG is for people who don't have the app yet.
+  "$RELEASE" make --app "$APP" --project "github.com/$REPO" --public-key assets/update-key.pub --key-command "$KEY_COMMAND" \
+    --team "$TEAM" --log --out "$UPDATE" --also "$DMG" --draft "$COMMIT"
+  echo "Publishing it also creates the $TAG tag."
 fi

@@ -26,6 +26,14 @@ priv fn work(gh: str, direct: bool, from: (str, str), cache: str, save: bool, jo
     }
 }
 
+/// Updates the app until the window closes `orders`.
+priv fn keep_current(u: updater.Updater, habits: updater.Habits, orders: std.sync.Channel<updater.Order>, events: std.sync.Channel<updater.Event>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, updater.Mac, oxblood.Waker } {
+    u.watch(habits, orders) { e =>
+        let _ = events.send(e.clone())
+        oxblood.Waker.poke()
+    }
+}
+
 /// The files you chose, pasted or dropped, and how large they are.
 priv fn picked_files() -> Vec<oxblood.Picked> needs { std.sys.Fs, oxblood.Mac } {
     let out: Vec<oxblood.Picked> = []
@@ -153,7 +161,6 @@ priv fn step(
         .MarkDown { doc, at, clicks, extend } => s.mark_down(doc, at, clicks, extend) { t, f => text_width(host, t, f) }
         .MarkMove(x, y) => s.mark_move((x, y)) { t, f => text_width(host, t, f) }
         .SelectAll if s.has_mark() => s.mark_all() { t, f => text_width(host, t, f) }
-        .Install => if oxblood.Mac.update() == 0 { oxblood.update(mut s, .OpenUrl(if s.update is .Some(n) { n.url.clone() } else { oxblood.RELEASES_URL }), mut cmds) }
         .CopyPicked => {
             let text = s.picked_text()
             if text.is_empty() { return }
@@ -223,7 +230,12 @@ priv fn step(
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, oxblood.Mac, oxblood.Waker, oxblood.Net, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.sys.Host, ui.WindowHost, oxblood.Mac, oxblood.Waker, oxblood.Net, updater.Mac, std.tasks.Tasks = std.tasks.PoolTasks } {
+        // First: this may be a start of the program to put an update in place, or of a version that's being undone.
+        let u = match move updater.begin(oxblood.update_config(oxblood.support_path())) {
+            .Go { updater } => move updater
+            .Exit { code } => return code
+        }
         let args = std.os.args()
         let shots = if args.len() > 1 && args[0] == "--shots" { args[1].clone() } else { "" }
         if !shots.is_empty() { let _ = std.sys.Fs.make_dir_all(shots) ?? () }
@@ -238,7 +250,11 @@ pub fn main() -> u8 {
         // Shots draw GitHub's pages, not the app's own news.
         if !shots.is_empty() { s.prefs.updates = false; s.prefs.look = if args.len() > 3 { args[3].clone() } else { "dark" } }
         let news = if shots.is_empty() { oxblood.Mac.start() } else { -1 }
-        if news >= 0 { s.can_install = oxblood.Mac.can_update() == 1 }
+        if news >= 0 {
+            s.can_install = u.blocked() is .None
+            // Nobody else has a development build.
+            if u.blocked() is .Some(b) && !(b is .Development) { s.blocked = b.say() }
+        }
         if news >= 0 { s.mac_light = oxblood.Mac.light() == 1; s.notes_state = oxblood.NotesState.of(oxblood.Mac.notes()) }
         if !path.is_empty() { s.book = oxblood.load_drafts(if std.sys.Fs.exists(path) ?? false { path } else { oxblood.old_drafts_path() }) }
         let prefs = if shots.is_empty() { oxblood.prefs_path() } else { "" }
@@ -260,6 +276,8 @@ pub fn main() -> u8 {
         let jobs = std.sync.Channel.unbounded<oxblood.Job>()
         let looks = std.sync.Channel.unbounded<oxblood.Job>()
         let answers = std.sync.Channel.unbounded<oxblood.Answer>()
+        let orders = std.sync.Channel.unbounded<updater.Order>()
+        let events = std.sync.Channel.unbounded<updater.Event>()
         scope {
             let w1 = fork { work(gh, direct, from, cache, !saved.is_empty(), jobs, answers) }
             let w2 = fork { work(gh, direct, from, cache, !saved.is_empty(), jobs, answers) }
@@ -269,6 +287,9 @@ pub fn main() -> u8 {
             let w6 = fork { work(gh, direct, from, cache, false, looks, answers) }
             let w7 = fork { work(gh, direct, from, cache, false, looks, answers) }
             let w8 = fork { work(gh, direct, from, cache, false, looks, answers) }
+            let habits = s.habits()
+            let updating = s.can_install
+            let w9 = fork { if updating { keep_current(u, habits, orders, events) } }
             // Before there's a window, so that it opens on what was kept, with the rest on its way.
             // Neither of these leaves anything for later.
             let early = ui.Cmds.new<oxblood.Msg>()
@@ -294,7 +315,18 @@ pub fn main() -> u8 {
                 { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, looks, answers, path, prefs, saved) },
             ) {
                 host = r.window_handle(ui.app.MAIN)
+                for o in std.mem.take(mut s.orders) { let _ = orders.send(o) }
+                if s.restart {
+                    s.restart = false
+                    let why: str = try { u.relaunch(if s.here().repo().is_empty() { [] } else { [s.here().url()] })?; "" } catch { e => e.say() }
+                    if why.is_empty() { break }
+                    let _ = r.send(mut s, ui.app.MAIN, .CantRestart(why), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, looks, answers, path, prefs, saved) })
+                }
                 if !r.is_open(ui.app.MAIN) { continue }
+                loop {
+                    let .Ok(e) = events.try_recv() else { break }
+                    let _ = r.send(mut s, ui.app.MAIN, .Updating(e.clone()), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, looks, answers, path, prefs, saved) })
+                }
                 let screen: Option<ui.DisplayMetrics> = .None
                 let _ = r.with_window(ui.app.MAIN) { mut w => screen = w.window_display() }
                 if screen is .Some(d) {
@@ -370,6 +402,7 @@ pub fn main() -> u8 {
             r.close()
             jobs.close()
             looks.close()
+            orders.close()
             // A slow `gh` call must not hold the app open after its window is gone.
             std.sys.Process.exit(0)
             let _ = std.tasks.Task.join(move w1)
@@ -380,10 +413,13 @@ pub fn main() -> u8 {
             let _ = std.tasks.Task.join(move w6)
             let _ = std.tasks.Task.join(move w7)
             let _ = std.tasks.Task.join(move w8)
+            let _ = std.tasks.Task.join(move w9)
         }
         std.sync.Channel.release(move jobs)
         std.sync.Channel.release(move looks)
         std.sync.Channel.release(move answers)
+        std.sync.Channel.release(move orders)
+        std.sync.Channel.release(move events)
         0
     }
 }

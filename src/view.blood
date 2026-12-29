@@ -623,6 +623,7 @@ pub fn draw_in(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
         if s.making is .Some(m) { making_panel(s, m, mut v) }
         if s.status_open { if s.detail is .Some(d) { status_menu(s, d, mut v) } }
         if s.dooming is .Some(_) { doom_panel(mut v) }
+        if s.noting { notes_panel(s, mut seen, mut v) }
         if s.titling is .Some(t) { title_panel(s, t, mut v) }
         if s.picker is .Some(p) { picker(s, p, mut v) }
         if s.menu is .Some(m) { context_menu(m, mut v) }

@@ -61,6 +61,11 @@ priv fn arrange_list(s: State, key: str, title: str, group: Group, mut v: ui.Vie
     }
 }
 
+priv fn update_about(s: State) -> str {
+    let more: str = if s.can_install { if s.up.stage is .None { s.up.say.clone() } else { "${s.up.title()}." } } else if s.update is .Some(n) { "${n.name} is out. ${s.blocked}" } else { s.blocked.clone() }
+    "This is Oxblood $VERSION. $more".trim()
+}
+
 pub fn settings_page(s: State, mut v: ui.View<Msg>) {
     let p = s.prefs
     rule(mut v, "hr")
@@ -87,8 +92,8 @@ pub fn settings_page(s: State, mut v: ui.View<Msg>) {
                 toggle(mut v, "Tell me when someone wants my review", p.notes, .Pref(.Notes))
             }
             rule(mut v, "r9")
-            setting(mut v, "update", "Tell me about new versions", if s.update is .Some(n) { "This is Oxblood $VERSION, and ${n.name} is out." } else { "This is Oxblood $VERSION." }) { mut v =>
-                if s.update is .Some(n) { get_button(s, n, mut v) } else if s.can_install { push(mut v, "look", "Check now", .Soft, true, .Install) }
+            setting(mut v, "update", "Tell me about new versions", update_about(s)) { mut v =>
+                if s.can_install { push(mut v, "look", if s.up.looking { "Checking…" } else { s.up.stage.verb() }, .Soft, !s.up.looking && !(s.up.stage is .Getting), .Install) } else if s.update is .Some(n) { get_button(n, mut v) }
                 toggle(mut v, "Tell me about new versions", p.updates, .Pref(.Updates))
             }
         }
