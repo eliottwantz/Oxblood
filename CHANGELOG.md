@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 - 2026-12-29
+
+- Fixed: a description or comment with a hidden `<!-- -->` note and an emoji or accented letter could close the app.
+- Fixed: `⇧E`, `⇧U` and `⇧A` did nothing.
+- Change any shortcut in Settings › Shortcuts, and put one or all of them back.
+- Search a repository's code with `/`. A result opens at its line.
+- Typing `@` in a comment suggests names.
+- Notifications for reviews of and comments on your pull requests, for replies to you, and for your checks that fail. Each has a switch in the settings.
+- The Dock icon shows how many pull requests wait for your review.
+- Each word that changed in a line is marked by itself.
+- Notices and updates show as toasts in the bottom right corner. An update can wait a day, or be skipped.
+- `⇧⌘U` checks for an update, then installs the one that shows.
+- The menu bar has Go, Pull Request and Repository menus, Settings, About Oxblood and Check for Updates.
+
 ## 0.2.0 - 2026-12-29
 
 - Quitting, an update or a crash no longer loses what you're writing: it's there when you come back.
