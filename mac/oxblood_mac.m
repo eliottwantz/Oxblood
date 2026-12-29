@@ -20,6 +20,7 @@ static void tell(void) {
 @end
 
 static OxListener *g_listener = nil;
+static bool g_wants_update = false;
 static NSMutableArray<NSString *> *g_files = nil;
 
 static NSArray<NSURL *> *files_on(NSPasteboard *board) {
@@ -53,6 +54,20 @@ static void take_drops(NSWindow *w) {
     [w registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
 }
 
+// Blood makes the menu bar with its window. Its first menu only has Hide and Quit, so these go above them.
+static void add_menu_items(void) {
+    static bool added = false;
+    NSMenu *menu = NSApplication.sharedApplication.mainMenu.itemArray.firstObject.submenu;
+    if (added || !menu) return;
+    added = true;
+    NSMenuItem *about = [[NSMenuItem alloc] initWithTitle:@"About Oxblood" action:@selector(showAbout:) keyEquivalent:@""];
+    NSMenuItem *check = [[NSMenuItem alloc] initWithTitle:@"Check for Updates…" action:@selector(checkForUpdates:) keyEquivalent:@""];
+    about.target = check.target = g_listener;
+    [menu insertItem:about atIndex:0];
+    [menu insertItem:check atIndex:1];
+    [menu insertItem:NSMenuItem.separatorItem atIndex:2];
+}
+
 // Outside of an app bundle, asking for the center ends the program.
 static UNUserNotificationCenter *center(void) {
     if (!NSBundle.mainBundle.bundleIdentifier || ![NSBundle.mainBundle.bundlePath hasSuffix:@".app"]) return nil;
@@ -79,7 +94,19 @@ static void read_settings(void) {
     tell();
 }
 
-- (void)gotKeyboard:(NSNotification *)note { take_drops(note.object); }
+- (void)gotKeyboard:(NSNotification *)note { take_drops(note.object); add_menu_items(); }
+
+- (void)showAbout:(id)sender {
+    NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    // `Version` is the build number in parentheses, which is the same one here.
+    [NSApplication.sharedApplication orderFrontStandardAboutPanelWithOptions:@{
+        NSAboutPanelOptionApplicationName: @"Oxblood",
+        NSAboutPanelOptionApplicationVersion: version ?: @"in development",
+        NSAboutPanelOptionVersion: @"",
+    }];
+}
+
+- (void)checkForUpdates:(id)sender { g_wants_update = true; tell(); }
 
 // Back from System Settings or a terminal, the answers may be other ones.
 - (void)cameForward:(NSNotification *)note { read_settings(); ox_doubt_token(); }
@@ -160,6 +187,12 @@ size_t ox_clicked(uint8_t *out, size_t cap) {
     NSString *s = g_listener.clicked;
     g_listener.clicked = nil;
     return give(s, out, cap);
+}
+
+uint32_t ox_wants_update(void) {
+    bool wants = g_wants_update;
+    g_wants_update = false;
+    return wants;
 }
 
 void ox_choose(void) {

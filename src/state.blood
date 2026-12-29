@@ -173,7 +173,12 @@ pub enum Msg {
     MarkUp
     /// The next step to a newer version: looks for it, downloads it, or restarts into it.
     Install
+    /// You asked whether there's a newer version, and want to see it wherever you are.
+    LookForUpdate
     StopUpdate
+    /// Hides it for a day.
+    PutOffUpdate
+    /// Never tells about this version again, unless you ask.
     SkipUpdate
     /// Takes away what went wrong.
     HushUpdate
@@ -1457,15 +1462,17 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .CopyPicked => {}
         .MarkDown { .. } | .MarkMove(_, _) => {}
         .Install => s.install()
+        .LookForUpdate => { s.look_now(); if !s.up.looking && !s.notice.is_empty() { cmds.after(std.time.seconds(3), .ClearNotice) } }
         .StopUpdate => s.orders.push(.Stop)
+        .PutOffUpdate => s.put_off_update()
         .SkipUpdate => s.skip_update()
         .HushUpdate => s.up.say = ""
         .ShowNotes(on) => s.noting = on && s.up.notes.len() > 0
         .CantRestart(why) => s.tell_update(why, true)
         .Updating(e) => {
             s.take_event(e)
-            // The settings say it themselves.
-            if !s.up.say.is_empty() && !s.up.is_bad && !(s.here() is .Settings) { s.notice = s.up.say.clone(); cmds.after(std.time.seconds(3), .ClearNotice) }
+            // The settings say it themselves, and the sidebar what went wrong.
+            if !s.up.say.is_empty() && (!s.up.is_bad || s.prefs.side_hidden) && !(s.here() is .Settings) { s.notice = s.up.say.clone(); cmds.after(std.time.seconds(3), .ClearNotice) }
         }
         .MarkUp => s.mark_up()
         .FindText => { s.open_find(); if s.find is .Some(_) { cmds.focus(find_id()) } }

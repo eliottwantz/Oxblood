@@ -33,22 +33,29 @@ pub struct Update {
     pub all: u64 = 0
     /// You asked, and there's no answer yet.
     pub looking: bool = false
+    /// Its notes open as soon as it's found.
+    pub shows: bool = false
     /// What went wrong, or that this is the latest version.
     pub say: str = ""
     pub is_bad: bool = false
 }
 
-pub fn State.habits(s: State) -> updater.Habits { updater.Habits { looks: s.prefs.updates, installs: false } }
+pub fn State.habits(s: State) -> updater.Habits { updater.Habits { looks: s.prefs.updates, installs: false, at_open: true, every_s: 3600, first_s: 2 } }
 
 pub fn State.tell_update(mut s: State, text: str, is_bad: bool) { s.up.looking = false; s.up.say = text.clone(); s.up.is_bad = is_bad }
 
 pub fn State.take_event(mut s: State, e: updater.Event) {
+    let shows = s.up.shows
+    if !(e is .Looking) { s.up.shows = false; if s.notice == LOOKING { s.notice = "" } }
     match e {
         // It also looks by itself, which isn't worth a word.
         .Looking => {}
         .News { news } => s.tell_update(news.say(), true)
         .Latest => { s.up = Update {}; s.tell_update("This is the latest version.", false) }
-        .Found { version, notes, .. } => s.up = Update { stage: .Found, version: version.clone(), notes: notes.clone() }
+        .Found { version, notes, .. } => {
+            s.up = Update { stage: .Found, version: version.clone(), notes: notes.clone() }
+            if shows { s.noting = true }
+        }
         .NeedsMacos { version, macos } => { s.up = Update {}; s.tell_update("Oxblood $version is out, but needs macOS $macos.", false) }
         .Getting { got, all } => { s.up.stage = .Getting; s.up.got = got; s.up.all = all }
         // The notes are only known when it was found just now.
@@ -84,6 +91,24 @@ pub fn State.install(mut s: State) {
     }
 }
 
+const LOOKING: str = "Looking for a new version…"
+const DAY_S: i64 = 24 * 3600
+
+/// Looks for a version, or shows the one that was found, also when the sidebar is hidden.
+pub fn State.look_now(mut s: State) {
+    if !s.can_install { s.install(); return }
+    match s.up.stage {
+        .None => { if !s.up.looking { s.install() }; s.up.shows = true; s.notice = LOOKING }
+        .Getting => s.notice = "${s.up.title()}…"
+        .Found | .Ready => if s.up.notes.is_empty() { s.notice = "${s.up.title()}." } else { s.noting = true }
+    }
+}
+
+/// "Later": it's told about again tomorrow, or when you ask.
+pub fn State.put_off_update(mut s: State) {
+    if s.up.stage is .Found { s.orders.push(.Later { wait_s: DAY_S }); s.up = Update {}; s.noting = false }
+}
+
 /// "Not this version". A later one is told about again, and so is this one when you ask.
 pub fn State.skip_update(mut s: State) {
     if s.up.stage is .Found { s.orders.push(.Skip); s.up = Update {}; s.noting = false }
@@ -110,7 +135,7 @@ pub fn update_part(s: State, mut v: ui.View<Msg>) {
                 say(mut v, "t", u.title(), 12.5, ui.FACE_MEDIUM, TEXT)
                 v.space()
                 match u.stage {
-                    .Found => symbol_button(mut v, "no", "xmark", "Not this version", true, .SkipUpdate)
+                    .Found => symbol_button(mut v, "no", "xmark", "Later", true, .PutOffUpdate)
                     .Getting => { say(mut v, "n", "${(u.part() * 100.0).to_u64()}%", 11.5, ui.FACE_REGULAR, MUTED); symbol_button(mut v, "stop", "xmark", "Stop the download", true, .StopUpdate) }
                     _ => {}
                 }
@@ -161,6 +186,7 @@ pub fn notes_panel(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
         v.row("act", ui.Box { gap: 8.0 }) { mut v =>
             if s.up.stage is .Found || s.up.stage is .Ready { push(mut v, "get", s.up.stage.verb(), .Strong, true, .Install) }
             push(mut v, "no", "Close", .Quiet, true, .ShowNotes(false))
+            if s.up.stage is .Found { v.space(); push(mut v, "skip", "Skip this version", .Quiet, true, .SkipUpdate) }
         }
     }
 }

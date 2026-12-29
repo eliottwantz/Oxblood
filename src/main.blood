@@ -181,6 +181,7 @@ priv fn step(
             let link: Vec<u8> = Vec.filled(500, 0u8)
             let n = oxblood.Mac.clicked(mut link)
             if n > 0 { oxblood.update(mut s, .OpenNote(std.text.from_utf8_lossy(link[0..n])), mut cmds) }
+            if oxblood.Mac.wants_update() == 1 { oxblood.update(mut s, .LookForUpdate, mut cmds) }
             let files = picked_files()
             if files.len() > 0 { oxblood.update(mut s, .Attach(move files), mut cmds) }
         }

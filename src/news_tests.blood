@@ -71,7 +71,7 @@ test "a copy that can update itself has a command for the next step, and any oth
     let s = State {}
     assert !labels(s.commands()).contains("Check for a new version")
     s.can_install = true
-    assert find_cmd(s.commands(), "Check for a new version") is .Install
+    assert find_cmd(s.commands(), "Check for a new version") is .LookForUpdate
     s.up = Update { stage: .Ready, version: "9.0.0" }
     assert find_cmd(s.commands(), "Restart into Oxblood 9.0.0") is .Install
     s.can_install = false
