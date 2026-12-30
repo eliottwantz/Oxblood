@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.4 - 2026-12-29
+
+- Fixed: a review comment on several lines that starts on a deleted line and ends on an added one could close the app.
+- Fixed: clicking a line of a diff just as it disappeared could close the app.
+
 ## 0.3.3 - 2026-12-29
 
 - If Oxblood closes unexpectedly, it tells you at the next start, with a button that copies what went wrong. The details stay on your Mac, in `~/Library/Logs/Oxblood/crash.log`.
