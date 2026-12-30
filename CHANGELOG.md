@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3 - 2026-12-29
+
+- If Oxblood closes unexpectedly, it tells you at the next start, with a button that copies what went wrong. The details stay on your Mac, in `~/Library/Logs/Oxblood/crash.log`.
+
 ## 0.3.2 - 2026-12-29
 
 - Fixed: when Oxblood started on a page, a long path or piece of code in its text could miss a few letters at the end of a line.
