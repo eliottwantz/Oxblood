@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5 - 2026-12-30
+
+- **Clone** can copy a `jj git clone` command too.
+- The cursor in a text field is as tall as its text.
+- Built with Blood 0.0.27. This update is a larger download than usual because of it.
+
 ## 0.3.4 - 2026-12-29
 
 - Fixed: a review comment on several lines that starts on a deleted line and ends on an added one could close the app.
