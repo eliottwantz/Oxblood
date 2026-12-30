@@ -1,0 +1,381 @@
+/// A user who does random things, on a GitHub that answers with random texts. Whatever happens, the app has to
+/// draw the next frame. `mise run test -k monkey --release --seeds 0:300` tries 300 of them, in half a minute.
+namespace oxblood
+
+/// Made-up JSON: `~` and a letter stand for something random, and `~*(…)` for a few of what's inside.
+priv const PARTS_OF: [(u8, str); 21] = [
+    ('A', "{\"login\":\"~l\",\"avatar\":\"~u\",\"kind\":\"User\"}")
+    ('B', "{\"number\":~n,\"title\":~s,\"state\":\"~a\",\"head_ref\":~s,\"is_draft\":~b,\"updated_at\":\"~t\",\"additions\":~n,\"deletions\":~n,\"review_decision\":\"~a\",\"author\":~?A,\"repo\":{\"name\":\"~r\"},\"commits\":{\"nodes\":[{\"commit\":{\"rollup\":{\"state\":\"~a\"}}}]}}")
+    ('C', "{\"oid\":\"~o\",\"headline\":~s,\"at\":\"~t\",\"author\":{\"name\":~?s,\"user\":~?A},\"rollup\":{\"state\":\"~a\"}}")
+    ('F', "{\"filename\":\"~p\",\"status\":\"~a\",\"additions\":~n,\"deletions\":~n,\"patch\":~?P,\"previous_filename\":\"~p\"}")
+    ('G', "\"page\":{\"more\":~b,\"end\":~?s}")
+    ('H', "{\"id\":\"~i\",\"name\":~s,\"status\":\"~a\",\"conclusion\":\"~a\",\"context\":~s,\"state\":\"~a\",\"url\":\"~u\"}")
+    ('J', "{\"id\":~n,\"name\":~s,\"status\":\"~j\",\"conclusion\":\"~a\",\"started_at\":\"~t\",\"completed_at\":\"~t\",\"steps\":[~*({\"name\":~s,\"number\":~n,\"status\":\"~a\",\"conclusion\":\"~a\",\"started_at\":\"~t\",\"completed_at\":\"~t\"})]}")
+    ('L', "{\"name\":~s,\"color\":\"~k\",\"description\":~?s}")
+    ('M', "{\"id\":\"~i\",\"author\":~?A,\"body\":~s,\"created_at\":\"~t\",\"url\":\"~u\",\"can_update\":~b,\"can_delete\":~b,\"state\":\"~a\",\"reactions\":[~*({\"content\":\"~a\",\"mine\":~b,\"who\":{\"total\":~n}})]}")
+    ('R', "{\"id\":~n,\"name\":~?s,\"display_title\":~s,\"head_branch\":~?s,\"head_sha\":\"~o\",\"run_number\":~n,\"event\":\"push\",\"status\":\"~a\",\"conclusion\":\"~a\",\"created_at\":\"~t\",\"updated_at\":\"~t\",\"run_started_at\":\"~t\",\"actor\":~?A}")
+    ('S', "{\"number\":~n,\"title\":~s,\"state\":\"~a\",\"is_draft\":~b,\"base_ref\":~s,\"mergeable\":\"~a\",\"merge_state\":\"~a\"}")
+    ('T', "{\"id\":\"~i\",\"is_resolved\":~b,\"is_outdated\":~b,\"path\":\"~p\",\"line\":~?n,\"start_line\":~?n,\"side\":\"~a\",\"comments\":{~G,\"nodes\":[~*(~M)]}}")
+    ('V', "{\"id\":~n,\"name\":~?s,\"tag_name\":~s,\"body\":~?s,\"draft\":~b,\"prerelease\":~b,\"published_at\":\"~t\",\"created_at\":\"~t\",\"html_url\":\"~u\",\"author\":~?A,\"assets\":[~*({\"name\":~s,\"size\":~n,\"download_count\":~n,\"browser_download_url\":\"~u\"})]}")
+    ('W', "{\"sha\":\"~o\",\"commit\":{\"message\":~s,\"author\":{\"name\":~s,\"date\":\"~t\"}},\"author\":{\"login\":\"~l\",\"avatar_url\":\"~u\"}}")
+    ('E', "{\"path\":\"~p\",\"mode\":\"~e\",\"sha\":\"~o\",\"size\":~?n}")
+    ('Q', "{\"total\":~n,~G,\"nodes\":[~*(~H)]}")
+    ('N', "{\"number\":~n,\"title\":~s,\"repo\":{\"name\":\"~r\"},\"reviews\":{\"nodes\":[~*(~M)]},\"comments\":{\"nodes\":[~*(~M)]},\"threads\":{\"nodes\":[~*({\"all\":{\"nodes\":[~*(~M)]}})]},\"commits\":{\"nodes\":[{\"commit\":{\"oid\":\"~o\",\"rollup\":{\"state\":\"~a\"}}}]}}")
+    ('K', "{\"path\":\"~p\",\"level\":\"~a\",\"title\":~?s,\"message\":~s,\"at\":{\"end\":{\"line\":~n}}}")
+    ('U', "{\"login\":\"~l\",\"name\":~?s}")
+    ('I', "{\"number\":~n,\"title\":~s,\"url\":\"~u\",\"state\":\"~a\",\"repo\":{\"name\":\"~r\"}}")
+    ('D', "{\"id\":\"PR\",\"number\":7,\"title\":~s,\"body\":~s,\"url\":\"~u\",\"state\":\"~q\",\"is_draft\":~b,\"mergeable\":\"~m\",\"merge_state\":\"~g\",\"has_queue\":~b,\"is_queued\":~b,\"can_update\":~y,\"can_close\":~y,\"can_reopen\":~y,\"created_at\":\"~t\",\"additions\":~n,\"deletions\":~n,\"changed_files\":~n,\"head\":\"~o\",\"base_ref\":~s,\"head_ref\":~s,\"review_decision\":\"~a\",\"author\":~?A,\"commits\":{\"total\":~n,\"nodes\":[{\"commit\":{\"rollup\":{\"state\":\"~a\",\"contexts\":~Q}}}]},\"reviews\":{~G,\"nodes\":[~*(~M)]},\"comments\":{~G,\"nodes\":[~*(~M)]},\"threads\":{~G,\"nodes\":[~*(~T)]},\"files\":{~G,\"nodes\":[~*({\"path\":\"~p\",\"viewed\":\"~a\"})]},\"mine\":{\"state\":\"~a\",\"commit\":{\"oid\":\"~o\"}},\"requests\":{\"nodes\":[~*({\"who\":{\"login\":\"~l\",\"slug\":\"\"}})]},\"stack\":{\"entries\":{\"nodes\":[~*({\"position\":~n,\"pr\":~?S})]}},\"reactions\":[~*({\"content\":\"~a\",\"mine\":~b,\"who\":{\"total\":~n}})],\"is_fork\":~b,\"can_edit\":~y,\"can_sync\":~y,\"can_prune\":~y,\"head_node\":{\"id\":\"~i\"},\"can_label\":~y,\"can_assign\":~y,\"labels\":{\"nodes\":[~*(~L)]},\"assignees\":{\"nodes\":[~*(~A)]},\"issues\":{\"total\":~n,\"nodes\":[~*(~I)]}}")
+]
+
+const WORDS_OF: [str; 26] = ["OPEN", "CLOSED", "MERGED", "SUCCESS", "FAILURE", "PENDING", "completed", "in_progress", "success", "failure", "cancelled", "APPROVED", "CHANGES_REQUESTED", "COMMENTED", "MERGEABLE", "CONFLICTING", "CLEAN", "BLOCKED", "BEHIND", "LEFT", "RIGHT", "THUMBS_UP", "added", "removed", "renamed", "VIEWED"]
+const PATHS_OF: [str; 9] = ["a.txt", "src", "src/a b.go", "src/deep/er/é.blood", "README.md", "logo.png", "李/🎉.rs", "docs/x.md", "LICENSE"]
+const LOGINS_OF: [str; 4] = ["me", "ann", "Émile", "ghost"]
+const URLS_OF: [str; 5] = ["https://github.com/o/r/pull/7", "https://github.com/o/r/actions/runs/5/job/6", "https://x.y/é.png", "", "https://avatars.githubusercontent.com/u/1"]
+
+priv fn any_of(mut seed: u64, of: [str]) -> str { of[roll(mut seed) % of.len()].clone() }
+
+/// A diff, which may not count its lines right.
+priv fn a_patch(mut seed: u64) -> str {
+    let out: str = ""
+    for _h in 0..1 + roll(mut seed) % 3 {
+        out.push("@@ -${roll(mut seed) % 40},${roll(mut seed) % 9} +${roll(mut seed) % 40},${roll(mut seed) % 9} @@ ${jumble(mut seed).replace("\n", " ")}\n")
+        for _l in 0..roll(mut seed) % 9 { out.push("${any_of(mut seed, [" ", "-", "+", "+", "\\"])}${jumble(mut seed).replace("\n", " ")}\n") }
+    }
+    out
+}
+
+/// A file or a log. One with a zero byte isn't text, and has nothing to read.
+priv fn a_text(mut seed: u64) -> str {
+    let out: str = ""
+    for _i in 0..roll(mut seed) % 60 {
+        out.push(any_of(mut seed, ["", "", "2026-12-27T17:12:56.9837757Z ", "\u{1b}[31m", "##[group]", "##[endgroup]", "##[error]", "fn main() {", "| a | b |\n|---|:-:|\n| "]))
+        out.push(jumble(mut seed))
+        out.push("\n")
+    }
+    if roll(mut seed) % 12 == 0 { out } else { out.replace("\0", "") }
+}
+
+priv fn random_bit(mut seed: u64, c: u8) -> str {
+    match c {
+        's' => std.json.encode<str>(jumble(mut seed))
+        'P' => std.json.encode<str>(a_patch(mut seed))
+        'n' => if roll(mut seed) % 12 == 0 { "4294967296" } else { "${roll(mut seed) % 12}" }
+        'b' => if roll(mut seed) % 2 == 0 { "true" } else { "false" }
+        'y' => if roll(mut seed) % 5 == 0 { "false" } else { "true" }
+        'j' => any_of(mut seed, ["completed", "completed", "completed", "in_progress", "queued"])
+        'q' => any_of(mut seed, ["OPEN", "OPEN", "OPEN", "OPEN", "CLOSED", "MERGED"])
+        'm' => any_of(mut seed, ["MERGEABLE", "MERGEABLE", "CONFLICTING", "UNKNOWN"])
+        'g' => any_of(mut seed, ["CLEAN", "CLEAN", "UNSTABLE", "BLOCKED", "BEHIND", "DIRTY", "DRAFT"])
+        't' => any_of(mut seed, ["2026-12-29T10:00:00Z", "2026-01-01T00:00:59Z", "2031-02-30T25:61:00Z", "1969-12-31T23:59:59Z", ""])
+        'a' => any_of(mut seed, WORDS_OF)
+        'p' => any_of(mut seed, PATHS_OF)
+        'l' => any_of(mut seed, LOGINS_OF)
+        'u' => any_of(mut seed, URLS_OF)
+        'r' => any_of(mut seed, ["o/r", "o/r", "a/b"])
+        'o' => any_of(mut seed, ["c0ffee1234", "abc", "", "deadbeef00deadbeef00deadbeef00deadbeef00"])
+        'i' => any_of(mut seed, ["i1", "i2", "i3", "i4", "i5", "i6"])
+        'e' => any_of(mut seed, ["100644", "040000", "160000", "120000"])
+        'k' => any_of(mut seed, ["ff0000", "", "é", "0", "ededed"])
+        _ => "0"
+    }
+}
+
+/// Puts something random where `t` asks for it.
+priv fn make_up(mut seed: u64, t: str) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    while at < t.len() {
+        let to = t.find_from("~", at) ?? { out.push(t[at..]); return out }
+        out.push(t[at..to])
+        let c = t.byte(to + 1)
+        at = to + 2
+        if c == '*' {
+            // As far as the bracket that closes this one.
+            let (from, deep) = (at + 1, 1u64)
+            at = from
+            while deep > 0 { let b = t.byte(at); if b == '(' { deep += 1 } else if b == ')' { deep -= 1 }; at += 1 }
+            for i in 0..roll(mut seed) % 5 { if i > 0 { out.push(",") }; out.push(make_up(mut seed, t[from..at - 1])) }
+            continue
+        }
+        if c == '?' {
+            c = t.byte(at)
+            at += 1
+            if roll(mut seed) % 4 == 0 { out.push("null"); continue }
+        }
+        let known = false
+        for (name, part) in PARTS_OF { if name == c { out.push(make_up(mut seed, part)); known = true } }
+        if !known { out.push(random_bit(mut seed, c)) }
+    }
+    out
+}
+
+/// What GitHub says to a job.
+priv fn a_reply(mut seed: u64, j: Job) -> str {
+    let shape: str = match j.call {
+        .Inbox => "{\"data\":{\"viewer\":{\"login\":\"me\"},\"requested\":{\"nodes\":[~*(~B)]},\"mine\":{\"nodes\":[~*(~B)]},\"reviewed\":{\"nodes\":[~*(~?B)]}}}"
+        .Search => "{\"data\":{\"found\":{\"nodes\":[~*(~?B)]}}}"
+        .Detail | .More => "{\"data\":{\"thread\":~T,\"repo\":{\"repo_id\":1,\"permission\":\"WRITE\",\"default_method\":\"SQUASH\",\"can_merge\":~y,\"can_squash\":~y,\"can_rebase\":~y,\"pr\":~D}}}"
+        .Files => "[~*(~F)]"
+        .CommitFiles => "~F\n~F\n~F"
+        .Labels => "~L\n~L\n~L"
+        .Diff => return "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n${a_patch(mut seed)}diff --git a/logo.png b/logo.png\n${jumble(mut seed)}"
+        .Blob | .Log | .Whole => return a_text(mut seed)
+        .Merge => "{\"status\":\"${any_of(mut seed, ["pending", "merged", "enqueued", "failed", ""])}\",\"details\":{\"message\":~s,\"uuid\":\"~i\"}}"
+        .Repos => "{\"data\":{\"viewer\":{\"repos\":{\"total\":~n,~G,\"nodes\":[~*({\"name\":\"~r\",\"is_private\":~b,\"is_archived\":~b,\"is_fork\":~b,\"description\":~?s,\"pushed_at\":\"~t\",\"stars\":~n,\"language\":{\"name\":~s}})]}}}}"
+        .Info => "{\"data\":{\"repo\":{\"repo_id\":1,\"name\":\"o/r\",\"description\":~?s,\"permission\":\"WRITE\",\"stars\":~n,\"forks\":~n,\"license\":{\"name\":~?s},\"default_ref\":{\"name\":\"main\"},\"heads\":{\"total\":~n,\"nodes\":[{\"name\":\"main\"},{\"name\":~s},{\"name\":~s},{\"name\":\"x\"}]},\"tags\":{\"total\":~n,\"nodes\":[~*({\"name\":~s})]},\"latest\":{\"tag\":~s,\"name\":~?s,\"at\":\"~t\"},\"open_pulls\":{\"total\":~n},\"open_issues\":{\"total\":~n},\"created_at\":\"~t\",\"pushed_at\":\"~t\",\"kilobytes\":~?n,\"parent\":{\"name\":\"a/b\"},\"releases\":{\"total\":~n},\"homepage\":~?s,\"watchers\":{\"total\":~n},\"topics\":{\"nodes\":[~*({\"topic\":{\"name\":~s}})]},\"languages\":{\"total\":~n,\"edges\":[~*({\"size\":~n,\"node\":{\"name\":~s,\"color\":\"~k\"}})]},\"commit\":~?C}}}"
+        .Tree | .Level => "{\"truncated\":~b,\"tree\":[~E,~E,~E,{\"path\":\"src\",\"mode\":\"040000\",\"sha\":\"2\"},~E]}"
+        .Pulls => "{\"data\":{\"repo\":{\"pulls\":{~G,\"nodes\":[~*(~?B)]}},\"found\":{~G,\"nodes\":[~*(~?B)]}}}"
+        .Runs => "{\"total_count\":~n,\"workflow_runs\":[~*(~R)]}"
+        .Workflows => "{\"workflows\":[~*({\"id\":~n,\"name\":~s,\"state\":\"active\"})]}"
+        .Releases => if roll(mut seed) % 3 == 0 { "~V" } else { "[~*(~V)]" }
+        .Tags => "{\"data\":{\"repo\":{\"tags\":{~G,\"nodes\":[~*({\"name\":~s,\"target\":{\"oid\":\"~o\",\"headline\":~s,\"at\":\"~t\",\"of\":~?C}})]}}}}"
+        .Run | .Watch => "~R"
+        .Jobs => "{\"total_count\":~n,\"jobs\":[~*(~J)]}"
+        .Avatar | .Picture => return "/tmp/none.png"
+        .Folk => "[~*({\"login\":\"~l\",\"avatar_url\":\"~u\",\"contributions\":~n})]"
+        .FindFolk | .People => "{\"data\":{\"repo\":{\"people\":{\"nodes\":[~*(~U)]}}}}"
+        .Stir => "{\"data\":{\"mine\":{\"nodes\":[~*(~?N)]},\"joined\":{\"nodes\":[~*(~?N)]}}}"
+        .Dig => "{\"total_count\":~n,\"items\":[~*({\"path\":\"~p\",\"text_matches\":[~*({\"property\":\"content\",\"fragment\":~s,\"matches\":[{\"text\":~s}]})]})]}"
+        .News => "{\"data\":{\"repo\":{\"at\":{\"f0\":{\"nodes\":[~*(~C)]},\"f1\":{\"nodes\":[~C]},\"f2\":{\"nodes\":[~C]}}}}}"
+        .Commits => "{\"data\":{\"repo\":{\"at\":{\"history\":{\"total\":~n,~G,\"nodes\":[~*(~C)]}}}}}"
+        .CommitInfo => "{\"data\":{\"repo\":{\"at\":{\"oid\":\"~o\",\"message\":~s,\"at\":\"~t\",\"additions\":~n,\"deletions\":~n,\"authors\":{\"nodes\":[~*({\"name\":~?s,\"user\":~?A})]},\"parents\":{\"nodes\":[~*({\"oid\":\"~o\"})]},\"signature\":{\"is_valid\":~b},\"rollup\":{\"state\":\"~a\",\"contexts\":~Q},\"pulls\":{\"nodes\":[~*({\"number\":~n,\"title\":~s,\"repo\":{\"name\":\"~r\"}})]}}}}}"
+        .PrCommits => "{\"data\":{\"repo\":{\"pr\":{\"commits\":{\"total\":~n,~G,\"nodes\":[~*({\"commit\":~C})]}}}}}"
+        .Since | .Compare => "{\"status\":\"ahead\",\"total_commits\":~n,\"ahead_by\":~n,\"behind_by\":~n,\"files\":[~*(~F)],\"commits\":[~*(~W)],\"merge_base_commit\":~W}"
+        .Root => "{\"sha\":\"~o\"}"
+        .Blame => "{\"data\":{\"repo\":{\"at\":{\"blame\":{\"ranges\":[{\"from\":1,\"to\":3,\"age\":~n,\"commit\":~C},{\"from\":4,\"to\":60,\"age\":~n,\"commit\":~C}]}}}}}"
+        .Words => "{\"data\":{\"node\":{\"squash_title\":~s,\"squash_body\":~s,\"merge_title\":~s,\"merge_body\":~s}}}"
+        .Behind => "{\"data\":{\"repo\":{\"base\":{\"compare\":{\"behind\":~n}}}}}"
+        .Plan => "{\"data\":{\"repo\":{\"templates\":[~*({\"body\":~?s})],\"prs\":{\"nodes\":[~*(~S)]}}}}"
+        .Hints => "{\"data\":{\"node\":{\"commits\":{\"nodes\":[{\"commit\":{\"rollup\":{\"contexts\":{\"nodes\":[~*({\"name\":~s,\"url\":\"~u\",\"notes\":{\"nodes\":[~*(~K)]}})]}}}}]}}}}"
+        .Retitle => "{\"title\":~s}"
+        .Create => "{\"number\":7}"
+        .Upload => "{\"url\":\"~u\"}"
+        .Update => "{\"tag_name\":\"v~n.0.0\",\"html_url\":\"~u\"}"
+        _ => "{}"
+    }
+    make_up(mut seed, shape)
+}
+
+priv fn about_w(t: str, f: ui.Font) -> f32 { t.len().to_f32() * f.effective_pt() * 0.5 }
+
+/// Does what `main` does with a message, without a Mac.
+priv fn live(mut s: State, move m: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move m {
+        .MarkDown { doc, at, clicks, extend } => s.mark_down(doc, at, clicks, extend, about_w)
+        .MarkMove(x, y) => s.mark_move((x, y), about_w)
+        .SelectAll if s.has_mark() => s.mark_all(about_w)
+        .CopyPicked => { let _ = s.picked_text() }
+        .Copy { cut } => {
+            let _ = s.written(if s.in_summary() { s.summary.selected() } else { s.box.selected() })
+            if cut { update(mut s, .Type(.Insert("")), mut cmds) }
+        }
+        .Paste => update(mut s, .Type(.Insert("é\n🎉")), mut cmds)
+        other => update(mut s, move other, mut cmds)
+    }
+    cmds
+}
+
+/// Has the window do `m`, and all that follows from it, with a key that nothing else has.
+priv fn tell_it(mut w: ui.Scene<Msg>, mut s: State, m: Msg) {
+    let sh = ui.FakeShell {}
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => v.key(.F { n: 12 }, ui.Mods {}, m.clone()); draw(s, mut v) })
+    w.input_with(mut s, .Key { key: .F { n: 12 } }, draw, live)
+}
+
+priv fn a_place(mut seed: u64) -> Place {
+    let path = if roll(mut seed) % 2 == 0 { "" } else { any_of(mut seed, PATHS_OF) }
+    let rev: str = any_of(mut seed, ["", "", "main", "é/x"])
+    match roll(mut seed) % 16 {
+        0 => .Home
+        1 => .Settings
+        2 | 3 | 4 | 5 => .Pr(PrRef { repo: "o/r", number: 7 })
+        6 => .Commit { repo: "o/r", oid: "c0ffee1234" }
+        7 => .Compare { repo: "o/r", from: move rev, to: "x" }
+        8 | 14 | 15 => .Run { repo: "o/r", id: 5, job: roll(mut seed) % 3 }
+        n => .Repo { name: "o/r", tab: [RepoTab.Overview, .Code, .Commits, .Pulls, .Releases][n - 9], rev: move rev, path: move path }
+    }
+}
+
+const KEYS_OF: [ui.KeyIn; 17] = [.Tab, .Tab, .Tab, .Enter, .Enter, .Escape, .Backspace, .Space, .Delete, .Home, .End, .PageUp, .PageDown, .Left, .Right, .Up, .Down]
+const LETTERS_OF: str = "abcdefghijklmnopqrstuvwxyz0123456789[]/,.?+-="
+
+/// What a panel, a box or a list starts with, which a click in the right place would do.
+priv fn a_deed(mut seed: u64, s: State) -> Msg {
+    let of: Option<str> = if s.detail is .Some(d) && d.comments.nodes.len() > 0 { .Some(d.comments.nodes[0].id.clone()) } else { .None }
+    match roll(mut seed) % 26 {
+        0 | 1 => .StartReview
+        2 => .StartMerge
+        3 => .StartWords
+        4 => .StartTalk
+        5 => .EditTitle(.Some(jumble(mut seed)))
+        6 => .StartPr
+        7 => .ToggleStatus
+        8 => .Suggest
+        9 => .SaveComment
+        10 => .CancelComment
+        11 => .Keys(.Ask("review"))
+        12 => .Pref(.Split(!s.prefs.split))
+        13 => .Pref(.CodeSize(9 + roll(mut seed) % 14))
+        14 => .Updating(.Found { version: "9.0.0", notes: [updater.Note { version: "9.0.0", text: jumble(mut seed) }], size: 1 })
+        15 => .ShowNotes(true)
+        16 => .Updating(.Getting { got: roll(mut seed) % 9, all: roll(mut seed) % 3 })
+        17 => .FindText
+        18 => .StepThread { down: true }
+        19 => .Since(roll(mut seed) % 2 == 0)
+        20 => .LoadDiff
+        21 => .ConfirmMerge
+        22 => .SubmitReview
+        23 => .EditBody
+        24 => .GoToThread(roll(mut seed) % 4)
+        _ => if of is .Some(id) { .React { id, content: "HEART", on: true } } else { .OpenPicker }
+    }
+}
+
+/// What takes a few steps.
+priv fn some_deeds(mut seed: u64) -> Vec<Msg> {
+    let (a, b) = (roll(mut seed) % 9, roll(mut seed) % 9)
+    let text = jumble(mut seed)
+    let pr = Msg.Go(.Pr(PrRef { repo: "o/r", number: 7 }))
+    match roll(mut seed) % 8 {
+        0 | 1 => [move pr, .Tab(1), .PickFile(0), .Press { row: a, extend: false }, .Drag { row: b }, .Release, .Type(.Insert(move text)), .SaveComment]
+        2 => [move pr, .StartReview, .Type(.Insert(move text)), .PickVerdict(.Approve), .SubmitReview]
+        3 => [.Go(.Compare { repo: "o/r", from: "", to: "x" }), .StartPr, .PrTitle(text.clone()), .Type(.Insert(move text)), .MakePr]
+        4 => [.Updating(.Found { version: "9.0.0", notes: [updater.Note { version: "9.0.0", text: move text }], size: 10 }), .ShowNotes(true)]
+        5 => [move pr, .StartTalk, .Type(.Insert(move text)), .Type(.Insert(" @")), .NameStep { down: true }, .PickName(.None)]
+        6 => [move pr, .Tab(1), .PickFile(0), .Grab { row: a, at: TextPos { line: a, at: 0 }, clicks: (b % 4).to_u32(), extend: false }, .Stretch { to: TextPos { line: b, at: 0 }, by: 5.0 }, .Release, .CopyPicked]
+        _ => [.Go(repo_place("o/r", .Code)), .OnPage(.ShowBlame(true)), .FindText, .FindQuery(move text), .FindStep { down: true }, .FindStep { down: false }]
+    }
+}
+
+const SAVED: str = "{\"sidebar\":[{\"id\":\"~l\"},{\"id\":\"mine\",\"on\":~b,\"folded\":~b}],\"tabs\":[{\"id\":\"code\",\"on\":~b},{\"id\":\"overview\",\"on\":~b}],\"pinned\":[~*(\"~r\")],\"side_w\":~n,\"code_size\":~n,\"refresh\":~n,\"split\":~b,\"calm\":~b,\"files_first\":~b,\"big_diffs\":~b,\"method\":\"~a\",\"keys\":[~*({\"id\":\"review\",\"key\":~s})],\"skipped\":~s,\"look\":\"light\"}"
+const WRITTEN: str = "{\"sets\":[{\"repo\":\"o/r\",\"number\":7,\"head\":\"~o\",\"summary\":~s,\"comments\":[~*({\"path\":\"~p\",\"line\":~n,\"side\":\"~a\",\"start\":~n,\"body\":~s})]}],\"prs\":[{\"repo\":\"o/r\",\"from\":\"main\",\"to\":\"x\",\"title\":~s,\"body\":~s}],\"open\":[{\"repo\":\"o/r\",\"number\":7,\"what\":\"WHAT\",\"text\":~s,\"head\":\"~o\",\"path\":\"~p\",\"side\":\"~a\",\"line\":~n,\"start\":~n,\"ix\":~n,\"id\":\"~i\",\"kind\":\"talk\",\"was\":~s}]}"
+
+priv fn walk(mut seed: u64, turns: u64) {
+    let s = State { now: 1_798_000_000, viewer: "me", w: 1360.0, h: 860.0, can_install: true }
+    // Half of them have used it before.
+    if roll(mut seed) % 2 == 0 {
+        s.prefs = (std.json.decode<Prefs>(make_up(mut seed, SAVED)) ?? { assert false; Prefs {} }).fixed()
+        let what = any_of(mut seed, ["new", "edit", "reply", "body", "fix", "talk"])
+        s.book = (std.json.decode<DraftBook>(make_up(mut seed, WRITTEN.replace("WHAT", what))) ?? { assert false; DraftBook {} }).settled()
+    }
+    let w = ui.Scene.open<Msg>(32768, s.w, s.h)
+    w.prefer(.Instant)
+    let seen = Sight.new()
+    let sent: Vec<Job> = []
+    let (x, y): (f32, f32) = (300.0, 300.0)
+    update(mut s, .Refresh, mut ui.Cmds.new<Msg>())
+    for _t in 0..turns {
+        for j in std.mem.take(mut s.outbox) { sent.push(j.clone()) }
+        let mods = ui.Mods { cmd: roll(mut seed) % 3 == 0, shift: roll(mut seed) % 4 == 0, opt: roll(mut seed) % 12 == 0, ctrl: roll(mut seed) % 20 == 0 }
+        let say: Vec<Msg> = []
+        // Most answers are here before you do the next thing.
+        for _i in 0..roll(mut seed) % 9 {
+            if sent.is_empty() { break }
+            let j = sent[roll(mut seed) % sent.len()].clone()
+            let ok = roll(mut seed) % 12 != 0
+            let out = if ok { a_reply(mut seed, j) } else { "" }
+            // One can come twice: kept on disk, and then from GitHub.
+            let kept = j.recall && roll(mut seed) % 3 == 0
+            if !kept { sent.retain { o => o.key != j.key || o.call != j.call || o.seq != j.seq } }
+            let cmds = ui.Cmds.new<Msg>()
+            answer(mut s, Answer { call: j.call, seq: j.seq, key: j.key.clone(), ok, out: move out, err: if ok { "" } else { "gh: ${jumble(mut seed)}" }, kept }, mut cmds)
+        }
+        match roll(mut seed) % 24 {
+            0 | 1 | 2 | 3 => {
+                let all = s.commands()
+                if all.len() > 0 { say = [all[roll(mut seed) % all.len()].msg.clone()] }
+            }
+            4 | 5 | 6 => for _i in 0..2 { w.input_with(mut s, .Commit { text: jumble(mut seed) }, draw, live) }
+            7 | 8 | 9 | 10 => {
+                x = (roll(mut seed) % s.w.to_u64()).to_f32()
+                y = (roll(mut seed) % s.h.to_u64()).to_f32()
+                w.input_with(mut s, .Move { x, y }, draw, live)
+                for _i in 0..1 + roll(mut seed) % 3 { w.input_with(mut s, .Down { x, y }, draw, live); w.input_with(mut s, .Up { x, y }, draw, live) }
+            }
+            11 | 18 => {
+                // A drag, which can end outside the window.
+                w.input_with(mut s, .Move { x, y }, draw, live)
+                w.input_with(mut s, .Down { x, y }, draw, live)
+                for _i in 0..3 {
+                    x = (roll(mut seed) % (s.w.to_u64() + 80)).to_f32() - 40.0
+                    y = (roll(mut seed) % (s.h.to_u64() + 80)).to_f32() - 40.0
+                    w.input_with(mut s, .Move { x, y }, draw, live)
+                }
+                w.input_with(mut s, .Up { x, y }, draw, live)
+            }
+            12 => w.input_with(mut s, .Wheel { x, y, dy: (roll(mut seed) % 4000).to_f32() - 1500.0 }, draw, live)
+            14 | 15 => for _i in 0..1 + roll(mut seed) % 4 { w.input_with(mut s, .Key { key: KEYS_OF[roll(mut seed) % 17], mods }, draw, live) }
+            16 => w.input_with(mut s, .Key { key: .Char { ch: LETTERS_OF.byte(roll(mut seed) % LETTERS_OF.len()).to_u32() }, mods }, draw, live)
+            13 => w.input_with(mut s, .Commit { text: jumble(mut seed) }, draw, live)
+            19 => say = if s.target is .Some(_) { [Msg.Type(.Insert(jumble(mut seed))), .SaveComment] } else if roll(mut seed) % 3 == 0 { some_deeds(mut seed) } else { [a_deed(mut seed, s)] }
+            17 | 20 => say = [.Go(a_place(mut seed))]
+            21 => {
+                s.w = MIN_W + (roll(mut seed) % 1200).to_f32()
+                s.h = MIN_H + (roll(mut seed) % 900).to_f32()
+                w.input_with(mut s, .Resize { width: s.w, height: s.h }, draw, live)
+                say = [.Resize { w: s.w, h: s.h }]
+            }
+            22 => {
+                say = [match roll(mut seed) % 12 {
+                    0 => .RunPick(.Some(roll(mut seed) % 6))
+                    1 => .PickQuery(jumble(mut seed))
+                    2 => .OpenMenu { x, y, on: .Row(roll(mut seed) % 20) }
+                    3 => .RunMenu(.Some(roll(mut seed) % 8))
+                    4 => .FindQuery(jumble(mut seed))
+                    5 => .Attach([Picked { path: "/tmp/é.png", size: 9 }])
+                    6 => .PickFile(roll(mut seed) % 5)
+                    7 => .Press { row: roll(mut seed) % 20, extend: roll(mut seed) % 2 == 0 }
+                    8 => .RunBar(roll(mut seed) % 60)
+                    9 => .Grow { from: 1, to: roll(mut seed) % 50 }
+                    10 => .OpenNote(any_of(mut seed, URLS_OF))
+                    _ => .Tab(roll(mut seed) % 6)
+                }]
+            }
+            _ => {
+                s.now += (roll(mut seed) % 400).to_i64()
+                say = [if roll(mut seed) % 4 == 0 { .Refresh } else { .Poll }]
+            }
+        }
+        if s.is_covered() && roll(mut seed) % 8 == 0 { w.input_with(mut s, .Key { key: .Escape }, draw, live) }
+        for m in say { tell_it(mut w, mut s, m) }
+        for f in s.faces.clone() { if !f.file.is_empty() { update(mut s, .Drawn { url: f.url.clone(), image: ui.ImageId.none() }, mut ui.Cmds.new<Msg>()) } }
+        for p in s.pics.clone() { if !p.file.is_empty() { update(mut s, .Pictured { key: p.key.clone(), image: ui.ImageId.none(), w: (roll(mut seed) % 900).to_f32(), h: (roll(mut seed) % 900).to_f32() }, mut ui.Cmds.new<Msg>()) } }
+        if roll(mut seed) % 9 == 0 { s.stash() }
+        let _ = s.write_bar()
+        let _ = s.title()
+        let _ = s.here().url()
+        let _ = s.caret_at()
+        s.orders.clear()
+        s.notes.clear()
+        s.spent.clear()
+        for _i in 0..3 {
+            let sh = ui.FakeShell {}
+            w.invalidate()
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw_in(s, mut seen, mut v) })
+            let again = seen.look(s.h) { id => w.rect_of(id) }
+            if !again { break }
+        }
+    }
+}
+
+test "a monkey can't close the app" (seed: u64) {
+    let at = seed * 7919 + 1
+    walk(mut at, 250)
+}
+
+test "what the monkey says reaches the window" {
+    let s = State { w: 1360.0, h: 860.0 }
+    let w = ui.Scene.open<Msg>(8192, s.w, s.h)
+    tell_it(mut w, mut s, .Go(.Settings))
+    assert s.place is .Settings
+    let seed: u64 = 3
+    for call in [Call.Detail, .Info, .CommitInfo, .Inbox, .Compare] {
+        let out = a_reply(mut seed, Job { call, seq: 0 })
+        let _ = std.json.decode<ErrorReply>(out)?
+    }
+    let _ = std.json.decode<DetailReply>(a_reply(mut seed, Job { call: .Detail, seq: 0 }))?
+    let _ = std.json.decode<RepoReply>(a_reply(mut seed, Job { call: .Info, seq: 0 }))?
+    let _ = std.json.decode<InboxReply>(a_reply(mut seed, Job { call: .Inbox, seq: 0 }))?
+    let _ = std.json.decode<CompareReply>(a_reply(mut seed, Job { call: .Compare, seq: 0 }))?
+}

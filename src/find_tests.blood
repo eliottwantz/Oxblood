@@ -107,3 +107,10 @@ test "the mouse selects code in the window, and the numbers still pick lines" {
     click(mut w, mut s, x - 20.0, y)
     assert s.target is .Some(.New { line: 1, .. })
 }
+
+test "a press on a row that has just gone does nothing" {
+    let s = opened("them")
+    s.tab = 1
+    go(mut s, [.PickFile(0), .Grab { row: 40, at: TextPos { line: 40, at: 0 }, clicks: 1, extend: false }, .Release])
+    assert s.sel is .None && s.grab is .None
+}

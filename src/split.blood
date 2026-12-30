@@ -131,6 +131,8 @@ pub fn calm(lines: Vec<Line>) -> Vec<Line> {
 
 /// The lines a comment is about, as they are now. Empty when they aren't on the page.
 pub fn State.lines_at(s: State, path: str, start: u64, line: u64) -> Vec<str> {
+    // A range that starts on a deleted line counts its start in the old file, which can be past its end here.
+    if start > line { return [] }
     for i in 0..s.files.len() {
         let f = s.files[i]
         if f.path != path { continue }

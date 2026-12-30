@@ -334,6 +334,8 @@ pub fn word_at(text: str, at: u64) -> (u64, u64) {
 }
 
 pub fn State.grab_text(mut s: State, row: u64, at: TextPos, clicks: u32, extend: bool) {
+    // The row may have gone since it was drawn.
+    if at.line >= s.pane_len() || (s.pane() is .Diff && row % RIGHT_HALF >= s.rows.len()) { return }
     let had = !s.picked().is_empty()
     s.mark = .None
     let key = s.pane_key()

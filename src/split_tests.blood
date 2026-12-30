@@ -47,3 +47,13 @@ test "a suggested change starts from the lines it's about" {
     let rows = suggestion_rows("Try\n```suggestion\nnew\n```\nok?", ["old"], 40, { t => note_flow(t, 300.0, "") })
     assert [r[0].sign for r in rows] == [0u8, 'h', '-', '+', 0u8]
 }
+
+test "a conversation that starts on a deleted line is drawn" {
+    let s = opened("them")
+    let d = s.detail ?? Detail {}
+    // It starts at line 9 of the old file, and ends at line 2 of the new one.
+    let t = Thread { id: "t", path: "a.txt", line: .Some(2), start_line: .Some(9), comments: Comments { nodes: [Comment { body: "Why?" }] } }
+    s.detail = .Some(Detail { threads: Threads { nodes: [t.clone()] }, ..d.clone() })
+    go(mut s, [.PickFile(0)])
+    assert s.lines_at("a.txt", 9, 2).is_empty() && s.lines_at("a.txt", 2, 3).len() == 2 && thread_h(s, t) > 44.0
+}

@@ -180,6 +180,9 @@ mise run shots 'owner/repo#12'    # draws the main screens to PNG files, sends n
 mise run shots owner/repo         # the same for a repository's pages; add light for light colors
 ```
 
+One of the tests is a user who does random things on a GitHub that answers with random texts. After a larger change, try more of them:
+`mise run test -k monkey --release --seeds 0:300`.
+
 `mise tasks` lists them all.
 
 `state.blood` holds the state, `msg.blood` lists everything that can happen, `change.blood` is the pure `update`,

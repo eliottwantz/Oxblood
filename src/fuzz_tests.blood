@@ -4,13 +4,16 @@ namespace oxblood
 
 /// Up to 12 pieces of text in a row that start, end or break something. The same `seed` gives the same text.
 priv fn jumble(mut seed: u64) -> str {
-    let bits: [str; 48] = [
+    let bits: [str; 76] = [
         "<!--", "-->", "<", ">", "`", "``", "```", "\n", "\n\n", "é", "🎉", "›", "\u{a0}", " ", "- ", "- [x] "
         "# ", "[", "]", "](", ")", "![", "<img src=\"", "\"", "<b>", "</b>", "<br>", "&", ":", ":tada:", "@", "#12"
         "https://x.y/é", "**", "_", "~~", "|", "\\", "> [!NOTE]", "a", "word", "<é", "]: ", "[^1]", ASSETS, "\t", "@@ -1 +1 @@", "\n1. "
+        "\n| a | b |\n|---|:-:|\n| x | ", "\n|", "|\n", "\n---\n", "\n  - ", "\n      - [ ] ", "\n> ", "\n>> ", "\n```blood\nfn f() {\n", "\r\n", "\r", "\0", "\u{1b}[31m", "\u{200d}"
+        "e\u{301}", "שלום", "漢字漢字", "👩‍👩‍👧", "\u{feff}", "\u{202e}", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        "<details><summary>é", "</summary>", "</details>", "```suggestion\n", "<table><tr><td>", "$$", "\"\\"
     ]
     let out: str = ""
-    for _i in 0..1 + roll(mut seed) % 12 { out.push(bits[roll(mut seed) % 48]) }
+    for _i in 0..1 + roll(mut seed) % 12 { out.push(bits[roll(mut seed) % 76]) }
     out
 }
 
