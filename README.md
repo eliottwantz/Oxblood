@@ -288,3 +288,7 @@ Updates are installed by [blood-updater](https://github.com/eliottwantz/blood-up
 Rust libraries by others, whose licenses are in the app.
 
 The file icons are [Pierre's](https://github.com/pierrecomputer/vscode-icons), under the [MIT License](assets/pierre-icons/LICENSE.md).
+
+## License
+
+[MIT](LICENSE)
