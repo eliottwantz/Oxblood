@@ -68,3 +68,7 @@ run = "scripts/release.sh --rehearse"
 [tasks."release:draft"]
 description = "Make the DMG and the signed update, and upload them to a draft release on GitHub"
 run = "scripts/release.sh --draft"
+
+[tasks."release:sign"]
+description = "Only sign and upload the update again, if its key wasn't approved in time"
+run = "scripts/release.sh --sign"

@@ -240,12 +240,13 @@ Once per Mac, with a paid Apple Developer account:
 1. Put the team's **Developer ID Application** certificate and its private key in your keychain, from a `.p12`.
 2. Save a login for Apple's notary service, using an [app-specific password](https://support.apple.com/102654):
    `xcrun notarytool store-credentials notary-profile`
-3. Get what signs updates: `mise use -g packslip zstd`, and [1Password's `op`](https://developer.1password.com/docs/cli/).
+3. Get what signs updates: `mise use -g packslip zstd`, and Sealwax, which asks you on your iPhone or Mac
+   before it hands a key from 1Password to a command.
 
 Updates are signed with a key of their own. Its public half is `assets/update-key.pub`, which is also in
-`src/updates.blood`. The private half is in 1Password: the document "Oxblood update key" in the vault "Dev". Installed
+`src/updates.blood`. The private half is in 1Password: the item "Oxblood update key" in the vault "Sealwax". Installed
 copies only take what this key and the same Apple team signed, so losing either means that people have to download the
-next version by hand. To keep the key elsewhere, set `OXBLOOD_KEY_COMMAND` to what prints it.
+next version by hand. To use another item, set `OXBLOOD_KEY_REF` to its reference.
 
 For each release, raise the version with `mise run bump patch` (or `minor`, `major`). It also has Claude Code draft the
 version's notes in `CHANGELOG.md`, from the commits since the last release. Read and edit them, as people see them in the
@@ -257,6 +258,9 @@ mise run release:rehearse   # everything but Apple's part
 mise run release            # builds build/release/Oxblood-VERSION.dmg
 mise run release:draft      # also signs the update, and uploads both to a draft release on GitHub, for you to publish
 ```
+
+Sealwax asks for the update key near the end of `release:draft`, and waits an hour. If you miss it, `mise run release:sign`
+does only that part again.
 
 The draft has the DMG for new people, the packed app and patches from the last three versions for those who have it, and
 `packslip.sigstore.json`, which tells them about the version. They see it once you publish the release, as long as it's

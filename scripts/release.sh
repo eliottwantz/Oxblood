@@ -6,24 +6,27 @@ cd "$(dirname "$0")/.."
 
 usage() {
   cat <<'TEXT'
-usage: scripts/release.sh [--draft | --rehearse]
+usage: scripts/release.sh [--draft | --sign | --rehearse]
   (nothing)    builds build/release/Oxblood-VERSION.dmg, signed and notarized
   --draft      also signs the update for people who have the app, and uploads both to a draft release on GitHub
+  --sign       only the last part of --draft, for when the update key wasn't approved in time
   --rehearse   does everything but Apple's part and the upload; the DMG isn't for sharing
 
 OXBLOOD_NOTARY_PROFILE   the saved notarization login (default: notary-profile)
-OXBLOOD_KEY_COMMAND      prints the private update key (default: from the Dev vault of 1Password)
+OXBLOOD_KEY_REF          where the private update key is in the Sealwax vault of 1Password
 TEXT
 }
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf 'release: %s\n' "$*" >&2; exit 1; }
 
 DRAFT=false
+SIGN=false
 REHEARSE=false
 [[ $# -le 1 ]] || { usage >&2; exit 2; }
 case "${1:-}" in
   "") ;;
   --draft) DRAFT=true ;;
+  --sign) SIGN=true ;;
   --rehearse) REHEARSE=true ;;
   -h | --help) usage; exit 0 ;;
   *) usage >&2; exit 2 ;;
@@ -36,13 +39,27 @@ OUT=build/release
 APP=$OUT/Oxblood.app
 DMG=$OUT/Oxblood-$VERSION.dmg
 PROFILE=${OXBLOOD_NOTARY_PROFILE:-notary-profile}
-KEY_COMMAND=${OXBLOOD_KEY_COMMAND:-}
-# Not inside the braces above, where bash would drop the quotes.
-[[ -n $KEY_COMMAND ]] || KEY_COMMAND='op document get "Oxblood update key" --vault Dev'
+KEY_REF=${OXBLOOD_KEY_REF:-op://Sealwax/Oxblood update key/update-key.key}
 # Installed copies only take updates by the team they know.
 TEAM=$(sed -n 's/^pub const UPDATE_TEAM: str = "\(.*\)"/\1/p' src/updates.blood)
 PROJECT=$(sed -n 's/^pub const HOME_REPO: str = "\(.*\)"/\1/p' src/account.blood)
-UPDATE=$OUT/update
+# The commit a finished and notarized app was built from. Without it, there's nothing to sign.
+READY=$OUT/ready
+
+# Sealwax asks on your iPhone and this Mac, and gives the key to that one script.
+sign_update() {
+  command -v sealwax >/dev/null || die "sealwax isn't installed, and it has the update key"
+  say "Signing the update. Approve it in Sealwax, on your iPhone or this Mac, within an hour"
+  sealwax run --secret "OXBLOOD_UPDATE_KEY=$KEY_REF" -- scripts/sign-update.sh ||
+    die "the update isn't signed and uploaded. The app is ready, so to try only this part again: mise run release:sign"
+  # Signing it twice would make a second draft.
+  rm -f "$READY"
+}
+if $SIGN; then
+  [[ -f $READY && -f $DMG ]] || die "there's no finished $VERSION to sign. Make it with: mise run release:draft"
+  sign_update
+  exit 0
+fi
 
 # Everything that can be wrong is checked before the slow part.
 if ! $REHEARSE; then
@@ -56,8 +73,7 @@ if $DRAFT; then
   COMMIT=$(git rev-parse HEAD)
   REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || die "gh can't find this repository on GitHub"
   [[ $REPO == "$PROJECT" ]] || die "this is $REPO, but the app looks for updates in $PROJECT"
-  for tool in packslip zstd; do command -v "$tool" >/dev/null || die "$tool isn't installed. Get it with: mise use -g $tool"; done
-  [[ $KEY_COMMAND != op\ * ]] || command -v op >/dev/null || die "1Password's op isn't installed, and it has the update key"
+  for tool in packslip zstd sealwax; do command -v "$tool" >/dev/null || die "$tool isn't installed. See \"Release it\" in README.md"; done
   grep -qE "^## \[?$VERSION\]?( |$)" CHANGELOG.md 2>/dev/null || die "CHANGELOG.md has no notes for $VERSION. Draft them with: mise run notes"
   # Oxblood 0.2.0 and older close when they show notes with this in them, and an update shows the notes of every version since.
   ! grep -qF -e '<!--' CHANGELOG.md || die "CHANGELOG.md has the start of an HTML comment, which closes Oxblood 0.2.0 and older. Say it in words"
@@ -73,8 +89,9 @@ blood test
 blood lint
 
 say "Building $VERSION"
+rm -f "$READY"
 scripts/package.sh --out "$OUT"
-if $DRAFT; then RELEASE=$(scripts/updater.sh --build)/build/release; fi
+if $DRAFT; then scripts/updater.sh --build >/dev/null; fi
 
 TMP=$(mktemp -d)
 DONE=false
@@ -156,11 +173,6 @@ DONE=true
 say "Ready to share: $DMG"
 
 if $DRAFT; then
-  say "Signing the update. 1Password may ask for your permission"
-  rm -rf "$UPDATE"
-  # The log is public and for good, so a signature that isn't yours can be noticed. The update is made from the
-  # finished app, with patches from the last versions, and the DMG is for people who don't have the app yet.
-  "$RELEASE" make --app "$APP" --project "github.com/$REPO" --public-key assets/update-key.pub --key-command "$KEY_COMMAND" \
-    --team "$TEAM" --out "$UPDATE" --also "$DMG" --draft "$COMMIT"
-  echo "Publishing it also creates the $TAG tag."
+  echo "$COMMIT" > "$READY"
+  sign_update
 fi
