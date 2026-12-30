@@ -28,7 +28,7 @@ A native macOS app for GitHub: pull requests, repositories, Actions, releases an
   Markdown is rendered, and its links to other files open in the app. So do GitHub links to pages the app
   has, and numbers like `owner/repo#12` or `#12`; an issue's number opens on GitHub. Pictures that GitHub
   hosts are shown, also from private repositories. Others stay links, so that no other server learns what
-  you read. **Clone** copies a `gh` or `git` clone command. The app never runs git or touches a checkout.
+  you read. **Clone** copies a `gh`, `git` or `jj` clone command. The app never runs them or touches a checkout.
 - **Actions.** See a repository's runs, one workflow at a time if you like. A run opens on the job that
   failed, with its log at the error, and updates while it runs. With write access you can run it again or
   cancel it. A check on a pull request opens its run. The bell on a run that's going on tells you when it ends.

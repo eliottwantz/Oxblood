@@ -192,6 +192,7 @@ test "cloning is only ever something to copy" {
     assert all[0].msg is .CopyText { text: "gh repo clone o/r", .. }
     assert all[1].msg is .CopyText { text: "git clone https://github.com/o/r.git", .. }
     assert all[2].msg is .CopyText { text: "git clone git@github.com:o/r.git", .. }
+    assert all[3].msg is .CopyText { text: "jj git clone https://github.com/o/r.git", .. }
 }
 
 test "no two shortcuts clash on any page" {

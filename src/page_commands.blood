@@ -14,6 +14,7 @@ pub fn clone_cmds(repo: str) -> Vec<Cmd> {
         copy("Copy gh clone command", "gh repo clone", "gh repo clone $repo")
         copy("Copy git clone (HTTPS)", "git clone", "git clone $https")
         copy("Copy git clone (SSH)", "git clone", "git clone $ssh")
+        copy("Copy jj git clone", "jj git clone", "jj git clone $https")
         Cmd { gap: true, ..copy("Copy HTTPS address", "the address", https.clone()) }
         copy("Copy SSH address", "the address", ssh.clone())
     ]
