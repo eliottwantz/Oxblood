@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.6 - 2026-12-30
+
+- Private repositories have a lock in the sidebar too, as in the list of repositories.
+
 ## 0.3.5 - 2026-12-30
 
 - **Clone** can copy a `jj git clone` command too.
