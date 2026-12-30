@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # Builds a copy of Oxblood that opens on any Apple silicon Mac: checked, signed, notarized and packed in a DMG.
-# The version comes from package.blood. See "Release it" in README.md for the one-time setup.
+# The version comes from package.blood. Raise it with: mise run bump patch
+#
+# Once per Mac, with a paid Apple Developer account:
+# - Put the team's Developer ID Application certificate and its private key in the keychain, from a .p12.
+# - Save a login for Apple's notary service: xcrun notarytool store-credentials notary-profile
+# - For --draft: mise use -g packslip zstd, and Sealwax, which hands over the update key once you approve.
+# Installed copies only take updates signed with that key and by that team, so losing either means that people have to
+# download the next version by hand.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -73,7 +80,7 @@ if $DRAFT; then
   COMMIT=$(git rev-parse HEAD)
   REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || die "gh can't find this repository on GitHub"
   [[ $REPO == "$PROJECT" ]] || die "this is $REPO, but the app looks for updates in $PROJECT"
-  for tool in packslip zstd sealwax; do command -v "$tool" >/dev/null || die "$tool isn't installed. See \"Release it\" in README.md"; done
+  for tool in packslip zstd sealwax; do command -v "$tool" >/dev/null || die "$tool isn't installed. The top of scripts/release.sh says what a release needs"; done
   grep -qE "^## \[?$VERSION\]?( |$)" CHANGELOG.md 2>/dev/null || die "CHANGELOG.md has no notes for $VERSION. Draft them with: mise run notes"
   # Oxblood 0.2.0 and older close when they show notes with this in them, and an update shows the notes of every version since.
   ! grep -qF -e '<!--' CHANGELOG.md || die "CHANGELOG.md has the start of an HTML comment, which closes Oxblood 0.2.0 and older. Say it in words"
