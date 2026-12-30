@@ -1,0 +1,27 @@
+namespace oxblood
+
+const TRAP: str = "blood trap: utf8_boundary in oxblood:oxblood.face at src/look.blood:90\nbacktrace:\n  #0 0x10461d740"
+
+test "a crash is found in what the last run wrote" {
+    let first = "Oxblood 0.3.3, macOS 27.4"
+    assert crash_in("$first\n2026-12-29 Oxblood[1:2] a warning é\n$TRAP\n") == "$first\n$TRAP"
+    assert crash_in("$first\n2026-12-29 Oxblood[1:2] *** Terminating app due to uncaught exception\nmore") == "$first\n2026-12-29 Oxblood[1:2] *** Terminating app due to uncaught exception\nmore"
+    assert crash_in(TRAP) == TRAP
+    for t in ["", "one line", "$first\n", "$first\nabout a blood trap: no\n"] { assert crash_in(t) == "" }
+    // A long one is cut between letters.
+    for n in 0..4 { assert crash_in("$first\n$TRAP${"x".repeat(n)}${"é⇧".repeat(4000)}").len() <= CRASH_MAX + first.len() + 1 }
+}
+
+test "the toast of a crash offers its details until you close it" {
+    let s = State { crash: TRAP }
+    let .Some(t) = s.crash_toast() else { assert false; return }
+    let .Some(d) = t.act else { assert false; return }
+    assert d.msg is .CopyText { text, .. } && text == TRAP
+    send(mut s, [.CopyText { text: "else", what: "it" }])
+    assert s.crash_toast() is .Some(_)
+    send(mut s, [d.msg.clone()])
+    assert s.crash_toast() is .None
+    s.crash = TRAP
+    send(mut s, [.CloseCrash])
+    assert s.crash_toast() is .None
+}

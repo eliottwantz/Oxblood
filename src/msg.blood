@@ -202,6 +202,7 @@ pub enum Msg {
     StepStack { up: bool }
     Reload
     ClearNotice
+    CloseCrash
     /// The time of this notice is over.
     EndNotice(u64)
     /// The pointer is on the notice, or left it.

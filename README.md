@@ -211,6 +211,7 @@ updates, words and cleans up a merge, `meta.blood` holds labels and assignees, a
 `dig.blood` searches code, `names.blood` suggests names after an `@`, and `menus.blood` sorts the commands into the menu bar.
 `news.blood` and `stir.blood` decide what's worth a notification, and `mac/oxblood_mac.m` shows it. That file also fills the menu bar.
 `toast.blood` draws the notices in the corner: `State.tell` shows one, and `State.update_toast` says what an update's shows.
+`crash.blood` finds what closed the app in `~/Library/Logs/Oxblood/last.log`, and offers it at the next start. It stays on your Mac.
 `theme.blood` holds the colors: each is written as its dark one, and `rgb(v, …)` turns it light when needed.
 `tip.blood` the labels on buttons, `side_view.blood` the sidebar and `settings_view.blood` the settings, which
 `settings.blood` holds.

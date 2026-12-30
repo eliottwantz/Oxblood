@@ -5,6 +5,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/// Whether this is a packaged app, and no terminal shows its standard error.
+uint32_t ox_needs_log(void);
+/// Empties the file and has standard error go there, below a line with the versions of Oxblood and macOS.
+void ox_keep_log(const uint8_t *path, size_t n);
+
 /// Starts listening. The file this returns can be read whenever something below has news, or it's -1.
 int32_t ox_start(void);
 /// Empties that file, so that it waits for the next news.

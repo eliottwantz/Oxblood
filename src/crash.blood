@@ -1,0 +1,43 @@
+/// What closed the app. An app opened from the Dock or Finder has no terminal, so what Blood says as it stops
+/// goes to a file, and the next start offers it to you. Nothing is sent anywhere.
+namespace oxblood
+
+pub fn logs_path() -> str needs { std.sys.Env } { "${std.sys.Env.var("HOME") ?? "."}/Library/Logs/Oxblood" }
+
+/// How such a text starts: an error in the app's own code, a bad memory access, and an error in macOS's.
+const ENDINGS: [str; 3] = ["blood trap: ", "blood crash: ", "*** Terminating app"]
+const CRASH_MAX: u64 = 8000
+
+/// The end of a run that crashed, below the log's first line, which names the versions. "" for a run that didn't.
+pub fn crash_in(log: str) -> str {
+    let from: Option<u64> = .None
+    let at: u64 = 0
+    for line in log.split("\n") {
+        // macOS writes the time before its own.
+        for e in ENDINGS { if line.starts_with(e) || (e.starts_with("*") && line.contains(e)) { from = .Some(at) } }
+        if from is .Some(_) { break }
+        at += line.len() + 1
+    }
+    let start = from ?? return ""
+    let first = log[0..log.find("\n") ?? 0]
+    let end = log.floor_char_boundary(std.num.min(log.len(), start + CRASH_MAX))
+    let said = log[start..end].trim()
+    if start == 0 { said.clone() } else { "$first\n$said" }
+}
+
+/// What closed the app the last time, or "". It also stays in `crash.log`, until the next one.
+pub fn last_crash(dir: str) -> str needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read("$dir/last.log") ?? return ""
+    let said = crash_in(std.text.from_utf8_lossy(bytes))
+    if !said.is_empty() { std.sys.Fs.write_atomic("$dir/crash.log", said) ?? () }
+    said
+}
+
+pub fn State.crash_toast(s: State) -> Option<Toast> {
+    if s.crash.is_empty() { return .None }
+    .Some(Toast {
+        sign: .Symbol { name: "exclamationmark.triangle.fill", color: RED }, text: "Oxblood closed unexpectedly", ink: RED
+        act: .Some(Deed { label: "Copy details", msg: .CopyText { text: s.crash.clone(), what: "the crash details" } })
+        close: .Some(Deed { label: "Dismiss", msg: .CloseCrash })
+    })
+}

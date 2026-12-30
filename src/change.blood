@@ -425,7 +425,8 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.refocus(mut cmds)
             cmds.send(m.items[at].msg.clone())
         }
-        .CopyText { .. } => {}
+        // It has been copied.
+        .CopyText { text, .. } => if text == s.crash { s.crash = "" }
         .OpenUrl(url) => {
             if !is_web(url) { s.tell(.Hint, "That isn't a web address, so it stays closed"); return }
             let job = open_job(url)
@@ -514,6 +515,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let job = open_job(s.here().url())
             s.outbox.push(move job)
         }
+        .CloseCrash => s.crash = ""
         .ClearNotice => { s.notice = ""; s.notice_held = false }
         .EndNotice(seq) => s.end_notice(seq)
         .HoldNotice(on) => s.hold_notice(on)

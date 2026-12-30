@@ -253,6 +253,18 @@ static NSString *text_of(const uint8_t *p, size_t n) {
     return [[NSString alloc] initWithBytes:p length:n encoding:NSUTF8StringEncoding] ?: @"";
 }
 
+uint32_t ox_needs_log(void) { return NSBundle.mainBundle.bundleIdentifier && !isatty(STDERR_FILENO); }
+
+void ox_keep_log(const uint8_t *path, size_t n) {
+    // Appending, so that a second Oxblood doesn't write over the first one's.
+    int fd = open(text_of(path, n).fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0600);
+    if (fd < 0) return;
+    dup2(fd, STDERR_FILENO);
+    close(fd);
+    NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    dprintf(STDERR_FILENO, "Oxblood %s, macOS %s\n", version.UTF8String ?: "?", [NSProcessInfo.processInfo.operatingSystemVersionString stringByReplacingOccurrencesOfString:@"Version " withString:@""].UTF8String);
+}
+
 void ox_note(const uint8_t *title, size_t title_n, const uint8_t *body, size_t body_n, const uint8_t *link, size_t link_n) {
     UNUserNotificationCenter *c = center();
     if (!c) return;

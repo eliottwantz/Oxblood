@@ -139,10 +139,12 @@ priv fn toast(t: Toast, key: str, mut v: ui.View<Msg>) {
 /// Over everything else, in the corner of the page, and above the box you write a comment in.
 pub fn toasts(s: State, mut v: ui.View<Msg>) {
     let update = s.update_toast()
-    if s.notice.is_empty() && update is .None { return }
+    let crash = s.crash_toast()
+    if s.notice.is_empty() && update is .None && crash is .None { return }
     let up = 14.0 + s.edge() + if s.is_below() { DOCK_H } else { 0.0 }
     let around = ui.Insets { left: 14.0, top: 14.0, right: 14.0 + s.edge(), bottom: up }
     v.col("toasts", ui.Box { h: .Fill, justify: .End, align: .End, gap: 8.0, pad: around, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        if crash is .Some(t) { toast(t, "crash", mut v) }
         if update is .Some(t) { toast(t, "update", mut v) }
         if !s.notice.is_empty() {
             toast(s.notice_toast(), "notice", mut v)
