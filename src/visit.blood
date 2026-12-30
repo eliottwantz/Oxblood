@@ -147,6 +147,7 @@ pub fn State.page_op(mut s: State, op: PageOp) {
             }
         }
         .OnlyReleases(on) => s.page.rel_only = on
+        .Publish { id, latest } => s.publish(id, latest)
         .Raw(on) => { s.page.raw = on; if !on && s.blame.on && is_markdown(s.page.blob_path) { s.show_blame(false) } }
         .ShowBlame(on) => { s.show_blame(on); s.need() }
         .Fold(path) => { s.fold(path); s.need() }

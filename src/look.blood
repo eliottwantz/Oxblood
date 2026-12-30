@@ -100,6 +100,14 @@ pub fn push(mut v: ui.View<Msg>, key: str, label: str, tone: Tone, on: bool, mov
     }
 }
 
+/// A strong button that opens a menu under itself.
+pub fn push_menu(mut v: ui.View<Msg>, key: str, label: str, move on: Spot) {
+    let st = v.style(ui.Style { pad: ui.Insets.xy(12.0, 6.0), radius: 7.0, bg: .Some(rgb(v, BLOOD)), hover_bg: .Some(rgb(v, 0xDB2E49)) })
+    v.row(key, ui.Box { w: .Hug, style: st }) { mut v => say(mut v, "t", label, 12.0, ui.FACE_MEDIUM, 0xFFFFFF) }
+    v.on_input { move ev => if ev.kind is .Down { .. } { .Send(.OpenMenu { x: ev.rect.x + ev.rect.w - MENU_W, y: ev.rect.y + ev.rect.h + 4.0, on: on.clone() }) } else { .Pass } }
+    v.describe_click_label(label)
+}
+
 /// A right-click, or a click with Control held.
 pub fn asks_menu(ev: ui.InputEvent) -> bool {
     ev.kind is .Down { button: .Right, .. } || (ev.kind is .Down { button: .Left, .. } && ev.mods.ctrl)

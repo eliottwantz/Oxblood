@@ -128,6 +128,7 @@ priv fn a_reply(mut seed: u64, j: Job) -> str {
         .Runs => "{\"total_count\":~n,\"workflow_runs\":[~*(~R)]}"
         .Workflows => "{\"workflows\":[~*({\"id\":~n,\"name\":~s,\"state\":\"active\"})]}"
         .Releases => if roll(mut seed) % 3 == 0 { "~V" } else { "[~*(~V)]" }
+        .Publish => "~V"
         .Tags => "{\"data\":{\"repo\":{\"tags\":{~G,\"nodes\":[~*({\"name\":~s,\"target\":{\"oid\":\"~o\",\"headline\":~s,\"at\":\"~t\",\"of\":~?C}})]}}}}"
         .Run | .Watch => "~R"
         .Jobs => "{\"total_count\":~n,\"jobs\":[~*(~J)]}"
@@ -237,13 +238,14 @@ priv fn some_deeds(mut seed: u64) -> Vec<Msg> {
     let (a, b) = (roll(mut seed) % 9, roll(mut seed) % 9)
     let text = jumble(mut seed)
     let pr = Msg.Go(.Pr(PrRef { repo: "o/r", number: 7 }))
-    match roll(mut seed) % 8 {
+    match roll(mut seed) % 9 {
         0 | 1 => [move pr, .Tab(1), .PickFile(0), .Press { row: a, extend: false }, .Drag { row: b }, .Release, .Type(.Insert(move text)), .SaveComment]
         2 => [move pr, .StartReview, .Type(.Insert(move text)), .PickVerdict(.Approve), .SubmitReview]
         3 => [.Go(.Compare { repo: "o/r", from: "", to: "x" }), .StartPr, .PrTitle(text.clone()), .Type(.Insert(move text)), .MakePr]
         4 => [.Updating(.Found { version: "9.0.0", notes: [updater.Note { version: "9.0.0", text: move text }], size: 10 }), .ShowNotes(true)]
         5 => [move pr, .StartTalk, .Type(.Insert(move text)), .Type(.Insert(" @")), .NameStep { down: true }, .PickName(.None)]
         6 => [move pr, .Tab(1), .PickFile(0), .Grab { row: a, at: TextPos { line: a, at: 0 }, clicks: (b % 4).to_u32(), extend: false }, .Stretch { to: TextPos { line: b, at: 0 }, by: 5.0 }, .Release, .CopyPicked]
+        7 => [.Go(repo_place("o/r", .Releases)), .OnPage(.Publish { id: a, latest: b > 4 }), .OnPage(.Publish { id: b, latest: true })]
         _ => [.Go(repo_place("o/r", .Code)), .OnPage(.ShowBlame(true)), .FindText, .FindQuery(move text), .FindStep { down: true }, .FindStep { down: false }]
     }
 }

@@ -70,6 +70,7 @@ pub fn State.page_cmds(s: State) -> Vec<Cmd> {
                 out.push(Cmd { label: "Show those with a label", key: s.key("label"), msg: .PickIn(.Tagged) })
                 if s.page.sift.is_on() { out.push(Cmd { label: "Show every pull request", msg: .Sift(Sift {}) }) }
             }
+            if tab is .Releases { for c in s.open_publish_cmds(path) { out.push(c.clone()) } }
             if tab is .Actions { out.push(Cmd { label: "Show one workflow", key: s.key("flow"), msg: .PickIn(.Flows) }) }
             out.push(Cmd { key: s.key("copy_link"), ..copy("Copy link", "the link", url.clone()) })
             for c in clone_cmds(name) { out.push(Cmd { gap: false, ..c.clone() }) }
@@ -304,6 +305,7 @@ pub fn State.page_items(s: State, on: Spot) -> Vec<Cmd> {
             out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(url.clone()) })
         }
         .Again => out = s.again_cmds()
+        .Publish_(id) => for r in s.page.releases { if r.id == id { out = s.publish_cmds(r) } }
         .Release_(tag) => {
             let url = Place.Repo { name: s.page.name.clone(), tab: .Releases, rev: "", path: tag.clone() }.url()
             out.push(copy("Copy link", "the link", url.clone()))
@@ -311,6 +313,8 @@ pub fn State.page_items(s: State, on: Spot) -> Vec<Cmd> {
             if s.page.before(tag) is .Some(p) { out.push(Cmd { label: "Changes since $p", msg: compare_at(s.page.name, p, tag), gap: true }) }
             out.push(Cmd { label: "Browse files at $tag", msg: .Go(.Repo { name: s.page.name.clone(), tab: .Code, rev: tag.clone(), path: "" }), gap: true })
             out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(url.clone()) })
+            let more = s.open_publish_cmds(tag)
+            for i in 0..more.len() { out.push(Cmd { gap: i == 0, ..more[i].clone() }) }
         }
         .Tag_ { name, oid } => {
             let base = "https://github.com/${s.page.name}"

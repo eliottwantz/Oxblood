@@ -217,6 +217,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
         .Words => s.take_words(a, why, mut cmds)
         .Sync => s.take_sync(a, why, mut cmds)
         .Prune => s.take_prune(a, why, mut cmds)
+        .Publish => s.take_publish(a, why)
         .Resolve | .Viewed => {
             if a.ok || a.seq != s.seq { return }
             // The change was shown before GitHub agreed to it; show what GitHub has instead.

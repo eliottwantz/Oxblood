@@ -8,7 +8,7 @@ test "reads go straight to GitHub, and every change goes through gh" {
     for j in [inbox_job(), search_job("a", 0), detail_job(pr, 0), repos_job(""), info_job("o/r", ""), labels_job("o/r"), commit_files_job("o/r", "a"), log_job("o/r", 1), update_job(), merge_status_job(pr, "u")] { assert ask_of(j) is .Some(_) }
     for j in [
         reply_job("t", "query", 0), resolve_job("t", true, 0), viewed_job("p", "a", false, 0), status_job(Detail {}, .Closed), merge_job(pr, NewMerge { sha: "a" }), submit_job(pr, 0, NewReview { commit_id: "a", event: "COMMENT", body: "", comments: [] })
-        talk_job(pr, 0, "a"), body_job(pr, 0, "a"), run_act_job("o/r", 1, "cancel"), open_job("https://x.io"), folder_job("/tmp")
+        talk_job(pr, 0, "a"), body_job(pr, 0, "a"), run_act_job("o/r", 1, "cancel"), publish_job("o/r", 1, true), open_job("https://x.io"), folder_job("/tmp")
     ] { assert ask_of(j) is .None }
     // What it doesn't know is left to `gh`.
     assert ask_of(Job { call: .Run, seq: 0, args: ["api", "-X", "DELETE", "repos/o/r"] }) is .None

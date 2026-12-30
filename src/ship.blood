@@ -1,0 +1,56 @@
+/// Publishes a draft release you wrote.
+namespace oxblood
+
+/// GitHub makes the tag too, if it isn't there yet. `latest` is whether this becomes the latest release.
+pub fn publish_job(repo: str, id: u64, latest: bool) -> Job {
+    Job { call: .Publish, seq: id, args: ["api", "--method", "PATCH", "repos/$repo/releases/$id", "-F", "draft=false", "-f", "make_latest=$latest"] }
+}
+
+/// Only the one who wrote a draft is offered to publish it.
+pub fn State.can_publish(s: State, r: Release) -> bool {
+    let .Some(a) = r.author else { return false }
+    r.draft && !s.viewer.is_empty() && a.login == s.viewer && s.can_write()
+}
+
+/// The ways to publish a draft. A pre-release can't be the latest one.
+pub fn State.publish_cmds(s: State, r: Release) -> Vec<Cmd> {
+    if !s.can_publish(r) || s.page.publishing != 0 { return [] }
+    if r.prerelease { return [Cmd { label: "Publish as a pre-release", msg: .OnPage(.Publish { id: r.id, latest: false }) }] }
+    [
+        Cmd { label: "Publish as the latest release", msg: .OnPage(.Publish { id: r.id, latest: true }) }
+        Cmd { label: "Publish, but not as the latest", msg: .OnPage(.Publish { id: r.id, latest: false }) }
+    ]
+}
+
+/// The same for the release that's open.
+pub fn State.open_publish_cmds(s: State, path: str) -> Vec<Cmd> {
+    let open = s.page.open_tag(path)
+    for r in s.page.releases { if r.tag_name == open { return s.publish_cmds(r) } }
+    []
+}
+
+pub fn State.publish(mut s: State, id: u64, latest: bool) {
+    if s.page.publishing != 0 { return }
+    for r in s.page.releases.clone() {
+        if r.id != id || !s.can_publish(r) { continue }
+        s.page.publishing = id
+        s.outbox.push(publish_job(s.page.name, id, latest && !r.prerelease))
+        s.tell(.Busy, "Publishing ${r.title()}…")
+        return
+    }
+}
+
+pub fn State.take_publish(mut s: State, a: Answer, why: str) {
+    if s.page.publishing == a.seq { s.page.publishing = 0 }
+    if !a.ok { s.tell(.Bad, why); return }
+    let got = std.json.decode<Release>(a.out) ?? { s.tell(.Done, "The release is published"); return }
+    s.tell(.Done, "${got.title()} is published")
+    let here = false
+    for r in mut s.page.releases { if r.id == got.id { r = got.clone(); here = true } }
+    // Which release is the latest comes with the repository. It's read without showing the old answer first.
+    if here && !s.page.got.busy {
+        let j = info_job(s.page.name, s.page.rev)
+        s.page.got = Fetch { done: true, ..begun(j) }
+        s.outbox.push(move j)
+    }
+}

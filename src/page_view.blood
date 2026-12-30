@@ -364,6 +364,9 @@ priv fn release_pane(s: State, mut seen: Sight, name: str, r: Release, latest: b
                 tip(mut v, "See the commits and files since $p", "")
             }
             if !r.draft { push(mut v, "code", "Browse the code", .Soft, true, code_at(name, r.tag_name, "")) }
+            if s.can_publish(r) {
+                if s.page.publishing == 0 { push_menu(mut v, "pub", "Publish…", .Publish_(r.id)) } else { push(mut v, "wait", if s.page.publishing == r.id { "Publishing…" } else { "Publish…" }, .Strong, false, .CloseMenu) }
+            }
         }
         v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
             icon(mut v, "i", "tag", 11.0, FAINT)

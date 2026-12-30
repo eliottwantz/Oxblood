@@ -91,6 +91,8 @@ pub struct RepoPage {
     pub rel_end: str = ""
     /// Tags that aren't releases stay out of the list.
     pub rel_only: bool = false
+    /// The draft that's being published, or 0.
+    pub publishing: u64 = 0
 
     pub tags_got: Fetch = Fetch {}
     pub tags: Vec<Tag> = []
@@ -124,6 +126,7 @@ pub enum PageOp {
     MoreRuns
     MoreShipped
     OnlyReleases(bool)
+    Publish { id: u64, latest: bool }
     Raw(bool)
     ShowBlame(bool)
     PickJob(u64)

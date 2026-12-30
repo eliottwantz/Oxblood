@@ -1,0 +1,66 @@
+namespace oxblood
+
+const DRAFT_OUT: str = "{\"id\":5,\"tag_name\":\"v2\",\"name\":\"Two\",\"draft\":true,\"prerelease\":PRE,\"created_at\":\"2025-02-01T00:00:00Z\",\"author\":{\"login\":\"me\"}}"
+
+priv fn drafted(draft: str) -> State {
+    let s = browsing()
+    s.viewer = "me"
+    send(mut s, [.Go(.Repo { name: "o/r", tab: .Releases, rev: "", path: "v2" })])
+    reply(mut s, .Releases, "[$draft,{\"id\":4,\"tag_name\":\"v1\",\"created_at\":\"2025-01-01T00:00:00Z\",\"author\":{\"login\":\"me\"}}]")
+    reply(mut s, .Tags, "{\"data\":{\"repo\":{\"tags\":{\"page\":{},\"nodes\":[]}}}}")
+    s
+}
+
+priv fn hear_publish(mut s: State, ok: bool, out: str) {
+    let cmds = ui.Cmds.new<Msg>()
+    answer(mut s, Answer { call: .Publish, seq: 5, ok, out: out.clone(), err: if ok { "" } else { "gh: Validation Failed (HTTP 422)" }, key: "" }, mut cmds)
+}
+
+test "you can publish your own draft, once" {
+    let d = DRAFT_OUT.replace("PRE", "false")
+    let s = drafted(d)
+    assert s.page_items(.Publish_(5)).len() == 2 && s.page_items(.Publish_(4)).is_empty()
+    assert find_cmd(s.page_items(.Release_("v2")), "Publish as the latest release") is .OnPage(.Publish { id: 5, latest: true })
+    assert find_cmd(s.page_cmds(), "Publish, but not as the latest") is .OnPage(.Publish { id: 5, latest: false })
+    let n = asked(s, .Publish)
+    send(mut s, [.OnPage(.Publish { id: 5, latest: true }), .OnPage(.Publish { id: 5, latest: true }), .OnPage(.Publish { id: 4, latest: true })])
+    assert asked(s, .Publish) == n + 1 && s.page.publishing == 5 && s.page_items(.Publish_(5)).is_empty()
+    assert last_job(s).args == ["api", "--method", "PATCH", "repos/o/r/releases/5", "-F", "draft=false", "-f", "make_latest=true"] && last_job(s).key.is_empty()
+    // It's still a draft when GitHub refuses, and can be tried again.
+    hear_publish(mut s, false, "")
+    assert s.page.releases[0].draft && s.mood is .Bad && s.page_items(.Publish_(5)).len() == 2
+    send(mut s, [.OnPage(.Publish { id: 5, latest: false })])
+    assert last_job(s).args[7] == "make_latest=false"
+    let infos = asked(s, .Info)
+    hear_publish(mut s, true, d.replace("\"draft\":true", "\"draft\":false"))
+    assert !s.page.releases[0].draft && s.notice == "Two is published" && s.page_items(.Publish_(5)).is_empty() && asked(s, .Info) == infos + 1
+}
+
+test "nobody else's draft can be published, and a pre-release never becomes the latest" {
+    let d = DRAFT_OUT.replace("PRE", "false")
+    let other = drafted(d.replace("\"me\"", "\"eve\""))
+    let nobody = drafted(d.replace("{\"login\":\"me\"}", "null"))
+    let reader = drafted(d)
+    if reader.page.info is .Some(i) { reader.page.info = .Some(RepoInfo { permission: .Some("READ"), ..i.clone() }) }
+    let all: Vec<State> = [move other, move nobody, move reader]
+    for s in mut all {
+        send(mut s, [.OnPage(.Publish { id: 5, latest: true })])
+        assert asked(s, .Publish) == 0 && s.page_items(.Publish_(5)).is_empty()
+    }
+    let p = drafted(DRAFT_OUT.replace("PRE", "true"))
+    assert p.page_items(.Publish_(5)).len() == 1
+    send(mut p, [.OnPage(.Publish { id: 5, latest: true })])
+    assert last_job(p).args[7] == "make_latest=false"
+}
+
+test "the Publish button opens its menu, and nothing is sent until you pick" {
+    let s = drafted(DRAFT_OUT.replace("PRE", "false"))
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    // Along the title's row, right to left.
+    let x = s.w - 20.0
+    while s.menu is .None && x > SIDE_W + FILES_W { click(mut w, mut s, x, TOP_H + TABS_H + 34.0); x -= 12.0 }
+    assert s.menu is .Some(m) && m.items.len() == 2 && m.items[0].label == "Publish as the latest release" && asked(s, .Publish) == 0
+    send(mut s, [.RunMenu(.Some(0))])
+}

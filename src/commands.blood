@@ -61,6 +61,8 @@ pub enum Spot {
     /// The Run again button.
     Again
     Release_(str)
+    /// The Publish button of a draft.
+    Publish_(u64)
     Tag_ { name: str, oid: str }
     Asset_ { name: str, url: str }
     /// A sidebar section's heading.
@@ -417,7 +419,7 @@ pub fn State.menu_items(s: State, on: Spot) -> Vec<Cmd> {
             for c in s.copies(pr, title, branch, false) { out.push(c.clone()) }
         }
         .File(i) => out = s.file_items(i)
-        .Repo_(_) | .Clone(_) | .Entry_(_) | .Commit_(_) | .DocLine_(_) | .Run_ { .. } | .Job_(_) | .Again | .Release_(_) | .Tag_ { .. } | .Asset_ { .. } | .Heading(_) => out = s.page_items(on)
+        .Repo_(_) | .Clone(_) | .Entry_(_) | .Commit_(_) | .DocLine_(_) | .Run_ { .. } | .Job_(_) | .Again | .Release_(_) | .Publish_(_) | .Tag_ { .. } | .Asset_ { .. } | .Heading(_) => out = s.page_items(on)
         .Row(r) => out = s.row_items(r)
         .Said(c) => out = s.said_items(c)
         .Smile(c) => out = smile_items(c)
