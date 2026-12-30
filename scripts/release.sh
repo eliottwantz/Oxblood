@@ -39,7 +39,7 @@ OUT=build/release
 APP=$OUT/Oxblood.app
 DMG=$OUT/Oxblood-$VERSION.dmg
 PROFILE=${OXBLOOD_NOTARY_PROFILE:-notary-profile}
-KEY_REF=${OXBLOOD_KEY_REF:-op://Sealwax/Oxblood update key/update-key.key}
+KEY_REF=${OXBLOOD_KEY_REF:-op://Sealwax/Oxblood update key/password}
 # Installed copies only take updates by the team they know.
 TEAM=$(sed -n 's/^pub const UPDATE_TEAM: str = "\(.*\)"/\1/p' src/updates.blood)
 PROJECT=$(sed -n 's/^pub const HOME_REPO: str = "\(.*\)"/\1/p' src/account.blood)
