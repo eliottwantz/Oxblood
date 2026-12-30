@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.7 - 2026-12-30
+
+- Publish a draft release you wrote, from **Releases & tags**. You choose whether it becomes the latest one.
+
 ## 0.3.6 - 2026-12-30
 
 - Private repositories have a lock in the sidebar too, as in the list of repositories.
