@@ -367,6 +367,28 @@ test "a repository says who wrote it and what last changed" {
     assert asked(q, .News) == 1
 }
 
+test "a pinned repository is known as private, also when the list doesn't reach it" {
+    let s = State { now: 1000 }
+    send(mut s, [.Refresh])
+    reply(mut s, .Repos, "{\"data\":{\"viewer\":{\"repos\":{\"total\":2,\"nodes\":[{\"name\":\"o/hid\",\"is_private\":true},{\"name\":\"o/open\"}]}}}}")
+    assert s.is_private("o/hid") && !s.is_private("o/open") && !s.save_prefs
+    send(mut s, [.Pref(.Pin { repo: "o/hid", on: true }), .Pref(.Pin { repo: "o/open", on: true }), .Pref(.Reset)])
+    assert s.prefs.locked == ["o/hid"]
+    // The next start knows it before GitHub answers.
+    let t = State { now: 1000, prefs: std.json.decode<Prefs>(std.json.encode(s.prefs))?.fixed(), repos: RepoList { got: Fetch { key: "x" } } }
+    assert t.is_private("o/hid") && !t.is_private("o/open")
+    // Opening one says how it is now.
+    send(mut t, [.Pref(.Pin { repo: "o/r", on: true }), .Go(repo_place("o/r", .Code))])
+    reply(mut t, .Info, INFO_OUT.replace("\"permission\"", "\"is_private\":true,\"permission\""))
+    assert t.prefs.locked == ["o/hid", "o/r"]
+    t.save_prefs = false
+    send(mut t, [.Refresh])
+    reply(mut t, .Info, INFO_OUT)
+    assert t.prefs.locked == ["o/hid"] && t.save_prefs
+    send(mut t, [.Pref(.Pin { repo: "o/hid", on: false })])
+    assert t.prefs.locked.is_empty()
+}
+
 test "settings change what they say, and survive a bad file" {
     let s = browsing()
     send(mut s, [.Go(.Settings), .Pref(.Resume(true)), .Pref(.CodeSize(14)), .Back])

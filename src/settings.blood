@@ -15,6 +15,8 @@ pub struct Prefs {
     pub sidebar: Vec<Slot> = []
     pub tabs: Vec<Slot> = []
     pub pinned: Vec<str> = []
+    /// The pinned ones that were private when last heard of. The list of repositories may not reach them.
+    pub locked: Vec<str> = []
     pub side_hidden: bool = false
     /// The sidebar's width in points, as you last dragged it.
     pub side_w: u64 = 300
@@ -255,6 +257,6 @@ pub fn Prefs.change(mut p: Prefs, op: PrefOp) {
         .Badge => p.badge = !p.badge
         .Updates => p.updates = !p.updates
         .Skip(name) => p.skipped = name.clone()
-        .Reset => { let (kept, last, ran, w, h) = (p.pinned.clone(), p.last.clone(), p.ran.clone(), p.win_w, p.win_h); p = Prefs { pinned: move kept, last: move last, ran: move ran, win_w: w, win_h: h }.fixed() }
+        .Reset => { let (kept, locked, last, ran, w, h) = (p.pinned.clone(), p.locked.clone(), p.last.clone(), p.ran.clone(), p.win_w, p.win_h); p = Prefs { pinned: move kept, locked: move locked, last: move last, ran: move ran, win_w: w, win_h: h }.fixed() }
     }
 }

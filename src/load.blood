@@ -270,6 +270,7 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
             s.repos.total = page.total
             s.repos.list = blend(s.repos.list, page.nodes, a.key == repos_job("").key) { x, y => x.name == y.name }
             s.repos.next = if page.page.more { (page.page.end ?? "").clone() } else { "" }
+            s.note_locks()
         }
         .Info => {
             if s.page.got.key != a.key { return }
@@ -280,6 +281,7 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
                 s.page.got.error = if r.commit is .Some(_) { "" } else if s.page.rev.is_empty() { "This repository is empty" } else { "There's no branch, tag or commit named ${s.page.rev}" }
                 s.page.commit = r.commit.clone()
                 s.page.info = .Some(r.clone())
+                s.note_locks()
                 if r.commit is .Some(c) && c.author is .Some(p) { s.want_face(p.user) }
             } else if why.is_empty() { s.page.got.error = UNREAD.clone() }
         }

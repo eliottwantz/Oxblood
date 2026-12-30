@@ -254,6 +254,21 @@ pub fn State.shows_doc(s: State) -> bool {
 
 pub fn State.pinned(s: State, repo: str) -> bool { s.prefs.pinned.contains(repo) }
 
+/// Whether a repository is private, as far as the app has heard.
+pub fn State.is_private(s: State, repo: str) -> bool {
+    if s.page.name == repo && s.page.info is .Some(i) { return i.is_private }
+    for r in s.repos.list { if r.name == repo { return r.is_private } }
+    s.prefs.locked.contains(repo)
+}
+
+/// Remembers which pinned repositories are private, for their icon at the next start.
+pub fn State.note_locks(mut s: State) {
+    let now: Vec<str> = [r.clone() for r in s.prefs.pinned if s.is_private(r)]
+    if now == s.prefs.locked { return }
+    s.prefs.locked = move now
+    s.save_prefs = true
+}
+
 pub fn parent_of(path: str) -> str {
     let cut: u64 = 0
     for i in 0..path.len() { if path.byte(i) == '/' { cut = i } }

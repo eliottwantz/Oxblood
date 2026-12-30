@@ -65,6 +65,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let was = s.side_w()
             s.prefs.change(op)
             s.save_prefs = true
+            if op is .Pin { .. } { s.note_locks() }
             if s.can_install && (op is .Updates || op is .Reset) { s.orders.push(.Change { habits: s.habits() }) }
             // Lines wrap to the room they have.
             if op is .Calm(_) || op is .Reset {
