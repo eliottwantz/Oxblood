@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.1 - 2026-12-31
+
+- Commits show the avatars and names of everyone who made them, co-authors too, in every list of commits and on the last commit of a repository.
+- A release shows its author's avatar.
+- A diff in two columns joins each change on the left to its place on the right. A map beside it shows where the changes are in the whole file, and a click on it goes there.
+- The list of changed files shows how many lines were added and removed in each.
+- Oxblood now shares its buttons, switches, tabs and lists with Ukemi, so the two look alike.
+
 ## 0.5.0 - 2026-12-30
 
 - See the artifacts of a pull request, such as reports from a coding agent, in their own **Artifacts** tab (`⌘4`). It's there when the pull request has some.
