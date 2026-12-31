@@ -89,6 +89,7 @@ priv fn header(s: State, d: Detail, mut v: ui.View<Msg>) {
             tab(s, 0, "Overview", mut v)
             tab(s, 1, "Files  ${d.changed_files}", mut v)
             tab(s, 2, if d.commits.total > 0 { "Commits  ${d.commits.total}" } else { "Commits" }, mut v)
+            if s.has_arts() { tab(s, 3, if s.arts.list.len() > 0 { "Artifacts  ${s.arts.list.len()}" } else { "Artifacts" }, mut v) }
             if s.stack() is .Some((prs, at)) {
                 v.space()
                 v.row("stack", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
@@ -424,7 +425,7 @@ pub fn keycap(c: Cmd, mut v: ui.View<Msg>) {
 }
 
 priv fn pick_hint(from: From) -> str {
-    match from { .All => "Command, pull request or file", .Revs => "Branch or tag", .Files => "File", .Flows => "Workflow", .People => "Who should review this", .Labels => "Labels", .Assignees => "Assign to", .Base => "Compare with which branch, tag or commit", .Head => "Compare which branch, tag or commit", .Authors => "Whose pull requests", .Tagged => "Label", .Code => "Search the code" }
+    match from { .All => "Command, pull request or file", .Revs => "Branch or tag", .Files => "File", .Flows => "Workflow", .People => "Who should review this", .Labels => "Labels", .Assignees => "Assign to", .Base => "Compare with which branch, tag or commit", .Head => "Compare which branch, tag or commit", .Authors => "Whose pull requests", .Tagged => "Label", .Versions => "Version", .Code => "Search the code" }
 }
 
 priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
@@ -594,7 +595,7 @@ priv fn main_pane(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
         }
         header(s, d, mut v)
         seam(mut v, "hr")
-        if s.tab == 1 { files_tab(s, mut seen, mut v) } else if s.tab == 2 { pr_commits_tab(s, mut seen, pr, mut v) } else { overview(s, mut seen, d, mut v) }
+        if s.tab == 1 { files_tab(s, mut seen, mut v) } else if s.tab == 2 { pr_commits_tab(s, mut seen, pr, mut v) } else if s.tab == 3 { artifacts_tab(s, mut seen, pr, d, mut v) } else { overview(s, mut seen, d, mut v) }
         if s.is_below() { dock(s, mut v) }
         if s.find is .Some(f) { find_bar(f, mut v) }
     }

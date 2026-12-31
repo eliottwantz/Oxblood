@@ -193,7 +193,7 @@ test "a new head loads the files again" {
     hear(mut s, .Detail, true, "{\"data\":{\"repo\":{\"pr\":{\"number\":7,\"head\":\"abc\"}}}}")
     assert s.outbox.is_empty()
     hear(mut s, .Detail, true, "{\"data\":{\"repo\":{\"pr\":{\"number\":7,\"head\":\"def\"}}}}")
-    assert s.files_busy && s.outbox.len() == 1 && s.outbox[0].call is .Files
+    assert s.files_busy && [j.call for j in s.outbox] == [Call.Arts, .Files]
 }
 
 /// Your open pull request with this state, where GitHub allows every change.

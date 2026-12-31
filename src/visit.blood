@@ -21,7 +21,7 @@ pub fn State.visit(mut s: State, to: Place, record: bool) -> bool {
         if s.back.len() > TRAIL_MAX { let _ = s.back.try_remove(0) }
         s.ahead = []
     }
-    if from is .Pr(pr) { s.pr_tabs.insert(pr.label(), s.tab) }
+    if from is .Pr(pr) { s.pr_tabs.insert(pr.label(), s.tab); s.pr_arts.insert(pr.label(), s.arts.at) }
     s.place = to.clone()
     s.quiet = false
     // What it says is about the page you leave.
@@ -54,7 +54,7 @@ pub fn State.retrace(mut s: State, back: bool) {
     }
     if back { s.ahead.push(move from) } else { s.back.push(move from) }
     // A pull request opens again on the tab it was left on.
-    if to is .Pr(pr) { if s.pr_tabs.lookup(pr.label()) is .Some(t) { s.tab = t; s.need_pr() } }
+    if to is .Pr(pr) { s.resume_tab(pr) }
 }
 
 /// Reads the open page again.
@@ -170,7 +170,7 @@ pub fn State.page_op(mut s: State, op: PageOp) {
             s.outbox.push(move j)
             s.tell(.Busy, if what == "cancel" { "Cancelling…" } else { "Starting again…" })
         }
-        .Scroll(dy) => { if s.place is .Run { .. } { let _ = s.run.log.list.scroll_by(dy) } else { let _ = s.page.doc.list.scroll_by(dy) } }
+        .Scroll(dy) => { if s.shows_art_code() { let _ = s.arts.doc.list.scroll_by(dy) } else if s.place is .Run { .. } { let _ = s.run.log.list.scroll_by(dy) } else { let _ = s.page.doc.list.scroll_by(dy) } }
         .FirstError => if s.run.log.first_error() is .Some(i) { s.run.log.go_to(i) }
         .ToggleGroup(line) => s.run.log.toggle(line)
         .AllGroups(on) => {

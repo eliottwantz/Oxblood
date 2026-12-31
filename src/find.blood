@@ -39,9 +39,10 @@ pub struct Find {
 
 // ---- The text on the page ----
 
-@derive(Copy, Eq, Show) pub enum Pane { None, Diff, File, Log }
+@derive(Copy, Eq, Show) pub enum Pane { None, Diff, File, Log, Art }
 
 pub fn State.pane(s: State) -> Pane {
+    if s.shows_art_code() { return .Art }
     if s.on_diff() { return if (s.in_commit() || s.tab == 1) && s.file < s.files.len() { .Diff } else { .None } }
     if !s.shows_doc() { .None } else if s.place is .Run { .. } { .Log } else { .File }
 }
@@ -53,15 +54,16 @@ priv fn State.pane_key(s: State) -> str {
         .Diff => "${s.seq} ${s.prefs.calm} ${s.since.on} ${s.files[s.file].lines.len()} ${s.files[s.file].path}"
         .File => "${s.page.doc.lines.len()} ${s.page.doc.of}"
         .Log => "${s.run.log.lines.len()} ${s.run.log.of}"
+        .Art => "${s.arts.doc.lines.len()} ${s.arts.doc.of}"
     }
 }
 
 /// How many lines it has, and one of them as it's drawn.
-priv fn State.pane_len(s: State) -> u64 { match s.pane() { .None => 0, .Diff => s.files[s.file].lines.len(), .File => s.page.doc.lines.len(), .Log => s.run.log.lines.len() } }
+priv fn State.pane_len(s: State) -> u64 { match s.pane() { .None => 0, .Diff => s.files[s.file].lines.len(), .File => s.page.doc.lines.len(), .Log => s.run.log.lines.len(), .Art => s.arts.doc.lines.len() } }
 priv fn State.pane_text(s: State, line: u64) -> str {
-    match s.pane() { .None => "", .Diff => s.files[s.file].lines[line].text.clone(), .File => s.page.doc.lines[line].line.text.clone(), .Log => s.run.log.lines[line].line.text.clone() }
+    match s.pane() { .None => "", .Diff => s.files[s.file].lines[line].text.clone(), .File => s.page.doc.lines[line].line.text.clone(), .Log => s.run.log.lines[line].line.text.clone(), .Art => s.arts.doc.lines[line].line.text.clone() }
 }
-priv fn State.pane_h(s: State) -> f32 { if s.pane() is .Diff { s.diff_h() } else { s.file_h() } }
+priv fn State.pane_h(s: State) -> f32 { match s.pane() { .Diff => s.diff_h(), .Art => s.art_h(), _ => s.file_h() } }
 
 /// The line isn't code: a hunk's header, or a note about the end of the file.
 priv fn State.is_note(s: State, line: u64) -> bool {
@@ -172,6 +174,7 @@ priv fn State.top_line(s: State) -> u64 {
         }
         .File => if s.page.doc.row_at(0.0) is .Some(r) { s.page.doc.rows[r].line } else { 0 }
         .Log => if s.run.log.row_at(0.0) is .Some(r) { s.run.log.rows[r].line } else { 0 }
+        .Art => if s.arts.doc.row_at(0.0) is .Some(r) { s.arts.doc.rows[r].line } else { 0 }
     }
 }
 
@@ -223,6 +226,7 @@ priv fn State.show_hit(mut s: State) {
         }
         .File => s.page.doc.show(h.line, h.from)
         .Log => s.run.log.show(h.line, h.from)
+        .Art => s.arts.doc.show(h.line, h.from)
     }
 }
 
@@ -301,6 +305,7 @@ pub fn State.pos_at(s: State, x: f32, y: f32, cw: f32) -> Option<(u64, TextPos)>
         }
         .File => s.page.doc.pos_at(x, y2, cw, held)
         .Log => s.run.log.pos_at(x, y2, cw, held)
+        .Art => s.arts.doc.pos_at(x, y2, cw, held)
     }
 }
 
@@ -354,7 +359,7 @@ pub fn State.grab_text(mut s: State, row: u64, at: TextPos, clicks: u32, extend:
 pub fn State.stretch(mut s: State, to: TextPos, by: f32) {
     let .Some(g) = s.grab else { return }
     let .Some(x) = s.sel else { return }
-    if by != 0.0 { match s.pane() { .None => {}, .Diff => { let _ = s.list.scroll_by(by) }, .File => { let _ = s.page.doc.list.scroll_by(by) }, .Log => { let _ = s.run.log.list.scroll_by(by) } } }
+    if by != 0.0 { match s.pane() { .None => {}, .Diff => { let _ = s.list.scroll_by(by) }, .File => { let _ = s.page.doc.list.scroll_by(by) }, .Log => { let _ = s.run.log.list.scroll_by(by) }, .Art => { let _ = s.arts.doc.list.scroll_by(by) } } }
     if x.to == to { return }
     s.grab = .Some(Grab { row: g.row, moved: true, had: g.had })
     s.sel = .Some(Sel { of: x.of.clone(), from: x.from, to, side: x.side })
@@ -391,7 +396,7 @@ priv fn State.picked(s: State) -> Vec<u64> {
                 if s.is_note(i) || (x.side == .Some(Side.Left) && k is .Add) || (x.side == .Some(Side.Right) && k is .Delete) { continue }
                 out.push(i)
             }
-            .File => out.push(i)
+            .File | .Art => out.push(i)
             // A closed group's lines aren't on the page.
             .Log => { let g = s.run.log.lines[i].group; if g == NO_GROUP || s.run.log.open.contains(g) { out.push(i) } }
         }
@@ -423,12 +428,13 @@ pub fn State.picked_text(s: State) -> str {
     let raw: Vec<str> = match s.pane() {
         .Diff => [l.clone() for l in (s.files[s.file].patch ?? "").split("\n")]
         .File => [l.clone() for l in s.page.text.lines()]
+        .Art => [l.clone() for l in s.arts.body.lines()]
         _ => []
     }
     let out: Vec<str> = []
     for i in lines {
         let text = s.pane_text(i)
-        let own = match s.pane() { .Diff => raw_line(raw, s.files[s.file].lines[i]), .File => if i < raw.len() { raw[i].clone() } else { text.clone() }, _ => text.clone() }
+        let own = match s.pane() { .Diff => raw_line(raw, s.files[s.file].lines[i]), .File | .Art => if i < raw.len() { raw[i].clone() } else { text.clone() }, _ => text.clone() }
         let (from, to) = s.picked_in(i, text.len())
         let a = raw_at(own, from)
         let part = own[a..std.num.max(raw_at(own, to), a)].clone()

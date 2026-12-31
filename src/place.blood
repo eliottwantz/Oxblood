@@ -89,11 +89,33 @@ pub fn join_from(parts: Vec<str>, from: u64) -> str {
 /// A branch from a link, where HEAD is the default one.
 priv fn or_usual(move rev: str) -> str { if rev == "HEAD" { "" } else { rev } }
 
+/// What follows the number in a link to a pull request.
+priv fn pr_part(link: str) -> Vec<str> {
+    let at = link.find("/pull/") ?? return []
+    let rest = link[at + 6..].trim().clone()
+    let path = rest[0..std.num.min(rest.find("?") ?? rest.len(), rest.find("#") ?? rest.len())].clone()
+    let all: Vec<str> = [p.clone() for p in path.split("/") if !p.is_empty()]
+    if !all.is_empty() { let _ = all.try_remove(0) }
+    all
+}
+
+/// The tab a link to a pull request leads to, or none for one to the whole of it. Its checks are on Overview.
+pub fn tab_in(link: str) -> Option<u64> {
+    let part = pr_part(link)
+    if part.is_empty() { return .None }
+    .Some(match part[0] { "files" | "changes" => 1, "commits" => 2, "artifacts" => 3, _ => 0 })
+}
+
 /// Reads a github.com link, `owner/repo` or `owner/repo#12`. A link to anything the app has no page
 /// for is `None`, so that it can open in the browser. In a link to code, the branch is taken to be
 /// the part before the next slash.
 pub fn parse_place(text: str) -> Option<Place> {
-    if parse_ref(text) is .Some(pr) { return .Some(.Pr(pr.clone())) }
+    if parse_ref(text) is .Some(pr) {
+        // One of its commits is a page of its own.
+        let part = pr_part(text)
+        if part.len() > 1 && (part[0] == "commits" || part[0] == "changes" || part[0] == "files") && is_oid(part[1]) { return .Some(.Commit { repo: pr.repo.clone(), oid: part[1].clone() }) }
+        return .Some(.Pr(pr.clone()))
+    }
     let s = text.trim()
     let host = s.find("github.com/") ?? s.len()
     let linked = host < s.len()

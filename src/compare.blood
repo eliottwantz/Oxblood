@@ -120,7 +120,7 @@ pub fn State.close_compare(mut s: State) {
     while s.back.len() > at.saturating_sub(1) { let _ = s.back.pop() ?? return }
     s.ahead = [move left]
     // A pull request opens again on the tab it was left on.
-    if to is .Pr(pr) { if s.pr_tabs.lookup(pr.label()) is .Some(t) { s.tab = t; s.need_pr() } }
+    if to is .Pr(pr) { s.resume_tab(pr) }
 }
 
 pub fn State.compare_cmds(s: State, repo: str) -> Vec<Cmd> {

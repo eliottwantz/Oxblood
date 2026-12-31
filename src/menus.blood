@@ -25,7 +25,7 @@ priv fn own_shelf(c: Cmd) -> u64 {
     match c.msg {
         .PickIn(_) | .Sync { .. } | .Prune | .Sift(_) | .WatchRun(_) => 1
         .SetStatus(_) => 2
-        .Since(_) | .ToggleViewed | .LoadDiff | .Pref(_) | .Grow { .. } | .Shrink | .OnPage(_) => 3
+        .Since(_) | .ToggleViewed | .LoadDiff | .Pref(_) | .Art(_) | .Grow { .. } | .Shrink | .OnPage(_) => 3
         .CopyText { .. } => 4
         .OpenUrl(_) | .OpenInBrowser => 5
         _ => 0

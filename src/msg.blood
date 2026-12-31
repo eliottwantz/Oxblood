@@ -31,6 +31,9 @@ pub enum Msg {
     /// Opens a number that may turn out to be an issue, which opens on GitHub.
     Follow(PrRef)
     Tab(u64)
+    /// Something about the open pull request's artifacts, or one that a link names.
+    Art(ArtOp)
+    OpenAt { pr: PrRef, tab: Option<u64>, art: u64 }
     PickFile(u64)
     StepFile { down: bool }
     ToggleViewed

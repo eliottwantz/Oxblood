@@ -190,7 +190,7 @@ pub fn link_msg(url: str, base: Option<LinkBase>) -> Option<Msg> {
     if is_web(url) {
         let host = url[(url.find("://") ?? 0) + 3..].lower()
         let ours = host.starts_with("github.com/") || host.starts_with("www.github.com/")
-        if ours { if parse_place(url) is .Some(p) { return .Some(.Go(p.clone())) } }
+        if ours { if parse_place(url) is .Some(p) { return .Some(if p is .Pr(pr) { .OpenAt { pr: pr.clone(), tab: tab_in(url), art: art_in(url) } } else { .Go(p.clone()) }) } }
         return .Some(.OpenUrl(url.clone()))
     }
     let .Some(b) = base else { return .None }

@@ -146,6 +146,9 @@ pub struct State {
     pub since: Since = Since {}
     /// The tab each pull request was left on.
     pub pr_tabs: Map<str, u64> = Map.new()
+    /// The artifacts of the open pull request, and which one each was left on.
+    pub arts: Arts = Arts {}
+    pub pr_arts: Map<str, u64> = Map.new()
     /// Those who can be asked to review.
     pub people_got: Fetch = Fetch {}
     /// Whom GitHub found for the name you're typing.
@@ -481,6 +484,8 @@ pub fn State.close_pr(mut s: State) {
     s.tab = 0
     s.open_threads = []
     s.pr_commits = PrCommits {}
+    // Its count goes on, so that the next page to run is never taken for this one.
+    s.arts = Arts { run: s.arts.run }
     s.since = Since {}
     s.diff_wanted = false
     s.diff_busy = false

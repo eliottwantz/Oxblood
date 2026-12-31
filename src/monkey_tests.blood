@@ -149,6 +149,8 @@ priv fn a_reply(mut seed: u64, j: Job) -> str {
         .Plan => "{\"data\":{\"repo\":{\"templates\":[~*({\"body\":~?s})],\"prs\":{\"nodes\":[~*(~S)]}}}}"
         .Hints => "{\"data\":{\"node\":{\"commits\":{\"nodes\":[{\"commit\":{\"rollup\":{\"contexts\":{\"nodes\":[~*({\"name\":~s,\"url\":\"~u\",\"notes\":{\"nodes\":[~*(~K)]}})]}}}}]}}}}"
         .Retitle => "{\"title\":~s}"
+        .Arts => "[~*({\"number\":~n,\"type\":\"${any_of(mut seed, ["generic", "embedded_html"])}\",\"name\":~?s,\"body\":~?s,\"commit_oid\":\"~o\",\"creator\":~?A,\"updated_at\":\"~t\"})]"
+        .Versions => "{\"versions\":[~*({\"version\":~n,\"name\":~?s,\"body\":~?s,\"commit_oid\":\"~o\",\"actor\":~?A,\"created_at\":\"~t\"})],\"has_next_page\":~b}"
         .Create => "{\"number\":7}"
         .Upload => "{\"url\":\"~u\"}"
         .Update => "{\"tag_name\":\"v~n.0.0\",\"html_url\":\"~u\"}"
@@ -204,7 +206,7 @@ const LETTERS_OF: str = "abcdefghijklmnopqrstuvwxyz0123456789[]/,.?+-="
 /// What a panel, a box or a list starts with, which a click in the right place would do.
 priv fn a_deed(mut seed: u64, s: State) -> Msg {
     let of: Option<str> = if s.detail is .Some(d) && d.comments.nodes.len() > 0 { .Some(d.comments.nodes[0].id.clone()) } else { .None }
-    match roll(mut seed) % 28 {
+    match roll(mut seed) % 32 {
         0 | 1 => .StartReview
         2 => .StartMerge
         3 => .StartWords
@@ -230,6 +232,10 @@ priv fn a_deed(mut seed: u64, s: State) -> Msg {
         23 => .EditBody
         24 => .GoToThread(roll(mut seed) % 4)
         25 => if s.pics.len() > 0 { .Zoom(.Open { key: s.pics[0].key.clone(), url: "https://x.io", name: jumble(mut seed) }) } else { .OpenPicker }
+        27 => .Art(.Open(roll(mut seed) % 12))
+        28 => .Art(.Live(true))
+        29 => .Art(.Version(roll(mut seed) % 12))
+        30 => .Tab(3)
         26 => .Zoom(.By { times: 1.7, at: .Some((9.0, 9.0)) })
         _ => if of is .Some(id) { .React { id, content: "HEART", on: true } } else { .OpenPicker }
     }
@@ -240,7 +246,8 @@ priv fn some_deeds(mut seed: u64) -> Vec<Msg> {
     let (a, b) = (roll(mut seed) % 9, roll(mut seed) % 9)
     let text = jumble(mut seed)
     let pr = Msg.Go(.Pr(PrRef { repo: "o/r", number: 7 }))
-    match roll(mut seed) % 9 {
+    match roll(mut seed) % 10 {
+        8 => [.OpenAt { pr: PrRef { repo: "o/r", number: 7 }, tab: if a == 0 { .Some(b % 4) } else { .None }, art: a }, .FindText, .FindQuery(move text), .FindStep { down: true }, .Grab { row: a, at: TextPos { line: a, at: 0 }, clicks: 2, extend: false }, .Stretch { to: TextPos { line: b, at: 0 }, by: 5.0 }, .Release, .CopyPicked, .PickIn(.Versions), .RunPick(.Some(b))]
         0 | 1 => [move pr, .Tab(1), .PickFile(0), .Press { row: a, extend: false }, .Drag { row: b }, .Release, .Type(.Insert(move text)), .SaveComment]
         2 => [move pr, .StartReview, .Type(.Insert(move text)), .PickVerdict(.Approve), .SubmitReview]
         3 => [.Go(.Compare { repo: "o/r", from: "", to: "x" }), .StartPr, .PrTitle(text.clone()), .Type(.Insert(move text)), .MakePr]
@@ -252,7 +259,7 @@ priv fn some_deeds(mut seed: u64) -> Vec<Msg> {
     }
 }
 
-const SAVED: str = "{\"sidebar\":[{\"id\":\"~l\"},{\"id\":\"mine\",\"on\":~b,\"folded\":~b}],\"tabs\":[{\"id\":\"code\",\"on\":~b},{\"id\":\"overview\",\"on\":~b}],\"pinned\":[~*(\"~r\")],\"side_w\":~n,\"code_size\":~n,\"refresh\":~n,\"split\":~b,\"calm\":~b,\"files_first\":~b,\"big_diffs\":~b,\"method\":\"~a\",\"keys\":[~*({\"id\":\"review\",\"key\":~s})],\"skipped\":~s,\"look\":\"light\"}"
+const SAVED: str = "{\"sidebar\":[{\"id\":\"~l\"},{\"id\":\"mine\",\"on\":~b,\"folded\":~b}],\"tabs\":[{\"id\":\"code\",\"on\":~b},{\"id\":\"overview\",\"on\":~b}],\"pinned\":[~*(\"~r\")],\"side_w\":~n,\"code_size\":~n,\"refresh\":~n,\"split\":~b,\"calm\":~b,\"files_first\":~b,\"run_html\":~b,\"big_diffs\":~b,\"method\":\"~a\",\"keys\":[~*({\"id\":\"review\",\"key\":~s})],\"skipped\":~s,\"look\":\"light\"}"
 const WRITTEN: str = "{\"sets\":[{\"repo\":\"o/r\",\"number\":7,\"head\":\"~o\",\"summary\":~s,\"comments\":[~*({\"path\":\"~p\",\"line\":~n,\"side\":\"~a\",\"start\":~n,\"body\":~s})]}],\"prs\":[{\"repo\":\"o/r\",\"from\":\"main\",\"to\":\"x\",\"title\":~s,\"body\":~s}],\"open\":[{\"repo\":\"o/r\",\"number\":7,\"what\":\"WHAT\",\"text\":~s,\"head\":\"~o\",\"path\":\"~p\",\"side\":\"~a\",\"line\":~n,\"start\":~n,\"ix\":~n,\"id\":\"~i\",\"kind\":\"talk\",\"was\":~s}]}"
 
 priv fn walk(mut seed: u64, turns: u64) {

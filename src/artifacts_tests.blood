@@ -1,0 +1,162 @@
+/// Artifacts: what's asked for, what's shown, and that a page never runs unasked.
+namespace oxblood
+
+const TWO_ARTS: str = "[{\"number\":4,\"type\":\"generic\",\"name\":\"Walkthrough\",\"body\":\"# Hi\\n\\n![a](https://github.com/user-attachments/assets/x1)\",\"commit_oid\":\"abc\",\"creator\":{\"login\":\"ann\",\"id\":1},\"updated_at\":\"2026-12-31T03:15:50Z\"},{\"number\":9,\"type\":\"embedded_html\",\"name\":null,\"body\":\"<h1>One</h1>\\n\\t<p>two</p>\",\"commit_oid\":null,\"creator\":{\"login\":\"ann\"},\"updated_by_actor\":{\"login\":\"bob\"},\"updated_at\":\"2026-12-31T03:15:51Z\"}]"
+const NINE: str = "{\"artifact\":{\"number\":9},\"versions\":[{\"version\":1,\"name\":\"Old\",\"body\":\"<b>old</b>\",\"commit_oid\":\"0ld\",\"actor\":{\"login\":\"ann\"},\"created_at\":\"2026-12-30T03:15:51Z\"},{\"version\":2,\"name\":null,\"body\":\"<h1>One</h1>\\n\\t<p>two</p>\",\"created_at\":\"2026-12-31T03:15:51Z\"}],\"has_next_page\":false}"
+
+/// Answers the last request of a kind.
+priv fn reply_to(mut s: State, call: Call, out: str) {
+    let job: Option<Job> = .None
+    for j in s.outbox { if j.call == call { job = .Some(j.clone()) } }
+    let .Some(j) = job else { assert false; return }
+    let cmds = ui.Cmds.new<Msg>()
+    answer(mut s, Answer { call, seq: j.seq, key: j.key.clone(), ok: true, out: out.clone(), err: "" }, mut cmds)
+}
+priv fn sent_of(s: State, call: Call) -> u64 { let n: u64 = 0; for j in s.outbox { if j.call == call { n += 1 } }; n }
+
+priv fn with_arts() -> State {
+    let s = opened("them")
+    go(mut s, [.Tab(0)])
+    reply_to(mut s, .Arts, TWO_ARTS)
+    s
+}
+
+test "the tab is there once a pull request has artifacts" {
+    let s = opened("them")
+    go(mut s, [.Tab(0)])
+    assert !s.has_arts() && sent_of(s, .Arts) == 1 && sent_of(s, .Versions) == 0
+    reply_to(mut s, .Arts, "[]")
+    assert !s.has_arts()
+    let t = with_arts()
+    assert t.has_arts() && t.pics.is_empty()
+    go(mut t, [.Tab(3)])
+    // The first one is open, with its picture and versions asked for.
+    assert t.open_art() == 4 && sent_of(t, .Versions) == 1 && t.pics.len() == 1
+    assert t.page_url() == "https://github.com/o/r/pull/7/artifacts/4"
+    go(mut t, [.Tab(0)])
+    assert t.page_url() == "https://github.com/o/r/pull/7"
+}
+
+test "HTML runs by itself, unless you turned that off" {
+    let s = with_arts()
+    assert s.prefs.run_html && !s.shows_web()
+    go(mut s, [.Art(.Open(9))])
+    assert s.shows_web() && s.arts.run == 1 && !s.shows_art_code()
+    // Its versions stay on what you chose, and another artifact starts over.
+    reply_to(mut s, .Versions, NINE)
+    assert s.arts.run == 1
+    go(mut s, [.Art(.Version(1))])
+    assert s.shows_web() && s.arts.run == 2
+    go(mut s, [.Art(.Live(false)), .Art(.Version(2))])
+    assert !s.shows_web() && s.shows_art_code()
+    // Coming back to it from another tab changes nothing.
+    go(mut s, [.Tab(0), .Art(.Open(9))])
+    assert !s.shows_web()
+    go(mut s, [.Art(.Open(4))])
+    assert !s.shows_web()
+    go(mut s, [.Art(.Open(9))])
+    assert s.shows_web() && s.arts.run == 3
+    // The page of another pull request is never taken for this one.
+    go(mut s, [.OpenAt { pr: PrRef { repo: "o/r", number: 8 }, tab: .Some(3), art: 9 }])
+    reply_to(mut s, .Arts, TWO_ARTS)
+    assert s.arts.live && s.arts.run == 4
+    assert !(std.json.decode<Prefs>("{\"run_html\":false}") ?? Prefs {}).run_html && (std.json.decode<Prefs>("{}") ?? Prefs { run_html: false }).run_html
+}
+
+test "HTML shows its code first when you want that, and runs only when asked" {
+    let s = with_arts()
+    go(mut s, [.Pref(.RunHtml)])
+    go(mut s, [.Art(.Open(9))])
+    let x = s.shown_art() ?? return
+    assert x.html && x.name == "Artifact 9" && x.by == "bob" && x.oid.is_empty()
+    assert !s.shows_web() && s.pane() is .Art && s.arts.doc.lines.len() == 2 && s.arts.doc.rows.len() == 2
+    go(mut s, [.SelectAll])
+    // Copied as it was written, with its tab.
+    assert s.picked_text() == "<h1>One</h1>\n\t<p>two</p>"
+    go(mut s, [.FindText, .FindQuery("two")])
+    assert (s.find ?? Find {}).hits.len() == 1
+    go(mut s, [.CloseFind, .Art(.Live(true))])
+    assert s.shows_web() && s.arts.run == 1 && s.pane() is .None
+    // Another artifact, another version, and another text all stop it.
+    go(mut s, [.Art(.Open(4))])
+    assert !s.arts.live
+    go(mut s, [.Art(.Live(true))])
+    assert !s.arts.live
+    go(mut s, [.Art(.Open(9))])
+    reply_to(mut s, .Versions, NINE)
+    go(mut s, [.Art(.Live(true)), .Art(.Version(1))])
+    assert !s.arts.live && s.arts.body == "<b>old</b>" && (s.shown_art() ?? return).oid == "0ld"
+    go(mut s, [.Art(.Version(2))])
+    assert s.arts.version == 0 && s.arts.body.contains("One")
+    go(mut s, [.Art(.Live(true)), .Reload])
+    assert s.arts.live && s.arts.run == 3
+    reply_to(mut s, .Arts, TWO_ARTS)
+    assert s.arts.live
+    reply_to(mut s, .Arts, TWO_ARTS.replace("One", "Other"))
+    assert !s.arts.live && s.arts.body.contains("Other")
+}
+
+test "versions are listed newest first, however many pages they come in" {
+    let s = with_arts()
+    go(mut s, [.Art(.Open(9))])
+    reply_to(mut s, .Versions, NINE.replace("false}", "true}"))
+    assert sent_of(s, .Versions) == 2 && s.arts.versions_page == 2
+    reply_to(mut s, .Versions, "{\"versions\":[{\"version\":3}],\"has_next_page\":false}")
+    assert [x.version for x in s.arts.versions] == [3, 2, 1] && !s.arts.versions_got.busy
+    assert s.version_picks().len() == 3
+}
+
+test "a new version shows even while GitHub's list is still on the one before" {
+    let s = with_arts()
+    go(mut s, [.Art(.Open(9))])
+    go(mut s, [.Art(.Live(false))])
+    let newer = NINE.replace("[{\"version\":1", "[{\"version\":3,\"name\":\"New\",\"body\":\"<i>new</i>\",\"commit_oid\":\"n3w\",\"actor\":{\"login\":\"cat\"},\"created_at\":\"2026-12-31T04:00:00Z\"},{\"version\":1")
+    reply_to(mut s, .Versions, NINE)
+    assert s.arts.body.contains("One") && sent_of(s, .Versions) == 1
+    // Reloading asks for its versions too, and leaves the ones there until then.
+    go(mut s, [.Reload])
+    assert sent_of(s, .Versions) == 2 && s.arts.versions.len() == 2
+    reply_to(mut s, .Versions, newer)
+    let x = s.shown_art() ?? { assert false; return }
+    assert s.arts.body == "<i>new</i>" && x.name == "New" && x.oid == "n3w" && x.by == "cat"
+    go(mut s, [.Art(.Live(true))])
+    // The list comes after it, without the new version, and changes nothing.
+    reply_to(mut s, .Arts, TWO_ARTS.replace("Walkthrough", "Tour"))
+    assert s.arts.live && s.arts.body == "<i>new</i>" && s.arts.list[0].title() == "Tour" && sent_of(s, .Versions) == 2
+    go(mut s, [.Art(.Version(2))])
+    assert s.arts.body.contains("One")
+}
+
+test "a link to an artifact opens it" {
+    assert art_in("https://github.com/o/r/pull/7/artifacts/12?x=1") == 12 && art_in("https://github.com/o/r/pull/7") == 0
+    assert art_in("https://github.com/o/r/pull/7/files") == 0 && art_in("https://github.com/o/r/pull/7/artifacts") == 0 && art_in("https://github.com/o/r/pull/7/artifacts/99999999999999999999999") > 0
+    let s = State { viewer: "me" }
+    let link = link_msg("https://github.com/o/r/pull/7/artifacts/9", .None) ?? { assert false; return }
+    go(mut s, [link])
+    assert s.pr == .Some(PrRef { repo: "o/r", number: 7 }) && s.tab == 3 && s.arts.at == 9
+    reply_to(mut s, .Arts, TWO_ARTS)
+    assert s.open_art() == 9
+    // Following a link from it and going back leads to the same one.
+    go(mut s, [commit_at("o/r", "abc"), .Back])
+    assert s.tab == 3 && s.arts.at == 9
+    let t = State { viewer: "me" }
+    go(mut t, [.OpenNote("oxblood://o/r/pull/7/artifacts/4")])
+    assert t.tab == 3 && t.arts.at == 4
+}
+
+test "the tab is drawn in each of its shapes" {
+    let s = with_arts()
+    go(mut s, [.Tab(3)])
+    let w = ui.Scene.open<Msg>(16384, s.w, s.h)
+    w.prefer(.Instant)
+    let seen = Sight.new()
+    let _ = settle(mut w, s, mut seen)
+    assert w.rect_of(web_id()) is .None
+    go(mut s, [.Art(.Open(9)), .Art(.Live(false))])
+    let _ = settle(mut w, s, mut seen)
+    go(mut s, [.Art(.Live(true))])
+    let _ = settle(mut w, s, mut seen)
+    // The page has the room right of the list, down to the window's edge.
+    let r = w.rect_of(web_id()) ?? { assert false; return }
+    assert r.x == s.side_w() + FILES_W + GAP && r.x + r.w == s.w - s.edge() - GAP && r.y + r.h == s.h - s.edge() - GAP
+}

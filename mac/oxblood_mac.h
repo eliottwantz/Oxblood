@@ -51,3 +51,11 @@ float ox_pinched(void);
 /// Where in the window the last pinch was, in points from its top left.
 float ox_pinch_x(void);
 float ox_pinch_y(void);
+
+/// Has the preview of an artifact over these points of the window, counted from its top left. Another `run` than before
+/// loads `html`, and 0 takes it away. 1 when a web view came or went. In `oxblood_web.m`.
+uint32_t ox_web(uint64_t run, const uint8_t *html, size_t n, float x, float y, float w, float h);
+/// The link you followed in it, or 0 bytes. Taking it forgets it. News.
+size_t ox_followed(uint8_t *out, size_t cap);
+/// Takes the keyboard from it, if it has it.
+void ox_leave_web(void);

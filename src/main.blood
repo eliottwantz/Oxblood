@@ -90,6 +90,9 @@ priv fn tour(step: u64, s: oxblood.State) -> Option<(Vec<oxblood.Msg>, str)> {
         27 => .Some(([.Updating(.Failed { error: .Network { why: "The Internet connection appears to be offline, so the rest of the update has to wait" } }), .StartTalk], "failed"))
         28 => .Some(([.CancelComment, .Updating(.Ready { version: "9.0.0" })], "ready"))
         29 => .Some(([.StartTalk, .Type(.Insert("Thanks! cc @"))], "names"))
+        30 => .Some((if s.arts.list.len() > 0 { [.CancelComment, .Art(.Open(s.arts.list[0].number))] } else { [] }, "artifact"))
+        31 => .Some((if s.arts.list.len() > 1 { [.Art(.Open(s.arts.list[1].number)), .Art(.Live(false))] } else { [] }, "artifact2"))
+        32 => .Some(([.Art(.Live(true))], "preview"))
         _ => .None
     }
 }
@@ -132,6 +135,12 @@ priv fn page_tour(step: u64, name: str, s: oxblood.State) -> Option<(Vec<oxblood
         30 => .Some(([.Zoom(.By { times: 4.0, at: .Some((300.0, 200.0)) })], "closer"))
         _ => .None
     }
+}
+
+/// Has the web view over the page of the open artifact, or takes it away. True when it came or went.
+priv fn show_web(s: oxblood.State, at: Option<ui.Rect>) -> bool needs { oxblood.Mac } {
+    let .Some(r) = at else { return oxblood.Mac.web(0, std.bytes.of_str(""), 0.0, 0.0, 0.0, 0.0) == 1 }
+    oxblood.Mac.web(s.arts.run, std.bytes.of_str(s.arts.body), r.x, r.y, r.w, r.h) == 1
 }
 
 /// How wide a text is in the window, the way `View.measure_text` asks for it.
@@ -196,6 +205,12 @@ priv fn step(
             let link: Vec<u8> = Vec.filled(500, 0u8)
             let n = oxblood.Mac.clicked(mut link)
             if n > 0 { oxblood.update(mut s, .OpenNote(std.text.from_utf8_lossy(link[0..n])), mut cmds) }
+            let went: Vec<u8> = Vec.filled(4000, 0u8)
+            let m = oxblood.Mac.followed(mut went)
+            if m > 0 {
+                let url = std.text.from_utf8_lossy(went[0..m])
+                oxblood.update(mut s, oxblood.link_msg(url, .None) ?? .OpenUrl(url.clone()), mut cmds)
+            }
             if oxblood.Mac.wants_update() == 1 { oxblood.update(mut s, .LookForUpdate, mut cmds) }
             let item = oxblood.Mac.chosen()
             if item >= 0 { oxblood.update(mut s, .RunBar(item.to_u64()), mut cmds) }
@@ -311,7 +326,7 @@ pub fn main() -> u8 {
         let to: oxblood.Place = .Home
         if oxblood.parse_place(if start.is_empty() && s.prefs.resume { s.prefs.last } else { start }) is .Some(p) { to = p.clone() }
         // The window starts on Home already, so only another page is a move.
-        if to != oxblood.Place.Home { first.push(.Go(to.clone())) }
+        if to is .Pr(pr) { first.push(.OpenAt { pr: pr.clone(), tab: oxblood.tab_in(start), art: oxblood.art_in(start) }) } else if to != oxblood.Place.Home { first.push(.Go(to.clone())) }
 
         let jobs = std.sync.Channel.unbounded<oxblood.Job>()
         let looks = std.sync.Channel.unbounded<oxblood.Job>()
@@ -343,6 +358,9 @@ pub fn main() -> u8 {
             let fitted = !shots.is_empty()
             let sight = oxblood.Sight.new()
             let again = false
+            // Where the page of an artifact goes, and what had the keyboard in the window.
+            let web: Option<ui.Rect> = .None
+            let focus = ui.Id.none()
             while r.next(
                 mut s,
                 { s, mut sh =>
@@ -361,7 +379,7 @@ pub fn main() -> u8 {
                     s.restart = false
                     // The new version may read them before this one is gone.
                     if !path.is_empty() { s.stash(); if s.save { s.save = false; let _ = oxblood.save_drafts(path, s.book) } }
-                    let why: str = try { u.relaunch(if s.here().repo().is_empty() { [] } else { [s.here().url()] })?; "" } catch { e => e.say() }
+                    let why: str = try { u.relaunch(if s.here().repo().is_empty() { [] } else { [s.page_url()] })?; "" } catch { e => e.say() }
                     if why.is_empty() { break }
                     let _ = r.send(mut s, ui.app.MAIN, .CantRestart(why), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, looks, answers, path, prefs, saved) })
                 }
@@ -383,14 +401,22 @@ pub fn main() -> u8 {
                     if move leased is .Some(lw) {
                         moved = sight.look(s.h) { id => lw.session.scene.rect_of(id) }
                         waits = !(lw.session.scene.pending is .Idle)
+                        web = if s.shows_web() { lw.session.scene.rect_of(oxblood.web_id()) } else { .None }
+                        // A text box that's given the keyboard takes it from the page too.
+                        let now = lw.session.scene.focused()
+                        if news >= 0 && now != focus && !now.is_none() { oxblood.Mac.leave_web() }
+                        focus = now
                         let box: Option<ui.Rect> = if s.typing { lw.session.scene.rect_of(s.box_at()) } else { .None }
                         if box != s.box_rect { s.box_rect = box; if s.names().len() > 0 { moved = true } }
                         r.restore_slot(slot, move lw)
                     }
+                    // What's over the page is drawn apart from the rest, from the next time on.
+                    if news >= 0 && show_web(s, web) { moved = true }
                     if moved { r.invalidate(ui.app.MAIN) }
                     // The next turn shows what was scrolled and then waits, so it's looked at again right after. Not twice in
                     // a row, or something that moves would never let it wait.
-                    again = (moved || waits) && !again
+                    // The page of an artifact would stay where it was, so with one open every redraw is looked at.
+                    again = (moved || waits) && !again || waits && !web.is_none()
                     if again { r.wake_now() }
                 }
                 let shape: ui.PointerCursor = if s.on_edge() { .ResizeEW } else { .Default }

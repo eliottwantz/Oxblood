@@ -4,6 +4,7 @@ namespace oxblood
 pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     s.change(move msg, mut cmds)
     s.sync_leap()
+    s.sync_art()
     s.sync_text()
     s.sync_box()
 }
@@ -43,8 +44,11 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Query(q) => { s.query = q.clone(); if q.trim().is_empty() { s.found = .None } }
         .Search => {
             if s.query.trim().is_empty() { return }
-            if parse_ref(s.query) is .Some(pr) { update(mut s, .Follow(pr.clone()), mut cmds); return }
             if parse_place(s.query) is .Some(p) {
+                if p is .Pr(pr) {
+                    if tab_in(s.query) is .Some(t) { s.go_pr(pr, .Some(t), art_in(s.query)) } else { update(mut s, .Follow(pr.clone()), mut cmds) }
+                    return
+                }
                 let _ = s.visit(p, true)
                 return
             }
@@ -97,10 +101,13 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if !s.settle_box() { s.tell(.Hint, REPLY_FIRST); return }
             s.leave_since()
             s.pr_commits.got = Fetch {}
+            s.arts.got = Fetch {}
             s.load_pr()
             s.need_pr()
         }
-        .Tab(t) => { s.tab = t; s.need_pr() }
+        .Tab(t) => { s.tab = t; s.need_pr(); s.sync_pics() }
+        .Art(op) => { s.art_op(op, mut cmds); s.sync_pics() }
+        .OpenAt { pr, tab, art } => s.go_pr(pr, tab, art)
         .Since(on) => s.show_since(on)
         .AskReview { who, on } => {
             let .Some(pr) = s.pr.clone() else { return }
@@ -154,6 +161,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .Wheel(dy) => { let _ = s.list.scroll_by(dy); s.hover = .None }
         .Page { down } => {
+            if s.shows_art_code() { let step = s.art_h() * 0.85; s.page_op(.Scroll(if down { step } else { 0.0 - step })); return }
             if !s.on_diff() {
                 if s.shows_doc() { let step = s.file_h() * 0.85; s.page_op(.Scroll(if down { step } else { 0.0 - step })) }
                 return
@@ -515,7 +523,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.outbox.push(move job)
         }
         .OpenInBrowser => {
-            let job = open_job(s.here().url())
+            let job = open_job(s.page_url())
             s.outbox.push(move job)
         }
         .CloseCrash => s.crash = ""

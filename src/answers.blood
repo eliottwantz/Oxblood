@@ -14,6 +14,7 @@ pub fn answer(mut s: State, a: Answer, mut cmds: ui.Cmds<Msg>) {
     let same = s.keep(a)
     s.take(a, same, mut cmds)
     s.sync_leap()
+    s.sync_art()
     s.sync_text()
     s.sync_box()
     s.reopen_box(mut cmds)
@@ -22,7 +23,7 @@ pub fn answer(mut s: State, a: Answer, mut cmds: ui.Cmds<Msg>) {
 /// `same` means it says what an earlier answer already did.
 pub fn State.take(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
     s.take_in(a, same, mut cmds)
-    if a.call is .Detail || a.call is .More || a.call is .Blob || a.call is .Releases || a.call is .Tags || a.call is .Info || a.call is .Tree || a.call is .Level || a.call is .Compare || a.call is .CommitInfo { s.sync_pics() }
+    if a.call is .Detail || a.call is .More || a.call is .Blob || a.call is .Releases || a.call is .Tags || a.call is .Info || a.call is .Tree || a.call is .Level || a.call is .Compare || a.call is .CommitInfo || a.call is .Arts || a.call is .Versions { s.sync_pics() }
 }
 
 priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg>) {
@@ -73,6 +74,7 @@ priv fn State.take_in(mut s: State, a: Answer, same: bool, mut cmds: ui.Cmds<Msg
                 if was != d.head {
                     s.leave_since()
                     s.pr_commits.got = Fetch {}
+                    s.arts.got = Fetch {}
                     s.need_pr()
                 }
                 if was != d.head && !s.files_busy {

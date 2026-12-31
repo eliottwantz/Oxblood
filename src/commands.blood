@@ -29,7 +29,7 @@ pub struct Picker {
 
 /// What the picker looks through.
 @derive(Copy, Eq, Show)
-pub enum From { All, Revs, Files, Flows, People, Base, Head, Labels, Assignees, Authors, Tagged, Code }
+pub enum From { All, Revs, Files, Flows, People, Base, Head, Labels, Assignees, Authors, Tagged, Code, Versions }
 /// Picking one leaves the picker open for more.
 pub fn From.stays(f: From) -> bool { f is .Labels || f is .Assignees }
 
@@ -117,10 +117,11 @@ pub fn copy(label: str, what: str, move text: str) -> Cmd {
 
 /// The ways to copy a pull request. Shortcuts act on the open one, so only it shows them.
 priv fn State.copies(s: State, pr: PrRef, title: str, branch: str, here: bool) -> Vec<Cmd> {
+    let link = if here { s.page_url() } else { pr.url() }
     let name = title.replace("[", "\\[").replace("]", "\\]")
     let out: Vec<Cmd> = [
-        Cmd { key: s.key("copy_link"), gap: true, ..copy("Copy link", "the link", pr.url()) }
-        Cmd { key: s.key("copy_md"), ..copy("Copy link as Markdown", "the Markdown link", "[$name (#${pr.number})](${pr.url()})") }
+        Cmd { key: s.key("copy_link"), gap: true, ..copy("Copy link", "the link", link.clone()) }
+        Cmd { key: s.key("copy_md"), ..copy("Copy link as Markdown", "the Markdown link", "[$name (#${pr.number})]($link)") }
         copy("Copy ${pr.label()}", pr.label(), pr.label())
     ]
     if !branch.is_empty() { out.push(Cmd { key: s.key("copy_branch"), ..copy("Copy branch name", branch, branch.clone()) }) }
@@ -167,6 +168,7 @@ pub fn State.pr_cmds(s: State) -> Vec<Cmd> {
             out.push(Cmd { label: "Show Overview", key: s.key("tab1"), msg: .Tab(0) })
             out.push(Cmd { label: "Show Files", key: s.key("tab2"), msg: .Tab(1) })
             out.push(Cmd { label: "Show Commits", key: s.key("tab3"), msg: .Tab(2) })
+            for c in s.art_cmds() { out.push(c.clone()) }
             out.push(Cmd { label: "Write a comment", key: s.key("comment"), msg: .StartTalk })
             if d.can_update { out.push(Cmd { label: "Edit the description", key: s.key("body"), msg: .EditBody }) }
             if d.can_update { out.push(Cmd { label: "Edit the title", key: s.key("title"), msg: .EditTitle(.Some(d.title.clone())) }) }
@@ -256,8 +258,11 @@ pub fn State.picks(s: State) -> Vec<Cmd> {
     if s.picker is .Some(p) { if !(p.from is .All) { return s.picks_in(p.from, q) } }
     let all = s.commands()
     if q.is_empty() { return all }
-    if parse_ref(q) is .Some(pr) { return [Cmd { label: "Open ${pr.label()}", msg: .Follow(pr.clone()) }] }
     if parse_place(q) is .Some(p) {
+        if p is .Pr(pr) {
+            let label = if art_in(q) > 0 { "Open artifact ${art_in(q)} of ${pr.label()}" } else { "Open ${pr.label()}" }
+            return [Cmd { label, msg: if tab_in(q) is .Some(t) { .OpenAt { pr: pr.clone(), tab: .Some(t), art: art_in(q) } } else { .Follow(pr.clone()) } }]
+        }
         let to = if p == repo_place(p.repo(), .Overview) { s.repo_start(p.repo()) } else { p.clone() }
         return [Cmd { label: "Open ${p.url().replace("https://github.com/", "")}", msg: .Go(move to) }]
     }

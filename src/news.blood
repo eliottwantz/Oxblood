@@ -28,6 +28,13 @@ pub extern service Mac {
     fn pinched() -> f32 = "ox_pinched"
     fn pinch_x() -> f32 = "ox_pinch_x"
     fn pinch_y() -> f32 = "ox_pinch_y"
+    /// Has page `run` in a web view at these points of the window, loading `html` when it's another one than before. No
+    /// `run` takes it away. 1 when the web view came or went, so the window has to be drawn again.
+    fn web(run: u64, html: [u8], x: f32, y: f32, w: f32, h: f32) -> u32 = "ox_web"
+    /// The link you followed in it, or nothing. Taking it forgets it.
+    fn followed(mut out: [u8]) -> u64 = "ox_followed"
+    /// Takes the keyboard back from it.
+    fn leave_web() = "ox_leave_web"
 }
 
 /// The one part a worker calls: it wakes the window.
@@ -120,13 +127,13 @@ pub fn app_link(link: str) -> Option<Place> {
     if rest.lower().starts_with("www.") { rest = rest[4..].clone() }
     if rest.lower().starts_with("github.com") { rest = rest[10..].clone(); while rest.starts_with("/") { rest = rest[1..].clone() } }
     if rest.is_empty() { return .Some(.Home) }
-    if parse_ref(rest) is .Some(pr) { return .Some(.Pr(pr.clone())) }
     parse_place("https://github.com/$rest")
 }
 
 /// A click on a notification, or on an `oxblood://` link anywhere on the Mac: goes to its page.
 pub fn State.open_note(mut s: State, link: str) {
     if link.lower().starts_with(SCHEME) {
+        if app_link(link) is .Some(.Pr(pr)) { s.go_pr(pr, tab_in(link), art_in(link)); return }
         if app_link(link) is .Some(p) { let _ = s.visit(p, true) } else { s.tell(.Hint, "Oxblood has no page for that link") }
         return
     }

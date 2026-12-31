@@ -1,0 +1,366 @@
+/// A pull request's artifacts: Markdown and HTML that GitHub keeps beside it, in versions. Markdown is drawn like a
+/// description. HTML shows its code, and runs only when you ask for the preview, in a web view that `main.blood` has
+/// `mac/oxblood_web.m` put over `web_id`.
+namespace oxblood
+
+/// One artifact, as it is now. `commit_oid` is the commit it was made for, if that was said.
+@derive(std.Json) pub struct Artifact {
+    pub number: u64 = 0
+    /// "generic" is Markdown, and "embedded_html" a page.
+    pub type: str = ""
+    pub name: Option<str> = .None
+    pub body: Option<str> = .None
+    pub commit_oid: Option<str> = .None
+    pub creator: Option<Actor> = .None
+    pub updated_by_actor: Option<Actor> = .None
+    pub updated_at: str = ""
+}
+@derive(std.Json) pub struct ArtVersion {
+    pub version: u64 = 0
+    pub name: Option<str> = .None
+    pub body: Option<str> = .None
+    pub commit_oid: Option<str> = .None
+    pub actor: Option<Actor> = .None
+    pub created_at: str = ""
+}
+@derive(std.Json) priv struct VersionsReply { pub versions: Vec<ArtVersion> = [], pub has_next_page: bool = false }
+
+pub fn Artifact.is_html(a: Artifact) -> bool { a.type == "embedded_html" }
+pub fn Artifact.title(a: Artifact) -> str { named(a.name, a.number) }
+priv fn named(name: Option<str>, number: u64) -> str { let n = (name ?? "").trim(); if n.is_empty() { "Artifact $number" } else { n } }
+
+pub struct Arts {
+    pub got: Fetch = Fetch {}
+    pub list: Vec<Artifact> = []
+    /// The number of the open one, or 0 for the first.
+    pub at: u64 = 0
+    /// The versions of artifact `versions_of`, newest first, and the page of them asked for last.
+    pub versions_got: Fetch = Fetch {}
+    pub versions: Vec<ArtVersion> = []
+    pub versions_of: u64 = 0
+    pub versions_page: u64 = 1
+    /// An earlier version you picked, or 0 for the newest.
+    pub version: u64 = 0
+    /// The open one's text, ready to draw as Markdown or, in `doc`, as code. `doc.of` says what it's of.
+    pub body: str = ""
+    pub doc: Doc = Doc {}
+    /// The page runs. `run` counts how often one was started.
+    pub live: bool = false
+    pub run: u64 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum ArtOp {
+    Open(u64)
+    /// 0 is the newest one.
+    Version(u64)
+    Live(bool)
+    /// Puts its text on the clipboard.
+    Copy
+}
+
+/// What's shown of the open artifact: the version you picked, or how it is now. Its text is `Arts.body`, which can be
+/// long, so nothing copies it to draw.
+pub struct ShownArt { pub number: u64, pub name: str, pub html: bool, pub oid: str, pub by: str, pub at: str }
+
+pub fn artifacts_job(pr: PrRef) -> Job { read(Job { call: .Arts, seq: 0, args: ["api", "--paginate", "repos/${pr.repo}/pulls/${pr.number}/artifacts?per_page=100"] }) }
+pub fn versions_job(pr: PrRef, number: u64, page: u64) -> Job { read(Job { call: .Versions, seq: 0, args: ["api", "repos/${pr.repo}/pulls/${pr.number}/artifacts/$number?page=$page&per_page=100"] }) }
+
+/// The open one, by its place in the list.
+priv fn State.art_ix(s: State) -> Option<u64> {
+    for i in 0..s.arts.list.len() { if s.arts.list[i].number == s.arts.at { return .Some(i) } }
+    if s.arts.at == 0 && s.arts.list.len() > 0 { .Some(0) } else { .None }
+}
+
+/// The number of the open one, or 0.
+pub fn State.open_art(s: State) -> u64 { if s.art_ix() is .Some(i) { s.arts.list[i].number } else { 0 } }
+
+/// The version you picked, by its place in `versions`. `None` is how the artifact is now.
+priv fn State.version_ix(s: State) -> Option<u64> {
+    if s.arts.version == 0 || s.arts.versions_of != s.open_art() { return .None }
+    for i in 0..s.arts.versions.len() { if s.arts.versions[i].version == s.arts.version { return .Some(i) } }
+    .None
+}
+
+pub fn State.shown_art(s: State) -> Option<ShownArt> {
+    let a = s.arts.list[s.art_ix() ?? return .None]
+    if s.version_ix() is .Some(i) {
+        let x = s.arts.versions[i]
+        return .Some(ShownArt { number: a.number, name: named(x.name, a.number), html: a.is_html(), oid: (x.commit_oid ?? "").clone(), by: login_of(x.actor), at: x.created_at.clone() })
+    }
+    .Some(ShownArt { number: a.number, name: a.title(), html: a.is_html(), oid: (a.commit_oid ?? "").clone(), by: login_of(if a.updated_by_actor is .Some(_) { a.updated_by_actor } else { a.creator }), at: a.updated_at.clone() })
+}
+
+priv fn State.art_text(s: State) -> str {
+    if s.version_ix() is .Some(i) { return (s.arts.versions[i].body ?? "").clone() }
+    if s.art_ix() is .Some(i) { (s.arts.list[i].body ?? "").clone() } else { "" }
+}
+
+/// The tab is there for a pull request that has some, and while you're on it.
+pub fn State.has_arts(s: State) -> bool { s.arts.list.len() > 0 || (s.pr is .Some(_) && s.tab == 3) }
+/// An artifact's code is on the page.
+pub fn State.shows_art_code(s: State) -> bool { s.pr is .Some(_) && s.tab == 3 && !s.arts.live && s.arts.doc.lines.len() > 0 }
+/// The open one's page runs in the web view.
+pub fn State.shows_web(s: State) -> bool { s.pr is .Some(_) && s.detail is .Some(_) && s.trouble is .None && s.tab == 3 && s.arts.live }
+pub fn web_id() -> ui.Id { ui.key("root").child("app").child("main").child("arts").child("pane").child("web").child("page") }
+
+/// The list beside the open one, when there's more than one to pick from.
+priv fn State.arts_side(s: State) -> f32 { if s.arts.list.len() > 1 { FILES_W } else { 0.0 } }
+priv fn State.art_w(s: State) -> f32 { s.main_w() - s.arts_side() }
+/// The height of its code.
+pub fn State.art_h(s: State) -> f32 {
+    let dock = if s.is_below() { DOCK_H } else { 0.0 }
+    std.num.max<f32>(s.h - s.edge() - TOP_H - HEAD_H - BAR_H - 2.0 - dock - s.find_h(), 60.0)
+}
+
+/// Its page on GitHub, while an artifact is open, or the open page's.
+pub fn State.page_url(s: State) -> str {
+    if s.pr is .Some(pr) && s.tab == 3 { if s.open_art() > 0 { return "${pr.url()}/artifacts/${s.open_art()}" } }
+    s.here().url()
+}
+
+/// The artifact a link to a pull request names, or 0.
+pub fn art_in(link: str) -> u64 {
+    let at = link.find("/pull/") ?? return 0
+    let rest = link[at + 6..].clone()
+    let end = rest.find("/") ?? return 0
+    if !rest[end..].starts_with("/artifacts/") { return 0 }
+    let n: u64 = 0
+    for i in end + 11..rest.len() {
+        let c = rest.byte(i)
+        if c < '0' || c > '9' || n > 100_000_000 { break }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    n
+}
+
+/// Asks for the artifacts, and for the versions of the open one.
+pub fn State.need_arts(mut s: State, pr: PrRef) {
+    let j = artifacts_job(pr)
+    if s.arts.got.key != j.key {
+        s.arts.got = Fetch { key: j.key.clone(), busy: true }
+        // The list can stay the same when one of them has a new version, so that's asked for again too.
+        s.arts.versions_got = Fetch {}
+        s.ask(move j)
+    }
+    if s.tab != 3 { return }
+    let n = s.open_art()
+    if n == 0 || (s.arts.versions_of == n && !s.arts.versions_got.key.is_empty()) { return }
+    let v = versions_job(pr, n, 1)
+    if s.arts.versions_of != n { s.arts.versions = [] }
+    s.arts.versions_of = n
+    s.arts.versions_page = 1
+    s.arts.versions_got = Fetch { key: v.key.clone(), busy: true }
+    s.ask(move v)
+}
+
+pub fn State.take_arts(mut s: State, a: Answer, same: bool) {
+    if same && s.arts.list.len() > 0 { return }
+    let list = std.json.decode<Vec<Artifact>>(a.out) ?? { s.arts.got.error = UNREAD.clone(); return }
+    for i in 0..list.len() { for had in s.arts.list { if had.number == list[i].number && had.updated_at > list[i].updated_at { list[i] = had.clone() } } }
+    s.arts.list = move list
+    s.show_art()
+}
+
+pub fn State.take_versions(mut s: State, a: Answer) {
+    let got = std.json.decode<VersionsReply>(a.out) ?? { s.arts.versions_got.error = UNREAD.clone(); return }
+    let list = [x.clone() for x in s.arts.versions]
+    for x in got.versions {
+        let had = false
+        for y in list { if y.version == x.version { had = true } }
+        if !had { list.push(x.clone()) }
+    }
+    list.sort_by { x, y => y.version.cmp(x.version) }
+    s.arts.versions = move list
+    s.renew_art()
+    s.show_art()
+    // A fresh answer follows a kept one, and asks then.
+    if a.kept || !got.has_next_page || got.versions.is_empty() { return }
+    let .Some(pr) = s.pr.clone() else { return }
+    s.arts.versions_page += 1
+    let j = versions_job(pr, s.arts.versions_of, s.arts.versions_page)
+    s.arts.versions_got = Fetch { key: j.key.clone(), busy: true, done: true }
+    s.outbox.push(move j)
+}
+
+/// Brings an artifact up to its newest version. GitHub's list stays on the one before for a while.
+priv fn State.renew_art(mut s: State) {
+    if s.arts.versions.is_empty() { return }
+    let x = s.arts.versions[0].clone()
+    for i in 0..s.arts.list.len() {
+        if s.arts.list[i].number != s.arts.versions_of || s.arts.list[i].updated_at >= x.created_at { continue }
+        s.arts.list[i] = Artifact { name: x.name.clone(), body: x.body.clone(), commit_oid: x.commit_oid.clone(), updated_by_actor: x.actor.clone(), updated_at: x.created_at.clone(), ..s.arts.list[i].clone() }
+    }
+}
+
+/// Gets the open artifact ready to draw. Another text stops the page that ran. Unless you want HTML to run by itself, it
+/// then waits for you to ask, and otherwise another version of the same artifact stays on its code or preview.
+pub fn State.show_art(mut s: State) {
+    let .Some(x) = s.shown_art() else { s.arts.body = ""; s.arts.doc = Doc {}; s.arts.live = false; return }
+    let of = "${x.number} ${s.arts.version} ${x.at}"
+    let text = s.art_text()
+    if s.arts.doc.of == of && s.arts.body == text { return }
+    let same = s.arts.doc.of.starts_with("${x.number} ")
+    s.arts.live = x.html && s.prefs.run_html && (s.arts.live || !same)
+    if s.arts.live { s.arts.run += 1 }
+    s.arts.body = move text
+    s.arts.doc = if x.html { file_doc(s.arts.body, "artifact.html", of) } else { Doc { of: of.clone() } }
+    s.sync_art()
+}
+
+/// Lays its code out again when the room for it changed. Runs after every change.
+pub fn State.sync_art(mut s: State) {
+    if s.arts.doc.lines.is_empty() { return }
+    let cols = std.num.max<u64>(((s.art_w() - 90.0) / s.mono_w()).to_u64(), 20)
+    let (h, rh) = (s.art_h(), s.row_h())
+    let d = s.arts.doc
+    if d.cols == cols && d.h == h && d.row_h == rh { return }
+    let top = d.cols == 0
+    s.arts.doc.row_h = rh
+    s.arts.doc.lay(cols, h, top)
+}
+
+pub fn State.art_op(mut s: State, op: ArtOp, mut cmds: ui.Cmds<Msg>) {
+    match op {
+        .Open(n) => s.open_art_at(n)
+        .Version(n) => {
+            s.arts.version = if s.arts.versions.len() > 0 && s.arts.versions[0].version == n { 0 } else { n }
+            s.show_art()
+        }
+        .Live(on) => {
+            let x = s.shown_art() ?? return
+            if !x.html || on == s.arts.live { return }
+            s.arts.live = on
+            if on { s.arts.run += 1 }
+        }
+        // Sent, because the clipboard is `main`'s.
+        .Copy => if !s.arts.body.is_empty() { cmds.send(.CopyText { text: s.arts.body.clone(), what: "the artifact" }) }
+    }
+}
+
+/// Follows a link to a pull request, to one of its tabs or artifacts. From another page, one to the whole of it opens it
+/// as usual, and from its own tabs it leads to Overview.
+pub fn State.go_pr(mut s: State, pr: PrRef, tab: Option<u64>, art: u64) {
+    let here = s.here() == .Pr(pr.clone())
+    if !s.visit(.Pr(pr.clone()), true) { return }
+    if art > 0 { s.open_art_at(art); return }
+    if tab is .None && !here { return }
+    s.tab = tab ?? 0
+    s.need_pr()
+    s.sync_pics()
+}
+
+priv fn State.open_art_at(mut s: State, n: u64) {
+    if s.tab == 3 && s.open_art() == n && s.arts.version == 0 { return }
+    s.tab = 3
+    s.arts.at = n
+    s.arts.version = 0
+    s.show_art()
+    s.need_pr()
+    s.sync_pics()
+}
+
+/// Goes back to the tab a pull request was left on, and the artifact.
+pub fn State.resume_tab(mut s: State, pr: PrRef) {
+    s.arts.at = s.pr_arts.get_cloned(pr.label()) ?? 0
+    s.tab = s.pr_tabs.get_cloned(pr.label()) ?? return
+    s.show_art()
+    s.need_pr()
+}
+
+pub fn State.art_cmds(s: State) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    if !s.has_arts() { return out }
+    out.push(Cmd { label: "Show Artifacts", key: s.key("tab4"), msg: .Tab(3) })
+    if s.tab == 3 && s.shown_art() is .Some(x) {
+        if x.html { out.push(Cmd { label: if s.arts.live { "Show the artifact's code" } else { "Preview the artifact" }, msg: .Art(.Live(!s.arts.live)) }) }
+        out.push(Cmd { label: "Copy the artifact's ${if x.html { "code" } else { "Markdown" }}", msg: .Art(.Copy) })
+        if s.arts.versions.len() > 1 { out.push(Cmd { label: "Pick a version of the artifact", msg: .PickIn(.Versions) }) }
+    }
+    if s.arts.list.len() > 1 { for a in s.arts.list { out.push(Cmd { label: "Show artifact ${a.title()}", msg: .Art(.Open(a.number)) }) } }
+    out
+}
+
+pub fn State.version_picks(s: State) -> Vec<Cmd> {
+    let out: Vec<Cmd> = []
+    for i in 0..s.arts.versions.len() {
+        let x = s.arts.versions[i]
+        out.push(Cmd { label: "Version ${x.version}${if i == 0 { ", the newest" } else { "" }}", note: "${login_of(x.actor)}, ${ago(s.now, x.created_at)}", msg: .Art(.Version(x.version)) })
+    }
+    out
+}
+
+// ---- Drawing it ----
+
+const HTML_NOTE: str = "The preview runs this code, which may send its contents to other sites"
+
+pub fn artifacts_tab(s: State, mut seen: Sight, pr: PrRef, d: Detail, mut v: ui.View<Msg>) {
+    if s.arts.list.is_empty() { blank(s.arts.got, "No artifacts", mut v); return }
+    v.row("arts", ui.Box { h: .Fill }) { mut v =>
+        if s.arts_side() > 0.0 { art_list(s, mut seen, mut v) }
+        v.col("pane", ui.Box { h: .Fill }) { mut v =>
+            let .Some(x) = s.shown_art() else { center("none", "There's no artifact ${s.arts.at} here", "It may have been deleted", mut v); return }
+            art_bar(s, pr, d, x, mut v)
+            if s.arts.body.trim().is_empty() { center("none", "This artifact is empty", "", mut v); return }
+            if !x.html {
+                let w = std.num.min<f32>(s.art_w() - 56.0, 860.0)
+                middle(mut v, "text:${x.number}:${s.arts.version}", w, 0.0) { mut v => markdown(s, mut seen, mut v, s.arts.body, w, pr.repo, .Here) }
+            } else if s.arts.live {
+                v.col("web", ui.Box { h: .Fill, pad: ui.Insets { left: GAP, right: GAP, bottom: GAP } }) { mut v =>
+                    v.rect("page", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), radius: 8.0 }) })
+                }
+            } else { doc_view(s, s.arts.doc, s.art_h(), false, mut v) }
+        }
+    }
+}
+
+priv fn art_list(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
+    let open = s.open_art()
+    v.col("side", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)) }) }) { mut v =>
+        v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
+            rows(mut seen, mut v, Vec.filled(s.arts.list.len(), 48.0)) { i, mut v =>
+                let a = s.arts.list[i]
+                v.row_ix(i, ui.Box { h: .Fixed(48.0), gap: 9.0, align: .Center, style: v.style(row_style(v, a.number == open, 14.0)) }) { mut v =>
+                    v.on_click(.Art(.Open(a.number)))
+                    v.describe(if a.number == open { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                    icon(mut v, "i", if a.is_html() { "globe" } else { "doc.text" }, 12.0, MUTED)
+                    v.col("c", ui.Box { gap: 3.0 }) { mut v =>
+                        clipped(mut v, "t", a.title(), FILES_W - 60.0, 13.0, ui.FACE_MEDIUM, TEXT)
+                        say(mut v, "w", "${if a.is_html() { "HTML" } else { "Markdown" }}, ${ago(s.now, a.updated_at)}", 11.5, ui.FACE_REGULAR, FAINT)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Its name, version and commit, and for HTML whether to run it.
+priv fn art_bar(s: State, pr: PrRef, d: Detail, x: ShownArt, mut v: ui.View<Msg>) {
+    let old = !x.oid.is_empty() && x.oid != d.head
+    // What the rest of the bar takes at its widest.
+    let room = s.art_w() - (if x.html { 150.0 } else { 0.0 }) - 60.0 - (if s.arts.versions.len() > 1 { 110.0 } else { 70.0 }) - (if x.oid.is_empty() { 0.0 } else { 80.0 }) - (if old { 170.0 } else { 0.0 }) - 25.0
+    // Without much of it, the name gets it all.
+    let tight = room < 260.0
+    let names = if x.html && room > 720.0 { room - 400.0 } else { room }
+    bar(mut v) { mut v =>
+        clipped(mut v, "t", x.name, if tight { names } else { names * 0.6 }, 12.5, ui.FACE_SEMIBOLD, TEXT)
+        if !tight { clipped(mut v, "by", "by ${x.by}, ${ago(s.now, x.at)}", names * 0.4, 11.5, ui.FACE_REGULAR, FAINT) }
+        if s.arts.versions.len() > 1 {
+            chooser(mut v, "ver", "clock.arrow.circlepath", "Version ${if s.arts.version > 0 { s.arts.version } else { s.arts.versions[0].version }}", 90.0, .PickIn(.Versions))
+        } else if s.arts.versions.len() == 1 { say(mut v, "ver", "Version ${s.arts.versions[0].version}", 11.5, ui.FACE_REGULAR, MUTED) }
+        if !x.oid.is_empty() {
+            crumb(mut v, "oid", short_oid(x.oid), 11.5, ui.FACE_MONO, LINK, commit_at(pr.repo, x.oid))
+            tip(mut v, "Go to the commit it was made for", "Go to the commit it was made for")
+        }
+        if old { say(mut v, "old", "Not the newest commit", 11.5, ui.FACE_MEDIUM, AMBER) }
+        v.space()
+        // It's on the button's label too, for a window without the room.
+        if x.html && room > 720.0 { say(mut v, "note", HTML_NOTE, 11.5, ui.FACE_REGULAR, FAINT) }
+        push(mut v, "copy", "Copy", .Quiet, !s.arts.body.is_empty(), .Art(.Copy))
+        if x.html {
+            segment(mut v, "code", "Code", !s.arts.live, .Art(.Live(false)))
+            segment(mut v, "live", "Preview", s.arts.live, .Art(.Live(true)))
+            tip(mut v, HTML_NOTE, "Preview the artifact")
+        }
+    }
+}

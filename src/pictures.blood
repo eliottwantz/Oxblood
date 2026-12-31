@@ -70,6 +70,7 @@ priv fn State.wanted_pics(s: State) -> Vec<str> {
     if s.pic_pair() is .Some((was, now)) { for k in [was, now] { if k is .Some(x) { out.push(x.clone()) } } }
     if s.page_pic() is .Some(k) { out.push(k.clone()) }
     if s.detail is .Some(d) {
+        if s.tab == 3 && s.shown_art() is .Some(x) && !x.html { pics_in(plain_body(s.arts.body), .None, mut out) }
         pics_in(plain_body(d.body), .None, mut out)
         for r in d.reviews.nodes { pics_in(plain_body(r.body), .None, mut out) }
         for c in d.comments.nodes { pics_in(plain_body(c.body), .None, mut out) }

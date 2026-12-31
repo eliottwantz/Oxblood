@@ -42,6 +42,30 @@ test "links lead to the page they name" {
     for p in [Place.Commit { repo: "o/r", oid: "c0ffee1" }, repo_place("o/r", .Commits), Place.Repo { name: "o/r", tab: .Commits, rev: "main", path: "a b.go" }, Place.Repo { name: "o/r", tab: .Commits, rev: "", path: "src" }, repo_place("o/r", .Overview), repo_place("o/r", .Code), repo_place("o/r", .Releases), Place.Repo { name: "o/r", tab: .Code, rev: "", path: "src" }, repo_place("o/r", .Actions), Place.Run { repo: "o/r", id: 5, job: 6 }, Place.Repo { name: "o/r", tab: .Code, rev: "main", path: "a b/ü.md" }] { assert parse_place(p.url()) == .Some(p.clone()) }
 }
 
+test "a link to part of a pull request leads there, also from the pull request itself" {
+    let at = "https://github.com/o/r/pull/7"
+    assert parse_place("$at/commits/c0ffee1234") == .Some(.Commit { repo: "o/r", oid: "c0ffee1234" }) && parse_place("$at/changes/c0ffee1234#x") == .Some(.Commit { repo: "o/r", oid: "c0ffee1234" })
+    assert tab_in(at) is .None && tab_in("$at/") is .None && tab_in("$at#issuecomment-1") is .None && tab_in("$at/checks?a=b") == .Some(0) && tab_in("o/r#7") is .None
+    let s = opened("them")
+    for (part, tab) in [("/commits", 2u64), ("/files", 1u64), ("/changes#diff-1", 1u64), ("/artifacts", 3u64), ("/commits?a=/files", 2u64), ("", 0u64)] {
+        send(mut s, [link_msg("$at$part", .None) ?? .Poll])
+        assert s.pr == .Some(PrRef { repo: "o/r", number: 7 }) && s.tab == tab
+    }
+    assert s.back.is_empty()
+    // From elsewhere, and as an address that's typed or opened on the Mac.
+    send(mut s, [.Go(.Home), link_msg("$at/commits", .None) ?? .Poll])
+    assert s.tab == 2 && s.pr is .Some(_)
+    send(mut s, [.Go(.Home), .Query("$at/files"), .Search])
+    assert s.tab == 1 && s.pr is .Some(_)
+    send(mut s, [.OpenNote("oxblood://o/r/pull/7/commits")])
+    assert s.tab == 2
+    // An open pull request leaves the way back to it when one of its commits is followed.
+    send(mut s, [link_msg("$at/commits/c0ffee1234", .None) ?? .Poll])
+    assert s.here() is .Commit { .. }
+    send(mut s, [.Back])
+    assert s.pr is .Some(_) && s.tab == 2
+}
+
 test "a repository opens on its folder, with folders first, and reads files at that commit" {
     let s = browsing()
     assert [name_of(e.path) for e in s.page.dir] == ["src", "dep", "logo.png", "README.md", "zeta.rs"]
@@ -223,9 +247,10 @@ test "a pull request saved on disk shows at once, but nothing is approved until 
     let detail = "{\"data\":{\"repo\":{\"pr\":{\"number\":7,\"state\":\"OPEN\",\"head\":\"abc\",\"title\":\"Old\",\"author\":{\"login\":\"ann\",\"avatar\":\"https://avatars.githubusercontent.com/u/1?s=48\"},\"comments\":{\"nodes\":[{\"author\":{\"login\":\"ann\",\"avatar\":\"https://avatars.githubusercontent.com/u/1?s=48\"}},{\"author\":{\"login\":\"eve\",\"avatar\":\"https://example.com/x\"}}]}}}}}"
     let files = "[{\"filename\":\"a.txt\",\"additions\":1,\"deletions\":0,\"patch\":\"@@ -1 +1,2 @@\\n a\\n+b\"}]"
     let cmds = ui.Cmds.new<Msg>()
-    assert s.outbox.len() == 2
+    assert [j.call for j in s.outbox] == [Call.Detail, .Files, .Arts]
     for j in s.outbox.clone() {
         assert j.recall && j.call.is_saved()
+        if j.call is .Arts { continue }
         s.recall(j, if j.call is .Detail { detail.clone() } else { files.clone() }, mut cmds)
     }
     assert s.detail is .Some(d) && d.title == "Old" && s.files.len() == 1 && s.detail_busy && s.files_busy
@@ -242,7 +267,8 @@ test "a pull request saved on disk shows at once, but nothing is approved until 
 
     // Asked again, memory answers and disk isn't needed.
     send(mut s, [.Go(.Home), .OpenPr(PrRef { repo: "o/r", number: 7 })])
-    assert !s.outbox[s.outbox.len() - 1].recall && s.detail is .Some(d) && d.title == "New" && s.is_old()
+    // The last one is for its artifacts, which had no answer yet.
+    assert !s.outbox[s.outbox.len() - 2].recall && s.outbox[s.outbox.len() - 2].call is .Files && s.detail is .Some(d) && d.title == "New" && s.is_old()
 }
 
 test "a stale list never comes back over a newer one" {

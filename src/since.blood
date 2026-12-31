@@ -40,6 +40,7 @@ pub fn State.need_pr(mut s: State) {
         let j = pr_commits_job(pr, "")
         if s.pr_commits.got.key != j.key { s.pr_commits.got = Fetch { key: j.key.clone(), busy: true }; s.ask(move j) }
     }
+    s.need_arts(pr)
     if s.picker is .Some(p) && p.from is .Labels { s.need_labels(pr.repo) }
     if s.picker is .Some(p) && (p.from is .People || p.from is .Assignees) { s.need_people(pr.repo) }
 }

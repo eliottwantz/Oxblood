@@ -130,6 +130,8 @@ pub fn settings_page(s: State, mut v: ui.View<Msg>) {
             seam(mut v, "r2")
             setting(mut v, "big", "Load large diffs right away", "GitHub leaves them out at first, and they can take a while.") { mut v => toggle(mut v, "Load large diffs", p.big_diffs, .Pref(.BigDiffs)) }
             seam(mut v, "r3")
+            setting(mut v, "html", "Preview HTML artifacts right away", "Otherwise their code shows first. A preview runs it, and may send its contents to other sites.") { mut v => toggle(mut v, "Preview HTML artifacts", p.run_html, .Pref(.RunHtml)) }
+            seam(mut v, "r4")
             setting(mut v, "method", "Merge with", "When a repository doesn't allow it, its own method is used.") { mut v =>
                 choices(mut v, [("Repository's choice", p.method.is_empty(), .Pref(.Usual(""))), ("Squash", p.method == "squash", .Pref(.Usual("squash"))), ("Merge", p.method == "merge", .Pref(.Usual("merge"))), ("Rebase", p.method == "rebase", .Pref(.Usual("rebase")))])
             }

@@ -39,6 +39,8 @@ pub struct Prefs {
     pub calm: bool = false
     /// A pull request opens on Files.
     pub files_first: bool = false
+    /// An HTML artifact opens on its preview, which runs it, rather than on its code.
+    pub run_html: bool = true
     /// Marking a file viewed goes to the next one.
     pub next_file: bool = true
     /// Loads the diffs GitHub leaves out for their size, without asking.
@@ -204,6 +206,7 @@ pub enum PrefOp {
     Split(bool)
     Calm(bool)
     FilesFirst(bool)
+    RunHtml
     NextFile
     BigDiffs
     Usual(str)
@@ -247,6 +250,7 @@ pub fn Prefs.change(mut p: Prefs, op: PrefOp) {
         .Split(on) => p.split = on
         .Calm(on) => p.calm = on
         .FilesFirst(on) => p.files_first = on
+        .RunHtml => p.run_html = !p.run_html
         .NextFile => p.next_file = !p.next_file
         .BigDiffs => p.big_diffs = !p.big_diffs
         .Usual(m) => p.method = m.clone()

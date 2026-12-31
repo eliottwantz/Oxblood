@@ -189,7 +189,7 @@ test "numbers read as links to pull requests" {
     for t in ["a#1", "a/b/c#1", "#0", "#1a", "# 1", "#", "x##1", "#12345678901"] { assert read_runs(t) == "$t|" }
     let (m, c) = mask_code("#1 a/b#2")
     assert drawn(rich_runs(m, c, "")) == "#1 |a/b#2→ref:a/b#2|"
-    assert link_msg("ref:a/b#2", .None) is .Some(.Follow(_)) && link_msg("https://www.github.com/o/r/pull/3", .None) is .Some(.Go(.Pr(_)))
+    assert link_msg("ref:a/b#2", .None) is .Some(.Follow(_)) && link_msg("https://www.github.com/o/r/pull/3", .None) is .Some(.OpenAt { .. })
     assert link_msg("https://x.io/?u=github.com/o/r/pull/3", .None) is .Some(.OpenUrl(_))
     // A comment on a line reads them too, but not in a block of code.
     let lines = note_flow("**see** #5\n```\n**kw #6\n```", 900.0, "o/r")
@@ -200,7 +200,7 @@ test "a file's links lead to other files, and only the web leaves the app" {
     assert path_from("docs/a", "../b c.md#x") == .Some("docs/b c.md") && path_from("docs", "/LICENSE") == .Some("LICENSE") && path_from("", "a%20b.md") == .Some("a b.md")
     for x in ["#top", "mailto:a@b", "../../x", "", "file:///etc/passwd"] { assert path_from("docs", x) is .None }
     assert link_msg("file:///Applications/Calculator.app", .None) is .None
-    assert link_msg("https://github.com/o/r/pull/3", .None) is .Some(.Go(.Pr(_))) && link_msg("https://github.com/o/r/issues/3", .None) is .Some(.OpenUrl(_))
+    assert link_msg("https://github.com/o/r/pull/3", .None) is .Some(.OpenAt { .. }) && link_msg("https://github.com/o/r/issues/3", .None) is .Some(.OpenUrl(_))
 }
 
 test "a file's icon goes by its whole name, then its longest ending" {

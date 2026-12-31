@@ -169,6 +169,7 @@ pub fn State.picks_in(s: State, from: From, q: str) -> Vec<Cmd> {
             if !exact { out.push(Cmd { label: "Go to “$q”", note: "Branch, tag or commit", msg: at_rev(tab, name, q, path) }) }
             return out
         }
+        .Versions => all = s.version_picks()
         .Files => return if s.picker is .Some(p) { p.files.clone() } else { [] }
         .Flows => {
             all.push(Cmd { label: "All workflows", msg: .OnPage(.Flow(0)) })
@@ -275,7 +276,11 @@ pub fn State.page_items(s: State, on: Spot) -> Vec<Cmd> {
             out.push(Cmd { label: "Open on GitHub", msg: .OpenUrl(url.clone()) })
         }
         .DocLine_(i) => {
-            if s.place is .Run { .. } {
+            if s.shows_art_code() {
+                let n: u64 = 0
+                for l in s.arts.body.lines() { if n == i { out.push(copy("Copy line", "1 line", l.replace("\r", ""))) }; n += 1 }
+                out.push(Cmd { label: "Copy the artifact's code", msg: .Art(.Copy) })
+            } else if s.place is .Run { .. } {
                 if i >= s.run.log.lines.len() { return [] }
                 out.push(copy("Copy line", "1 line", s.run.log.lines[i].line.text.clone()))
                 out.push(copy("Copy log", "the log", s.run.log.text()))
