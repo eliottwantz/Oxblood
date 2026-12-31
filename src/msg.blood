@@ -38,6 +38,8 @@ pub enum Msg {
     StepFile { down: bool }
     ToggleViewed
     Wheel(f32)
+    /// Goes to a place in the file, by how far down it is.
+    DiffTo(f32)
     Page { down: bool }
     Hover(Option<u64>)
     /// A press on a diff row, a drag across rows, and its end.

@@ -286,7 +286,7 @@ pub fn byte_at(text: str, from: u64, to: u64, x: f32, cw: f32) -> u64 {
 
 /// Where the text of a diff's row starts. Left of it are the numbers, which pick lines to comment on.
 priv fn State.text_x(s: State, row: u64) -> f32 {
-    if s.rows[row % RIGHT_HALF] is .Pair { .. } { HALF_GUTTER + (if row >= RIGHT_HALF { s.half_w() + 1.0 } else { 0.0 }) } else { GUTTER_W }
+    if s.rows[row % RIGHT_HALF] is .Pair { .. } { HALF_GUTTER + (if row >= RIGHT_HALF { s.half_w() + RIBBON_W } else { 0.0 }) } else { GUTTER_W }
 }
 
 /// The text at a point of the page, and its row. While dragging it's the nearest, on the side the drag began.

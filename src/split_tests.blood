@@ -34,6 +34,30 @@ test "side by side puts an edit's two versions on one row" {
     assert !s.is_split() && s.rows[3] is .Code { .. }
 }
 
+test "an edit side by side knows its rows on each side, and a place in the file can be gone to" {
+    let s = opened("them")
+    s.w = 1600.0
+    go(mut s, [.PickFile(0), .Pref(.Split(true))])
+    // One line became two.
+    let e = s.edit_at(3) ?? Edited { from: 0, to: 0, gone: 0, come: 0 }
+    assert e.from == 2 && e.to == 4 && e.gone == 1 && e.come == 2
+    assert s.edit_at(0) is .None && s.edit_at(1) is .None && s.edit_at(4) is .None && s.edit_at(99) is .None
+    let lines = std.text.join(["+line $i" for i in 0..300u64], "\n")
+    s.files[0].patch = .Some("@@ -0,0 +1,300 @@\n$lines")
+    s.files[0].parsed = false
+    s.relist(true)
+    assert s.edit_at(200) is .Some(x) && x.from == 1 && x.gone == 0 && x.come == 300
+    let w = ui.Scene.open<Msg>(16384, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    click(mut w, mut s, s.w - s.edge() - 8.0, s.h - s.edge() - s.diff_h() * 0.5)
+    show(mut w, s)
+    let at = ui.engine.points(s.list.offset())
+    assert at > 2000.0 && at < 3500.0
+    go(mut s, [.DiffTo(0.0)])
+    assert s.list.offset() == 0
+}
+
 test "a suggested change starts from the lines it's about" {
     let s = opened("them")
     s.files[0].patch = .Some("@@ -1,2 +1,3 @@\n one\n+\tTWO\n+```\n three")

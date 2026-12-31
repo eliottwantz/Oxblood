@@ -48,6 +48,11 @@ pub fn light_of(c: u32) -> u32 {
         0x74283A => 0xF6B4BE
         // Lines of buttons, cards and boxes, and what's a step up from RAISED.
         0x3A3440 => 0xCDC4CB
+        // Ribbons between two columns, and their edges.
+        0x2A262E => 0xEFEAEE
+        0x564E5B => 0xB9AEB8
+        0x4CB583 => 0x4FA97C
+        0xD0626D => 0xD9707C
         0x4A4150 => 0xBBB0B9
         0x5A5061 => 0xA79BA5
         0x2D2832 | 0x352F3B => 0xE0D8DE

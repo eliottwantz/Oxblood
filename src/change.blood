@@ -160,6 +160,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 for i in s.file + 1..s.files.len() { if !s.files[i].viewed { s.pick_file(i); return } }
             }
         }
+        .DiffTo(part) => s.diff_to(part)
         .Wheel(dy) => { let _ = s.list.scroll_by(dy); s.hover = .None }
         .Page { down } => {
             if s.shows_art_code() { let step = s.art_h() * 0.85; s.page_op(.Scroll(if down { step } else { 0.0 - step })); return }
