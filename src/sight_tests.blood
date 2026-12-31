@@ -59,6 +59,49 @@ test "a long description is drawn a piece at a time, and scrolls without a gap" 
     }
 }
 
+/// One turn of the window: it draws, waits, takes a turn of the wheel, and only then looks where things are.
+priv fn wheel_turn(mut w: ui.Scene<Msg>, mut s: State, mut seen: Sight, dy: f32) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw_in(s, mut seen, mut v) })
+    w.input_with(mut s, .Wheel { x: s.side_w() + 100.0, y: 500.0, dy, precise: true }, draw, on)
+    // To find what takes the wheel, the window draws again without the parts that aren't under the pointer.
+    seen.start(s)
+    let moved = seen.look(s.h) { id => w.rect_of(id) }
+    if moved { w.invalidate() }
+}
+
+test "scrolling from a comment up to the description draws it, with nothing else to wake the window" {
+    let body: str = ""
+    for i in 0..200 { body.push("Line $i of it\n") }
+    let s = with_talk(body, 60)
+    let w = ui.Scene.open<Msg>(16384, s.w, s.h)
+    w.prefer(.Instant)
+    let seen = Sight.new()
+    let _ = settle(mut w, s, mut seen)
+    let id = (body_doc(s) ?? return).id.child("md")
+    for _i in 0..150 { wheel_turn(mut w, mut s, mut seen, 120.0) }
+    let _ = settle(mut w, s, mut seen)
+    let low = w.rect_of(id) ?? { assert false; return }
+    assert low.y + low.h < 0.0 - 2000.0
+    // Up to where the description's end is a little under the window.
+    let turns = ((s.h + 600.0 - low.y - low.h) / 120.0).to_u64()
+    for _i in 0..turns { wheel_turn(mut w, mut s, mut seen, 0.0 - 120.0) }
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw_in(s, mut seen, mut v) })
+    let r = w.rect_of(id) ?? { assert false; return }
+    assert r.y < 0.0 && r.y + r.h > s.h
+    has_no_gap(w, s, id, 200)
+    // One jump past everything that's drawn: the window looks once more after it shows that.
+    let jumps: Vec<f32> = [9000.0, 0.0 - 90_000.0]
+    for dy in jumps { wheel_turn(mut w, mut s, mut seen, dy) }
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw_in(s, mut seen, mut v) })
+    let moved = seen.look(s.h) { id => w.rect_of(id) }
+    assert moved
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw_in(s, mut seen, mut v) })
+    assert (w.rect_of(id.index(0)) ?? { assert false; return }).y > 0.0
+}
+
 test "comments out of sight keep their room and nothing else" {
     let s = with_talk("Hi", 60)
     let w = ui.Scene.open<Msg>(16384, s.w, s.h)

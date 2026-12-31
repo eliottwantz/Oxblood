@@ -15,7 +15,7 @@ const SPARE: f32 = 6000.0
 const SEEN_MAX: u64 = 20_000
 
 /// The part of something to draw, in points from its top. `h` is its height once it was drawn whole.
-@derive(Copy) priv struct Seen { id: ui.Id, from: f32 = 0.0, to: f32 = FIRST, h: f32 = -1.0, rev: u64 = 0, whole: bool = false, used: u64 = 0 }
+@derive(Copy) priv struct Seen { id: ui.Id, from: f32 = 0.0, to: f32 = FIRST, h: f32 = -1.0, rev: u64 = 0, whole: bool = false }
 
 /// A text that's laid out already. `tops` and `lines` have where each block starts, and the total last. `digit` is
 /// how wide a digit was: before the window is there, the first drawing only has estimates to go by.
@@ -27,7 +27,6 @@ pub struct Sight {
     priv laid: Vec<Laid> = []
     priv laid_at: Map<ui.Id, u64> = Map.new()
     priv page: Place = .Home
-    priv turn: u64 = 0
     /// Changes with the sizes of the page's pictures.
     pub pics: u64 = 0
 }
@@ -39,7 +38,6 @@ pub fn mixed(a: u64, b: u64) -> u64 { a.wrapping_mul(1_000_003).wrapping_add(b) 
 
 /// A drawing starts. What was laid out for another page is let go of.
 pub fn Sight.start(mut k: Sight, s: State) {
-    k.turn += 1
     let here = s.here()
     if here != k.page { k.page = here; k.laid.clear(); k.laid_at.clear() }
     if k.seen.len() > SEEN_MAX { k.seen.clear(); k.seen_at.clear() }
@@ -51,7 +49,6 @@ pub fn Sight.start(mut k: Sight, s: State) {
 priv fn Sight.seen_of(mut k: Sight, id: ui.Id) -> u64 {
     let i = k.seen_at.get_cloned(id) ?? k.seen.len()
     if i == k.seen.len() { k.seen.push(Seen { id }); k.seen_at.insert(id, i) }
-    k.seen[i].used = k.turn
     i
 }
 
@@ -122,8 +119,9 @@ pub fn Sight.look(mut k: Sight, high: f32, where_is: |ui.Id| -> Option<ui.Rect>)
     let late = false
     let spare: f32 = 0.0
     let at: Vec<(u64, f32)> = []
+    // All of them, and not only what drew last: to find what takes a click or the wheel, the window draws again without
+    // the parts that aren't under the pointer.
     for i in 0..k.seen.len() {
-        if k.seen[i].used != k.turn { continue }
         let .Some(r) = where_is(k.seen[i].id) else { continue }
         if k.seen[i].whole { k.seen[i].h = r.h }
         let x = k.seen[i]
