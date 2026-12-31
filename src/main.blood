@@ -126,6 +126,10 @@ priv fn page_tour(step: u64, name: str, s: oxblood.State) -> Option<(Vec<oxblood
         25 => .Some(([.RunPick(.Some(2))], "dug"))
         26 => .Some(([.Go(.Settings), .Keys(.Page(true)), .Keys(.Ask("calm")), .Keys(.Press(ui.KeyIn.Char { ch: 'y' }, ui.Mods { shift: true }))], "keys"))
         27 => .Some(([.Keys(.Ask("review")), .Keys(.Press(ui.KeyIn.Char { ch: 'r' }, ui.Mods { cmd: true }))], "bind"))
+        // The first picture of the README, then closer.
+        28 => .Some(([.Keys(.Cancel), .Go(oxblood.repo_place(name, .Overview))], "readme"))
+        29 => .Some((if s.pics.len() > 0 { [.Zoom(.Open { key: s.pics[0].key.clone(), url: "https://github.com/$name", name: "Image" })] } else { [] }, "picture"))
+        30 => .Some(([.Zoom(.By { times: 4.0, at: .Some((300.0, 200.0)) })], "closer"))
         _ => .None
     }
 }
@@ -150,7 +154,7 @@ priv fn step(
     jobs: std.sync.Channel<oxblood.Job>, looks: std.sync.Channel<oxblood.Job>, answers: std.sync.Channel<oxblood.Answer>, path: str, prefs: str, cache: str
 ) needs { std.sys.Clock, std.sys.Fs, ui.WindowHost, oxblood.Mac } {
     // The mouse alone changes nothing in the menus.
-    let idle = msg is .Point { .. } || msg is .Unpoint { .. } || msg is .ShowTip(_) || msg is .Hover(_) || msg is .Wheel(_) || msg is .MarkMove(_, _) || msg is .Stretch { .. } || msg is .Drag { .. }
+    let idle = msg is .Point { .. } || msg is .Unpoint { .. } || msg is .ShowTip(_) || msg is .Hover(_) || msg is .Wheel(_) || msg is .MarkMove(_, _) || msg is .Stretch { .. } || msg is .Drag { .. } || msg is .Zoom(.To { .. }) || msg is .Zoom(.Slide { .. }) || msg is .Zoom(.By { .. })
     match move msg {
         .Tick => {
             s.now = now_s()
@@ -195,6 +199,8 @@ priv fn step(
             if oxblood.Mac.wants_update() == 1 { oxblood.update(mut s, .LookForUpdate, mut cmds) }
             let item = oxblood.Mac.chosen()
             if item >= 0 { oxblood.update(mut s, .RunBar(item.to_u64()), mut cmds) }
+            let times = oxblood.Mac.pinched()
+            if times != 1.0 { oxblood.update(mut s, .Zoom(.By { times, at: .Some((oxblood.Mac.pinch_x(), oxblood.Mac.pinch_y())) }), mut cmds) }
             let files = picked_files()
             if files.len() > 0 { oxblood.update(mut s, .Attach(move files), mut cmds) }
         }

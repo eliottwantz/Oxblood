@@ -22,6 +22,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 s.h = h
                 s.relist(false)
                 s.lay_docs(false)
+                s.settle_zoom()
                 cmds.after(std.time.millis(400), .KeepSize { w, h })
             }
         }
@@ -433,6 +434,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let job = open_job(url)
             s.outbox.push(move job)
         }
+        .Zoom(op) => s.zoom_op(op, mut cmds)
         .FindPr => {
             if s.prefs.side_hidden { update(mut s, .Pref(.Side), mut cmds) }
             cmds.focus(search_id())
@@ -528,6 +530,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let here = false
             for p in mut s.pics { if p.key == key { p.file = ""; p.image = image; p.w = w; p.h = h; p.lost = image.is_none(); here = true } }
             if !here && !image.is_none() { s.spent.push(image) }
+            if s.zoom is .Some(_) { s.sync_pics(); s.settle_zoom() }
             s.relist(false)
         }
         .Drawn { url, image } => for f in mut s.faces { if f.url == url { f.image = image; f.file = "" } }

@@ -45,3 +45,9 @@ void ox_choose(void);
 uint32_t ox_paste(void);
 /// The next file you chose, pasted or dropped on the window, or 0 bytes. Taking it forgets it.
 size_t ox_file(uint8_t *out, size_t cap);
+
+/// How many times larger two fingers on the trackpad made what's under them, or 1. Taking it forgets it.
+float ox_pinched(void);
+/// Where in the window the last pinch was, in points from its top left.
+float ox_pinch_x(void);
+float ox_pinch_y(void);

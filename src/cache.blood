@@ -75,12 +75,15 @@ pub fn run_avatar(dir: str, job: Job) -> Answer needs { std.sys.Fs, std.sys.Proc
 
 /// The widest a picture is drawn, on a screen with two pixels to the point.
 pub const PIC_W: u32 = 1720
-const PIC_PIXELS: u64 = 12_000_000
+pub const PIC_PIXELS: u64 = 12_000_000
+/// The most pixels of one that's open by itself, and the most on a side that a Mac draws.
+const FULL_PIXELS: u64 = 24_000_000
+const FULL_SIDE: u32 = 16_384
 const PIC_BYTES: u64 = 40_000_000
 
 /// Fetches the picture a job names, unless it's on disk, and answers with where it is. It goes
 /// out with your sign-in, which what's attached to a private repository needs. A picture with more pixels
-/// than the page can show is saved smaller, so that reading it back is quick.
+/// than the page can show is saved smaller, so that reading it back is quick. A `FULL` one keeps far more.
 pub fn run_picture(gh: str, direct: bool, dir: str, job: Job) -> Answer needs { std.sys.Fs, std.sys.Process, Net } {
     if saved_image(dir, job) is .Some(a) { return a.clone() }
     let done = image_at(dir, job)
@@ -91,14 +94,14 @@ pub fn run_picture(gh: str, direct: bool, dir: str, job: Job) -> Answer needs { 
     if local_path(job.key) is .Some(from) {
         if (std.sys.Fs.stat(from) ?? return lost).len > PIC_BYTES { return lost }
         std.sys.Fs.write(part, std.sys.Fs.read(from) ?? return lost) ?? return lost
-        if !shrink(part) { std.sys.Fs.remove(part) ?? (); return lost }
+        if !shrink(part, false) { std.sys.Fs.remove(part) ?? (); return lost }
         std.sys.Fs.rename(part, done.out) ?? return lost
         return done
     }
     let got: Option<bool> = .None
     if direct && ask_of(job) is .Some(ask) { got = save_direct(gh, ask, true, part) }
     let ok = got ?? gh_to_file(gh, job, part)
-    if !ok || !shrink(part) { std.sys.Fs.remove(part) ?? (); return lost }
+    if !ok || !shrink(part, job.key.starts_with(FULL)) { std.sys.Fs.remove(part) ?? (); return lost }
     std.sys.Fs.rename(part, done.out) ?? return lost
     done
 }
@@ -113,30 +116,31 @@ priv fn gh_to_file(gh: str, job: Job, path: str) -> bool needs { std.sys.Process
 }
 
 /// Saves a picture again at the size the page needs. False when it isn't one Blood can read.
-priv fn shrink(path: str) -> bool needs { std.sys.Fs } {
+priv fn shrink(path: str, full: bool) -> bool needs { std.sys.Fs } {
     if (std.sys.Fs.stat(path) ?? return false).len > PIC_BYTES { return false }
     let bytes = std.sys.Fs.read(path) ?? return false
     let got = image.decode(bytes, image.Caps { max_pixels: 60_000_000 }) ?? return false
-    let (w, h) = pic_pixels(got.w, got.h)
+    let (w, h) = pic_pixels(got.w, got.h, full)
     if w == got.w && h == got.h { return true }
-    let small = image.resize_with_cap(got, w, h, PIC_PIXELS + 100_000) ?? return false
+    let small = image.resize_with_cap(got, w, h, FULL_PIXELS + 100_000) ?? return false
     std.sys.Fs.write(path, image.png_encode(small) ?? return false) ?? return false
     true
 }
 
 /// The size a picture of `w` by `h` pixels is kept at.
-pub fn pic_pixels(w: u32, h: u32) -> (u32, u32) {
+pub fn pic_pixels(w: u32, h: u32, full: bool) -> (u32, u32) {
     if w == 0 || h == 0 { return (w, h) }
-    let k: f64 = std.num.min<f64>(1.0, PIC_W.to_f64() / w.to_f64())
+    let most = (if full { FULL_PIXELS } else { PIC_PIXELS }).to_f64()
+    let k: f64 = std.num.min<f64>(1.0, if full { FULL_SIDE.to_f64() / std.num.max<u32>(w, h).to_f64() } else { PIC_W.to_f64() / w.to_f64() })
     let many = w.to_f64() * k * (h.to_f64() * k)
-    if many > PIC_PIXELS.to_f64() { k *= std.f64.sqrt(PIC_PIXELS.to_f64() / many) }
+    if many > most { k *= std.f64.sqrt(most / many) }
     if k >= 1.0 { (w, h) } else { (std.num.max<u32>((w.to_f64() * k).to_u32(), 1), std.num.max<u32>((h.to_f64() * k).to_u32(), 1)) }
 }
 
 /// An image's pixels, as RGBA. One that can't be read is removed, so it's fetched again.
 pub fn read_image(path: str) -> Option<image.Image> needs { std.sys.Fs } {
     let bytes = std.sys.Fs.read(path) ?? return .None
-    let got = image.decode(bytes, image.Caps { max_pixels: PIC_PIXELS + 100_000 }) ?? {
+    let got = image.decode(bytes, image.Caps { max_pixels: FULL_PIXELS + 100_000 }) ?? {
         std.sys.Fs.remove(path) ?? ()
         return .None
     }

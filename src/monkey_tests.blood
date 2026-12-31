@@ -204,7 +204,7 @@ const LETTERS_OF: str = "abcdefghijklmnopqrstuvwxyz0123456789[]/,.?+-="
 /// What a panel, a box or a list starts with, which a click in the right place would do.
 priv fn a_deed(mut seed: u64, s: State) -> Msg {
     let of: Option<str> = if s.detail is .Some(d) && d.comments.nodes.len() > 0 { .Some(d.comments.nodes[0].id.clone()) } else { .None }
-    match roll(mut seed) % 26 {
+    match roll(mut seed) % 28 {
         0 | 1 => .StartReview
         2 => .StartMerge
         3 => .StartWords
@@ -229,6 +229,8 @@ priv fn a_deed(mut seed: u64, s: State) -> Msg {
         22 => .SubmitReview
         23 => .EditBody
         24 => .GoToThread(roll(mut seed) % 4)
+        25 => if s.pics.len() > 0 { .Zoom(.Open { key: s.pics[0].key.clone(), url: "https://x.io", name: jumble(mut seed) }) } else { .OpenPicker }
+        26 => .Zoom(.By { times: 1.7, at: .Some((9.0, 9.0)) })
         _ => if of is .Some(id) { .React { id, content: "HEART", on: true } } else { .OpenPicker }
     }
 }

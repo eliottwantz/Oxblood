@@ -1,0 +1,229 @@
+/// One picture over the whole window, on black, to look at up close.
+namespace oxblood
+
+/// The open picture. `scale` is how much larger than it fits it's drawn, and `x` and `y` are how far its
+/// middle is from the window's.
+pub struct Zoom {
+    pub key: str
+    pub url: str
+    pub name: str
+    pub scale: f32 = 1.0
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    /// Where the pointer was last while it's down, and whether it moved since the press.
+    pub held: Option<(f32, f32)> = .None
+    pub moved: bool = false
+}
+
+/// Places are points of the window.
+pub enum ZoomOp {
+    Open { key: str, url: str, name: str }
+    Close
+    /// So many times larger, with what's at `at` staying there. `None` is the middle.
+    By { times: f32, at: Option<(f32, f32)> }
+    /// Back to where all of it shows.
+    Fit
+    Slide { x: f32, y: f32 }
+    Grab { x: f32, y: f32, clicks: u32 }
+    To { x: f32, y: f32 }
+    /// The button went up, or the press was taken away.
+    Drop { lost: bool }
+}
+
+/// What the cache calls a picture kept with more pixels than the page shows.
+pub const FULL: str = "full:"
+
+const ZOOM_STEP: f32 = 1.4
+/// The most points one of its pixels gets.
+const PIXEL_MOST: f32 = 8.0
+/// What's left free around a picture that fits.
+const ZOOM_PAD: f32 = 24.0
+
+pub fn zoom_id() -> ui.Id { ui.key("root").child("zoom") }
+
+/// A click on a picture opens it, unless it's a link to somewhere else.
+pub fn zoom_msg(p: Pic, r: Run, base: Option<LinkBase>) -> Option<Msg> {
+    if !r.link.is_empty() && pic_key(r.link, base) != .Some(p.key.clone()) { return link_msg(r.link, base) }
+    let url: str = if is_web(r.pic) { r.pic.clone() } else if base is .Some(b) && path_from(b.dir, r.pic) is .Some(path) {
+        "https://github.com/${b.repo}/blob/${enc_path(if b.rev.is_empty() { "HEAD" } else { b.rev })}/${enc_path(path)}"
+    } else { "" }
+    .Some(.Zoom(.Open { key: p.key.clone(), url: move url, name: if r.text.trim().is_empty() { "Image" } else { r.text.clone() } }))
+}
+
+/// The page's copy has fewer pixels than the picture itself.
+priv fn Pic.is_small(p: Pic) -> bool { p.w >= PIC_W.to_f32() || p.w * p.h >= PIC_PIXELS.to_f32() * 0.99 }
+
+/// What the open picture needs: the page's copy, and all its pixels when that has fewer.
+pub fn State.zoom_pics(s: State, mut to: Vec<str>) {
+    let .Some(z) = s.zoom else { return }
+    if !to.contains(z.key) { to.push(z.key.clone()) }
+    for p in s.pics { if p.key == z.key && p.is_small() { to.push("$FULL${z.key}") } }
+}
+
+/// The best copy that's here, and whether a better one is on its way.
+pub fn State.zoom_pic(s: State) -> (Pic, bool) {
+    let .Some(z) = s.zoom else { return (Pic { key: "" }, false) }
+    let best = Pic { key: z.key.clone() }
+    let more = false
+    let full = "$FULL${z.key}"
+    for p in s.pics { if p.key == z.key { best = p.clone() } }
+    for p in s.pics { if p.key == full { if !p.image.is_none() { best = p.clone() } else { more = !p.lost } } }
+    (best, more)
+}
+
+/// Its size where all of it shows, and never larger than it is.
+pub fn State.zoom_fit(s: State) -> (f32, f32) {
+    let (p, more) = s.zoom_pic()
+    if p.w <= 0.0 || p.h <= 0.0 { return (0.0, 0.0) }
+    let k = std.num.min<f32>((s.w - 2.0 * ZOOM_PAD) / p.w, (s.h - 2.0 * TOP_H) / p.h)
+    // The copy that's coming is larger than this one.
+    if !more { k = std.num.min<f32>(k, 1.0) }
+    (std.num.max<f32>(p.w * k, 1.0), std.num.max<f32>(p.h * k, 1.0))
+}
+
+priv fn State.zoom_most(s: State) -> f32 {
+    let (p, _) = s.zoom_pic()
+    let (w, _) = s.zoom_fit()
+    if w <= 0.0 { 1.0 } else { std.num.max<f32>(p.w * PIXEL_MOST / w, 1.0) }
+}
+
+/// Keeps the scale in bounds, and the picture from leaving the window.
+pub fn State.settle_zoom(mut s: State) {
+    let (w, h) = s.zoom_fit()
+    let most = s.zoom_most()
+    let (sw, sh) = (s.w, s.h)
+    let .Some(z) = s.zoom.clone() else { return }
+    z.scale = std.num.clamp<f32>(z.scale, 1.0, most)
+    let (dx, dy) = (std.num.max<f32>((w * z.scale - sw) / 2.0, 0.0), std.num.max<f32>((h * z.scale - sh) / 2.0, 0.0))
+    z.x = std.num.clamp<f32>(z.x, 0.0 - dx, dx)
+    z.y = std.num.clamp<f32>(z.y, 0.0 - dy, dy)
+    s.zoom = .Some(move z)
+}
+
+priv fn State.zoom_by(mut s: State, times: f32, at: Option<(f32, f32)>) {
+    let most = s.zoom_most()
+    let (cx, cy) = (s.w / 2.0, s.h / 2.0)
+    let .Some(z) = s.zoom.clone() else { return }
+    let (px, py): (f32, f32) = if at is .Some(p) { (p.0 - cx, p.1 - cy) } else { (0.0, 0.0) }
+    let to = std.num.clamp<f32>(z.scale * times, 1.0, most)
+    let k = to / z.scale
+    z.x = px - (px - z.x) * k
+    z.y = py - (py - z.y) * k
+    z.scale = to
+    s.zoom = .Some(move z)
+    s.settle_zoom()
+}
+
+priv fn State.on_zoomed(s: State, x: f32, y: f32) -> bool {
+    let .Some(z) = s.zoom else { return false }
+    let (w, h) = s.zoom_fit()
+    std.f32.abs(x - s.w / 2.0 - z.x) <= w * z.scale / 2.0 && std.f32.abs(y - s.h / 2.0 - z.y) <= h * z.scale / 2.0
+}
+
+priv fn State.close_zoom(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.zoom = .None
+    s.sync_pics()
+    s.refocus(mut cmds)
+}
+
+pub fn State.zoom_op(mut s: State, op: ZoomOp, mut cmds: ui.Cmds<Msg>) {
+    if op is .Open { key, url, name } {
+        if s.is_covered() { return }
+        s.zoom = .Some(Zoom { key: key.clone(), url: url.clone(), name: name.clone() })
+        s.hover = .None
+        s.sync_pics()
+        cmds.focus(zoom_id().child("room"))
+        return
+    }
+    let .Some(z) = s.zoom.clone() else { return }
+    match op {
+        .Open { .. } => {}
+        .Close => s.close_zoom(mut cmds)
+        .By { times, at } => s.zoom_by(times, at)
+        .Fit => { s.zoom = .Some(Zoom { scale: 1.0, x: 0.0, y: 0.0, ..z.clone() }) }
+        .Slide { x, y } => { s.zoom = .Some(Zoom { x: z.x + x, y: z.y + y, ..z.clone() }); s.settle_zoom() }
+        .Grab { x, y, clicks } => {
+            s.zoom = .Some(Zoom { held: .Some((x, y)), moved: false, ..z.clone() })
+            // Twice shows it in its own size, or half as large again when that's what it has.
+            if clicks == 2 && s.on_zoomed(x, y) {
+                if z.scale > 1.01 { s.zoom_op(.Fit, mut cmds) } else { s.zoom_by(std.num.max<f32>(s.zoom_most() / PIXEL_MOST, 2.0), .Some((x, y))) }
+            }
+        }
+        .To { x, y } => {
+            let .Some(h) = z.held else { return }
+            // A click can shake a little.
+            if !z.moved && std.f32.abs(x - h.0) + std.f32.abs(y - h.1) < 4.0 { return }
+            s.zoom = .Some(Zoom { x: z.x + x - h.0, y: z.y + y - h.1, held: .Some((x, y)), moved: true, ..z.clone() })
+            s.settle_zoom()
+        }
+        .Drop { lost } => {
+            let .Some(h) = z.held else { return }
+            s.zoom = .Some(Zoom { held: .None, ..z.clone() })
+            if !lost && !z.moved && !s.on_zoomed(h.0, h.1) { s.close_zoom(mut cmds) }
+        }
+    }
+}
+
+/// It's black around the picture in a light window too, so these colors don't follow it.
+priv fn zoom_button(mut v: ui.View<Msg>, key: str, symbol: str, label: str, move msg: Msg) {
+    let st = v.style(ui.Style { overlay: true, radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.from_rgb(0x3A343F, 1.0)) })
+    v.row(key, ui.Box { w: .Fixed(32.0), h: .Fixed(32.0), align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.describe(0, label)
+        v.system_symbol("s", symbol, 22.0, 15.0, 2, .Color { color: ui.Color.from_rgb(TEXT, 1.0) })
+    }
+}
+
+priv fn white_text(mut v: ui.View<Msg>, key: str, text: str) {
+    v.text(key, text, v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(ui.Color.from_rgb(TEXT, 1.0)) }))
+}
+
+pub fn zoom_view(s: State, z: Zoom, mut v: ui.View<Msg>) {
+    let (p, more) = s.zoom_pic()
+    let (w, h) = s.zoom_fit()
+    let held = z.held is .Some(_)
+    v.stack("zoom", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.srgb(0, 0, 0, 1.0)), clip_children: true }) }) { mut v =>
+        v.describe_dialog()
+        v.key(.Escape, ui.Mods {}, .Zoom(.Close))
+        v.key(.Space, ui.Mods {}, .Zoom(.Close))
+        let plus: Vec<u32> = ['+', '=']
+        for cmd in [false, true] {
+            for ch in plus { for shift in [false, true] { v.key(ui.KeyIn.Char { ch }, ui.Mods { cmd, shift }, .Zoom(.By { times: ZOOM_STEP, at: .None })) } }
+            v.key(ui.KeyIn.Char { ch: '-' }, ui.Mods { cmd }, .Zoom(.By { times: 1.0 / ZOOM_STEP, at: .None }))
+            v.key(ui.KeyIn.Char { ch: '0' }, ui.Mods { cmd }, .Zoom(.Fit))
+        }
+        v.col("room", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            if p.lost { white_text(mut v, "no", "This image can't be shown") } else if p.image.is_none() || w <= 0.0 { white_text(mut v, "wait", "Loading image…") } else {
+                // It grows around the one point that this scale leaves where it is.
+                let far = z.scale - 1.0
+                let (ax, ay): (f32, f32) = if far > 0.0001 { (0.5 - z.x / (far * w), 0.5 - z.y / (far * h)) } else { (0.5, 0.5) }
+                v.stack("pic", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { scale: z.scale, anchor_x: ax, anchor_y: ay }) }) { mut v =>
+                    v.image("i", ui.Size { w, h }, p.image)
+                    v.describe_image(z.name)
+                }
+            }
+        }
+        v.on_input { move ev =>
+            let (x, y) = (ev.rect.x + ev.x, ev.rect.y + ev.y)
+            match ev.kind {
+                .Down { button: .Left, clicks } => .Send(.Zoom(.Grab { x, y, clicks }))
+                .Move if held => .Send(.Zoom(.To { x, y }))
+                .Up { .. } if held => .Send(.Zoom(.Drop { lost: false }))
+                .Cancel if held => .Send(.Zoom(.Drop { lost: true }))
+                // Two fingers move it, and a mouse's wheel has only zooming to do.
+                .Wheel { dx, dy, precise } => if precise && !ev.mods.cmd { .Send(.Zoom(.Slide { x: 0.0 - dx, y: 0.0 - dy })) } else { .Send(.Zoom(.By { times: std.f32.exp(0.0 - std.num.clamp<f32>(dy, -200.0, 200.0) * 0.005), at: .Some((x, y)) })) }
+                _ => .Pass
+            }
+        }
+        v.row("bar", ui.Box { h: .Fixed(TOP_H), align: .Center, justify: .End, pad: ui.Insets { right: 10.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+            let look = v.style(ui.Style { overlay: true, radius: 10.0, bg: .Some(ui.Color.from_rgb(0x1E1A22, 1.0)), pad: ui.Insets.xy(3.0, 2.0) })
+            v.row("tools", ui.Box { w: .Hug, gap: 2.0, align: .Center, style: look }) { mut v =>
+                zoom_button(mut v, "out", "minus.magnifyingglass", "Zoom out", .Zoom(.By { times: 1.0 / ZOOM_STEP, at: .None }))
+                v.row("much", ui.Box { w: .Fixed(46.0), justify: .Center }) { mut v => if w > 0.0 && !more { white_text(mut v, "t", "${std.f32.round(w * z.scale / p.w * 100.0).to_u64()}%") } }
+                zoom_button(mut v, "in", "plus.magnifyingglass", "Zoom in", .Zoom(.By { times: ZOOM_STEP, at: .None }))
+                if !z.url.is_empty() { zoom_button(mut v, "web", "safari", "Open in the browser", .OpenUrl(z.url.clone())) }
+                zoom_button(mut v, "x", "xmark", "Close", .Zoom(.Close))
+            }
+        }
+    }
+}

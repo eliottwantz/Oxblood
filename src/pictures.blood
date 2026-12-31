@@ -45,7 +45,10 @@ pub fn pic_key(url: str, base: Option<LinkBase>) -> Option<str> {
 
 pub fn contents(repo: str, rev: str, path: str) -> str { "repos/$repo/contents/${enc_path(path)}${if rev.is_empty() { "" } else { "?ref=${enc_path(rev)}" }}" }
 
-pub fn pic_job(key: str) -> Job { Job { call: .Picture, seq: 0, args: ["api", "-H", "Accept: application/vnd.github.raw", key.clone()], key: key.clone() } }
+pub fn pic_job(key: str) -> Job {
+    let from: str = if key.starts_with(FULL) { key[FULL.len()..].clone() } else { key.clone() }
+    Job { call: .Picture, seq: 0, args: ["api", "-H", "Accept: application/vnd.github.raw", move from], key: key.clone() }
+}
 
 /// The pictures a text has, by what `pic_key` calls them.
 pub fn pics_in(text: str, base: Option<LinkBase>, mut to: Vec<str>) {
@@ -91,6 +94,7 @@ priv fn State.wanted_pics(s: State) -> Vec<str> {
 /// Asks for the open page's pictures, once each, and lets go of those from the page before.
 pub fn State.sync_pics(mut s: State) {
     let want = s.wanted_pics()
+    s.zoom_pics(mut want)
     for p in s.pics { if !want.contains(p.key) && !p.image.is_none() { s.spent.push(p.image) } }
     s.pics.retain { p => want.contains(p.key) }
     for k in want {
@@ -139,9 +143,7 @@ pub fn pic_text(r: Run) -> Run {
 }
 
 pub fn picture(mut v: ui.View<Msg>, ix: u64, p: Pic, r: Run, size: (f32, f32), base: Option<LinkBase>) {
-    let to: Option<Msg> = if !r.link.is_empty() { link_msg(r.link, base) } else if is_web(r.pic) { .Some(.OpenUrl(r.pic.clone())) } else if base is .Some(b) && path_from(b.dir, r.pic) is .Some(path) {
-        .Some(.OpenUrl("https://github.com/${b.repo}/blob/${enc_path(if b.rev.is_empty() { "HEAD" } else { b.rev })}/${enc_path(path)}"))
-    } else { .None }
+    let to = zoom_msg(p, r, base)
     v.stack_ix(ix, ui.Box { w: .Fixed(size.0), h: .Fixed(size.1), style: v.style(ui.Style { radius: 6.0, bg: if p.image.is_none() { .Some(rgb(v, RAISED)) } else { .None }, clip_children: true }) }) { mut v =>
         if to is .Some(m) { v.on_click(m.clone()); v.describe_click_label(if r.text.trim().is_empty() { "Image" } else { r.text }) }
         if !p.image.is_none() { v.image("i", ui.Size { w: size.0, h: size.1 }, p.image) } else if size.0 > 110.0 && size.1 > 24.0 { say(mut v, "w", "Loading image…", 12.0, ui.FACE_REGULAR, FAINT) }

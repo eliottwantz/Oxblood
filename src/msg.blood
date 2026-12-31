@@ -149,6 +149,8 @@ pub enum Msg {
     /// Puts text on the clipboard and says it copied `what`.
     CopyText { text: str, what: str }
     OpenUrl(str)
+    /// The picture that's open over the window.
+    Zoom(ZoomOp)
     FindPr
     CommentAt { path: str, side: Side, line: u64 }
     SetViewed { path: str, viewed: bool }

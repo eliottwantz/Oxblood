@@ -1,0 +1,101 @@
+namespace oxblood
+
+const PIC_URL: str = "https://github.com/user-attachments/assets/u"
+
+/// A pull request whose description is one picture of `w` by `h`.
+priv fn pictured(w: f32, h: f32) -> State {
+    let s = opened("them")
+    s.w = 1360.0
+    s.h = 860.0
+    s.place = .Pr(PrRef { repo: "o/r", number: 7 })
+    s.detail = .Some(Detail { id: "PR", number: 7, state: "OPEN", head: "abc", body: "![shot]($PIC_URL)" })
+    s.sync_pics()
+    go(mut s, [.Pictured { key: PIC_URL.clone(), image: ui.ImageId { raw: 3 }, w, h }])
+    s
+}
+
+priv fn open_pic(mut s: State) { go(mut s, [.Zoom(.Open { key: PIC_URL.clone(), url: PIC_URL.clone(), name: "shot" })]) }
+priv fn scale_of(s: State) -> f32 { if s.zoom is .Some(z) { z.scale } else { 0.0 } }
+
+test "a click on a picture opens it, and Escape or a click beside it closes it" {
+    let s = pictured(400.0, 300.0)
+    let w = ui.Scene.open<Msg>(8192, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    let at = ui.key("root").child("app").child("main").child("over").child("all").child("w").child("desc")
+    let card = w.rect_of(at) ?? { assert false; ui.Rect.new(0.0, 0.0, 0.0, 0.0) }
+    // Below who wrote it.
+    let (x, y) = (card.x + 100.0, card.y + 120.0)
+    let asked = s.outbox.len()
+    click(mut w, mut s, x, y)
+    assert s.zoom is .Some(_) && s.is_covered() && s.outbox.len() == asked
+    w.input_with(mut s, .Key { key: .Char { ch: '+' } }, draw, on)
+    assert scale_of(s) > 1.3
+    show(mut w, s)
+    w.input_with(mut s, .Key { key: .Char { ch: '0' } }, draw, on)
+    assert scale_of(s) == 1.0
+    key(mut w, mut s, .Escape, ui.Mods {})
+    assert s.zoom is .None
+    click(mut w, mut s, x, y)
+    // On the picture nothing happens, and beside it that's enough.
+    click(mut w, mut s, 680.0, 430.0)
+    assert s.zoom is .Some(_)
+    click(mut w, mut s, 60.0, 600.0)
+    assert s.zoom is .None
+}
+
+test "the wheel zooms, two fingers and a drag move it, and it stays in the window" {
+    let s = pictured(1312.0, 700.0)
+    open_pic(mut s)
+    let w = ui.Scene.open<Msg>(8192, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    w.input_with(mut s, .Wheel { x: 680.0, y: 430.0, dy: -120.0 }, draw, on)
+    show(mut w, s)
+    let big = scale_of(s)
+    assert big > 1.5
+    w.input_with(mut s, .Wheel { x: 680.0, y: 430.0, dx: 30.0, dy: 0.0, precise: true }, draw, on)
+    assert s.zoom is .Some(z) && z.x == -30.0 && z.scale == big
+    show(mut w, s)
+    w.input_with(mut s, .Down { x: 600.0, y: 400.0 }, draw, on)
+    w.input_with(mut s, .Move { x: 650.0, y: 400.0 }, draw, on)
+    w.input_with(mut s, .Up { x: 650.0, y: 400.0 }, draw, on)
+    assert s.zoom is .Some(z) && z.x == 20.0 && z.held is .None
+    go(mut s, [.Zoom(.Slide { x: 90_000.0, y: 0.0 })])
+    assert s.zoom is .Some(z) && std.f32.abs(z.x - (1312.0 * big - 1360.0) / 2.0) < 0.1
+    go(mut s, [.Zoom(.By { times: 0.001, at: .None })])
+    assert s.zoom is .Some(z) && z.scale == 1.0 && z.x == 0.0
+}
+
+test "zooming keeps what's under the pointer there" {
+    let s = pictured(1312.0, 740.0)
+    open_pic(mut s)
+    go(mut s, [.Zoom(.By { times: 2.0, at: .Some((980.0, 530.0)) })])
+    // 300 right of the middle and 100 below, before and after.
+    assert s.zoom is .Some(z) && z.x == -300.0 && z.y == -100.0
+}
+
+test "a picture kept smaller is asked for whole while it's open" {
+    let s = pictured(1720.0, 900.0)
+    s.outbox.clear()
+    open_pic(mut s)
+    assert s.outbox.len() == 1 && s.outbox[0].key == "$FULL$PIC_URL" && s.outbox[0].args[3] == PIC_URL
+    let (was, more) = s.zoom_pic()
+    assert more && was.w == 1720.0
+    go(mut s, [.Pictured { key: "$FULL$PIC_URL", image: ui.ImageId { raw: 4 }, w: 3440.0, h: 1800.0 }])
+    let (now, _) = s.zoom_pic()
+    assert now.w == 3440.0
+    go(mut s, [.Zoom(.Close)])
+    assert s.pics.len() == 1 && s.spent.len() == 1
+    // Leaving the page takes it along.
+    open_pic(mut s)
+    go(mut s, [.Go(.Home)])
+    assert s.zoom is .None && s.pics.is_empty()
+}
+
+test "a picture that links elsewhere still goes there" {
+    let p = Pic { key: PIC_URL.clone() }
+    let r = Run { code: false, text: "shot", bold: false, slant: false, link: "https://x.io", pic: PIC_URL.clone() }
+    assert zoom_msg(p, r, .None) is .Some(.OpenUrl(_))
+    assert zoom_msg(p, Run { link: PIC_URL.clone(), ..r.clone() }, .None) is .Some(.Zoom(_))
+}

@@ -219,6 +219,8 @@ pub struct State {
     /// A status change GitHub hasn't answered yet.
     pub changing: Option<(PrRef, Status)> = .None
 
+    /// The picture that's open over the window.
+    pub zoom: Option<Zoom> = .None
     pub picker: Option<Picker> = .None
     pub menu: Option<Menu> = .None
     pub tip: Option<Tip> = .None
@@ -286,7 +288,7 @@ pub struct State {
 
 /// Something is open over the window, so its shortcuts rest.
 pub fn State.is_covered(s: State) -> bool {
-    s.reviewing || s.merge_open || s.status_open || !(s.making is .None) || !(s.dooming is .None) || s.noting || !(s.binding is .None) || !(s.titling is .None) || !(s.picker is .None) || !(s.menu is .None)
+    s.reviewing || s.merge_open || s.status_open || !(s.making is .None) || !(s.dooming is .None) || s.noting || !(s.binding is .None) || !(s.titling is .None) || !(s.picker is .None) || !(s.menu is .None) || !(s.zoom is .None)
 }
 
 pub fn State.is_mine(s: State) -> bool {
@@ -493,6 +495,7 @@ pub fn State.close_pr(mut s: State) {
     s.syncing = false
     s.pruning = false
     s.status_open = false
+    s.zoom = .None
     s.dooming = .None
     s.titling = .None
     s.title_busy = false

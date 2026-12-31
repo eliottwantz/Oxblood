@@ -24,6 +24,10 @@ pub extern service Mac {
     fn choose() = "ox_choose"
     fn paste() -> u32 = "ox_paste"
     fn file(mut out: [u8]) -> u64 = "ox_file"
+    /// How many times larger two fingers made what's under them, and where in the window that is. Taking it forgets it.
+    fn pinched() -> f32 = "ox_pinched"
+    fn pinch_x() -> f32 = "ox_pinch_x"
+    fn pinch_y() -> f32 = "ox_pinch_y"
 }
 
 /// The one part a worker calls: it wakes the window.

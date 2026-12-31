@@ -241,9 +241,10 @@ test "a picture fits its room and keeps its shape" {
     assert pic_fit(p, PicSize {}, 800.0) == (800.0, 400.0) && pic_fit(p, PicSize { w: 200.0 }, 800.0) == (200.0, 100.0)
     assert pic_fit(p, PicSize { w: -0.5 }, 800.0) == (400.0, 200.0) && pic_fit(p, PicSize { h: 100.0 }, 800.0) == (200.0, 100.0)
     assert pic_fit(Pic { key: "k" }, PicSize { w: 1600.0, h: 800.0 }, 800.0) == (800.0, 400.0)
-    assert pic_pixels(3440, 1000) == (1720, 500) && pic_pixels(800, 600) == (800, 600)
-    let (w, h) = pic_pixels(1000, 40_000)
+    assert pic_pixels(3440, 1000, false) == (1720, 500) && pic_pixels(800, 600, false) == (800, 600)
+    let (w, h) = pic_pixels(1000, 40_000, false)
     assert w.to_u64() * h.to_u64() <= 12_000_000 && w < 1000
+    assert pic_pixels(3440, 1000, true) == (3440, 1000) && pic_pixels(1000, 32_768, true) == (500, 16_384)
 }
 
 test "a picture in a comment on a line is a line of its own" {
