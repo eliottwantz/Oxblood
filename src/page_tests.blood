@@ -263,7 +263,7 @@ test "a pull request saved on disk shows at once, but nothing is approved until 
     reply(mut s, .Files, files.replace("a.txt", "b.txt"))
     assert s.files[0].path == "b.txt" && !s.submit_block().is_empty()
     reply(mut s, .Detail, detail.replace("abc", "def").replace("Old", "New"))
-    assert s.detail is .Some(d) && d.title == "New" && !s.is_old() && s.submit_block().is_empty() && s.notice.is_empty()
+    assert s.detail is .Some(d) && d.title == "New" && !s.is_old() && s.submit_block().is_empty() && s.notice().is_empty()
 
     // Asked again, memory answers and disk isn't needed.
     send(mut s, [.Go(.Home), .OpenPr(PrRef { repo: "o/r", number: 7 })])
@@ -433,7 +433,7 @@ test "settings change what they say, and survive a bad file" {
 test "only web addresses reach the browser" {
     let s = State {}
     send(mut s, [.OpenUrl("file:///Applications/Calculator.app"), .OpenUrl("-a Calculator")])
-    assert s.outbox.is_empty() && !s.notice.is_empty()
+    assert s.outbox.is_empty() && !s.notice().is_empty()
     send(mut s, [.OpenUrl("https://example.com")])
     assert asked(s, .Open) == 1
 }

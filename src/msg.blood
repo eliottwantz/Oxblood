@@ -51,26 +51,11 @@ pub enum Msg {
     MarkDown { doc: MarkDoc, at: (f32, f32), clicks: u32, extend: bool }
     MarkMove(f32, f32)
     MarkUp
-    /// The next step to a newer version: looks for it, downloads it, or restarts into it.
-    Install
-    /// You asked whether there's a newer version, and want to see it wherever you are.
-    LookForUpdate
+    /// What happens to an update of the app, and to the toasts.
+    Update(updater_ui.Event)
+    Toast(toast.Event)
     /// Changes a shortcut.
     Keys(KeyOp)
-    /// The shortcut for updates: looks for one, or takes the next step with the one that shows.
-    NextUpdate
-    StopUpdate
-    /// Hides it for a day.
-    PutOffUpdate
-    /// Never tells about this version again, unless you ask.
-    SkipUpdate
-    /// Takes away what the toast says.
-    HushUpdate
-    ShowNotes(bool)
-    /// It can't restart, and this is why.
-    CantRestart(str)
-    /// The updater says what happens.
-    Updating(updater.Event)
     SelectAll
     CopyPicked
     /// Finds text in the open diff, file or log.
@@ -206,12 +191,7 @@ pub enum Msg {
     /// Opens the pull request above or below this one in its stack, on the same tab.
     StepStack { up: bool }
     Reload
-    ClearNotice
     CloseCrash
-    /// The time of this notice is over.
-    EndNotice(u64)
-    /// The pointer is on the notice, or left it.
-    HoldNotice(bool)
     /// macOS has something to say: a clicked notification, or other settings.
     MacNews
     /// Tells when the open run ends.

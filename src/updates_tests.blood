@@ -1,116 +1,67 @@
+/// What the app does with an update. The rest is tested in `updater_ui`.
 namespace oxblood
 
-priv fn found(version: str) -> Msg { .Updating(.Found { version: version.clone(), notes: [updater.Note { version: version.clone(), text: "- New" }, updater.Note { version: "0.1.1", text: "- Older" }], size: 10 }) }
+priv fn heard(e: updater.Event) -> Msg { .Update(.Updater { event: e.clone() }) }
+priv fn found(version: str) -> Msg { heard(.Found { version: version.clone(), notes: [updater.Note { version: version.clone(), text: "- New" }], size: 10 }) }
+/// The text of the update's toast, or "".
+priv fn says(s: State) -> str { if s.toasts.get(updater_ui.TOAST) is .Some(t) { t.text.clone() } else { "" } }
 
 test "an update is downloaded when you ask, and then restarts the app" {
     let s = State { can_install: true, now: 1_000_000 }
     send(mut s, [.Poll])
     // The updater looks, so the app itself doesn't.
     assert asked(s, .Update) == 0 && s.habits() == updater.Habits { looks: true, installs: false, at_open: true, every_s: 3600, first_s: 2 }
-    send(mut s, [found("0.1.2")])
-    assert s.up.stage is .Found && s.orders.is_empty() && s.up.notes.len() == 2
-    send(mut s, [.Install, .Updating(.Getting { got: 5, all: 10 })])
-    assert s.orders == [updater.Order.Install] && s.up.part() == 0.5 && s.up.version == "0.1.2"
-    send(mut s, [.Updating(.Ready { version: "0.1.2" })])
-    assert s.up.stage is .Ready && s.up.notes.len() == 2 && !s.restart
-    send(mut s, [.Install])
+    send(mut s, [found("9.0.0")])
+    assert says(s) == "Oxblood 9.0.0 is out" && s.orders.is_empty()
+    send(mut s, [.Update(.Next)])
+    assert s.orders == [updater.Order.Install] && says(s) == "Downloading 9.0.0"
+    send(mut s, [heard(.Ready { version: "9.0.0" })])
+    assert !s.restart
+    send(mut s, [.Update(.Next)])
     assert s.restart
 }
 
 test "a restart waits for what you're writing" {
     let s = State { can_install: true, making: .Some(Making {}) }
-    send(mut s, [.Updating(.Ready { version: "0.1.2" }), .Install])
-    assert !s.restart && s.up.is_bad && s.up.stage is .Ready
+    send(mut s, [heard(.Ready { version: "9.0.0" }), .Update(.Install)])
+    assert !s.restart && says(s).starts_with("Finish or cancel")
+    s.making = .None
+    send(mut s, [.Update(.Hush), .Update(.Install)])
+    assert s.restart
 }
 
-test "a version can be skipped, and a download stopped" {
+test "turning it off reaches the updater" {
     let s = State { can_install: true }
-    send(mut s, [found("0.1.2"), .Install, .StopUpdate, .Updating(.Failed { error: .Stopped })])
-    assert s.up.stage is .Found && s.up.say.is_empty() && s.orders == [updater.Order.Install, updater.Order.Stop]
-    send(mut s, [.ShowNotes(true), .SkipUpdate])
-    assert s.up.stage is .None && !s.noting && s.orders[2] == updater.Order.Skip
-    // Turning it off reaches the updater too.
     send(mut s, [.Pref(.Updates)])
-    assert s.orders[3] == updater.Order.Change { habits: updater.Habits { looks: false, installs: false, at_open: true, every_s: 3600, first_s: 2 } }
+    assert s.orders == [updater.Order.Change { habits: updater.Habits { looks: false, installs: false, at_open: true, every_s: 3600, first_s: 2 } }]
 }
 
-test "what the updater says reaches you" {
-    let s = State { can_install: true }
-    send(mut s, [.Install])
-    assert s.up.looking && s.orders == [updater.Order.Look]
-    send(mut s, [.Updating(.Latest)])
-    assert !s.up.looking && s.up.say == "This is the latest version."
-    send(mut s, [.Updating(.News { news: .Undone { version: "0.1.2" } })])
-    assert s.up.is_bad && s.up.say.contains("0.1.2")
-    send(mut s, [.HushUpdate, found("0.1.3"), .Install, .Updating(.Failed { error: .Network { why: "gone" } })])
-    assert s.up.stage is .Found && s.up.is_bad
-}
-
-priv fn deeds(s: State) -> str {
-    let .Some(t) = s.update_toast() else { return "" }
-    let out = t.text.clone()
-    for d in [t.more, t.act, t.close] { if d is .Some(x) { out.push(" | "); out.push(x.label) } }
-    out
-}
-
-test "a toast takes you through an update" {
-    let s = State { can_install: true }
-    assert deeds(s) == ""
-    // Asking twice looks once.
-    send(mut s, [.LookForUpdate, .LookForUpdate, .Updating(.Looking)])
-    assert s.orders == [updater.Order.Look] && deeds(s) == "Checking for updates"
-    send(mut s, [found("0.1.2")])
-    assert deeds(s) == "Oxblood 0.1.2 is out | What's new | Download | Later"
-    send(mut s, [.PutOffUpdate])
-    assert deeds(s) == "" && s.orders[1] == updater.Order.Later { wait_s: 86400 }
-    send(mut s, [found("0.1.2"), .Install, .Updating(.Getting { got: 5, all: 10 })])
-    assert deeds(s) == "Downloading 0.1.2 | Stop the download"
-    send(mut s, [.Updating(.Failed { error: .Network { why: "gone" } })])
-    assert deeds(s).ends_with(" | Try again | Dismiss") && s.up.stage is .Found
-    send(mut s, [.Install, .Updating(.Ready { version: "0.1.2" })])
-    assert deeds(s) == "Oxblood 0.1.2 is ready | What's new | Restart | When I quit"
-    // Closed, it's back when you ask.
-    send(mut s, [.HushUpdate])
-    assert deeds(s) == ""
-    send(mut s, [.LookForUpdate])
-    assert deeds(s).contains("Restart")
-}
-
-test "looking without news says so, and a failure can be tried again" {
-    let s = State { can_install: true }
-    send(mut s, [.LookForUpdate, .Updating(.Latest)])
-    assert deeds(s) == "" && s.notice == "Oxblood is up to date" && s.mood is .Done
-    send(mut s, [.LookForUpdate, .Updating(.Failed { error: .Network { why: "gone" } })])
-    assert deeds(s).ends_with(" | Try again | Dismiss") && !s.up.looking
-    send(mut s, [.HushUpdate])
-    assert deeds(s) == ""
-}
-
-test "the first start of a newer version says so once" {
+test "the first start of a newer version says so once, and leads to its release" {
     let s = State { can_install: true }
     s.greet(false)
-    assert !s.greeting && s.prefs.ran == VERSION && s.save_prefs
-    s.prefs.ran = "0.0.1"
-    s.greet(true)
-    assert deeds(s) == "Updated to $VERSION | What's new | Dismiss"
-    send(mut s, [.HushUpdate])
-    assert deeds(s) == ""
-    s.greet(true)
-    assert !s.greeting
+    send(mut s, [.Tick])
+    assert says(s) == "" && s.prefs.ran == VERSION && s.save_prefs
+    for ran in ["", "0.0.1"] {
+        s.prefs.ran = ran.clone()
+        s.greet(true)
+        send(mut s, [.Tick])
+        assert says(s) == "Updated to $VERSION"
+        let cmds = ui.Cmds.new<Msg>()
+        update(mut s, .Update(.Page), mut cmds)
+        assert says(s) == "" && cmds.len() == 1
+        s.greet(true)
+        send(mut s, [.Tick])
+        assert says(s) == ""
+    }
 }
 
-test "the shortcut looks for an update, then goes on with the one that shows" {
-    let s = State { can_install: true, greeting: true }
-    send(mut s, [.NextUpdate])
-    assert s.up.looking && s.orders.len() == 1
-    send(mut s, [.Updating(.Found { version: "9.0.0", notes: [updater.Note { version: "9.0.0", text: "- New" }], size: 1 }), .NextUpdate, .NextUpdate])
-    assert s.up.stage is .Getting && s.orders.len() == 2
-    // One you closed only comes back at first.
-    send(mut s, [.Updating(.Ready { version: "9.0.0" }), .HushUpdate, .NextUpdate])
-    assert !s.up.hidden && !s.restart
-    send(mut s, [.NextUpdate])
-    assert s.restart
-    let t = State { can_install: true }
-    send(mut t, [.Updating(.Found { version: "9.0.0", notes: [updater.Note { version: "9.0.0", text: "- New" }], size: 1 }), .ShowNotes(true), .NextUpdate])
-    assert t.up.stage is .Getting && !t.noting
+test "a copy that can't update itself leads to the page of the new one, until you wave it away" {
+    let s = State { update: .Some(NewVersion { name: "9.0.0", url: "https://github.com/x" }) }
+    send(mut s, [.Tick])
+    let .Some(t) = s.toasts.get(APP_NEWS) else { assert false; return }
+    let .Some(d) = t.act else { assert false; return }
+    assert t.text == "Oxblood 9.0.0 is out" && d.msg is .OpenUrl("https://github.com/x")
+    let .Some(x) = t.close else { assert false; return }
+    send(mut s, [x.msg.clone()])
+    assert !s.toasts.has(APP_NEWS)
 }

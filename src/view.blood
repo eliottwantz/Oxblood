@@ -619,7 +619,7 @@ pub fn draw_in(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)), color: .Some(rgb(v, TEXT)) }) }) { mut v =>
         if !s.is_covered() {
             // The first of two with the same key wins, and this one does more than the command.
-            if s.key("update") is .Some((k, mods)) { on_shortcut(mut v, (k, mods), .NextUpdate) }
+            if s.key("update") is .Some((k, mods)) { on_shortcut(mut v, (k, mods), .Update(.Next)) }
             for c in s.commands() { if c.key is .Some((k, mods)) { on_shortcut(mut v, (k, mods), c.msg.clone()) } }
             if s.key("commands") is .Some((k, mods)) { on_shortcut(mut v, (k, mods), .OpenPicker) }
             v.key(.Space, none, .Page { down: true })
@@ -640,7 +640,7 @@ pub fn draw_in(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
         if s.making is .Some(m) { making_panel(s, m, mut v) }
         if s.status_open { if s.detail is .Some(d) { status_menu(s, d, mut v) } }
         if s.dooming is .Some(_) { doom_panel(mut v) }
-        if s.noting { notes_panel(s, mut seen, mut v) }
+        if s.up.is_noting() { notes_panel(s, mut seen, mut v) }
         if s.binding is .Some(b) { binding_panel(s, b, mut v) }
         if s.titling is .Some(t) { title_panel(s, t, mut v) }
         if s.picker is .Some(p) { picker(s, p, mut v) }

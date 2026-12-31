@@ -22,7 +22,7 @@ test "only what's new since your review shows, and all of it comes back" {
     assert [f.path.clone() for f in s.files] == ["a.txt"]
     // Rows: 0 hunk, 1 -Two, 2 +TWO, 3 more, 4 hunk, 5 -x, 6 +y.
     go(mut s, [.Press { row: 1, extend: false }, .Release])
-    assert s.target is .None && s.notice == NOT_HERE
+    assert s.target is .None && s.notice() == NOT_HERE
     go(mut s, [.Press { row: 6, extend: false }, .Release])
     assert s.target is .None
     go(mut s, [.Press { row: 2, extend: false }, .Release])
@@ -40,7 +40,7 @@ test "a comment can go out by itself" {
     assert !s.sending && s.target is .None && s.draft_count() == 0
     go(mut s, [.StartTalk, .Type(.Insert("hello")), .PickFile(1)])
     // It isn't lost by looking elsewhere, and it never becomes a draft.
-    assert s.notice == REPLY_FIRST && s.box.text == "hello"
+    assert s.notice() == REPLY_FIRST && s.box.text == "hello"
     go(mut s, [.SaveComment])
     let j = s.outbox[s.outbox.len() - 1].clone()
     assert j.args[3] == "repos/o/r/issues/7/comments" && j.stdin == "{\"body\":\"hello\"}"

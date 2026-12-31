@@ -61,7 +61,7 @@ test "updating the branch keeps the merge window and raises no alarm" {
     hear(mut s, .Sync, true, "{}")
     let d = s.detail.clone() ?? Detail {}
     hear(mut s, .Detail, true, std.json.encode(DetailReply { data: .Some(DetailData { repo: .Some(DetailRepo { pr: .Some(Detail { head: "def", can_sync: false, ..d.clone() }) }) }) }))
-    assert s.merge_open && s.notice.is_empty() && !s.syncing && !s.can_sync()
+    assert s.merge_open && s.notice().is_empty() && !s.syncing && !s.can_sync()
     // Someone else's push still says so.
     s.files_busy = false
     hear(mut s, .Detail, true, std.json.encode(DetailReply { data: .Some(DetailData { repo: .Some(DetailRepo { pr: .Some(Detail { head: "123", ..d.clone() }) }) }) }))
@@ -76,7 +76,7 @@ test "only a merged branch that's still there can be deleted" {
     send(mut s, [.Prune])
     assert last_job(s).stdin.contains("deleteRef") && last_job(s).stdin.contains("REF")
     hear(mut s, .Prune, true, "{}")
-    assert !s.can_prune() && s.notice == "Deleted fix on GitHub"
+    assert !s.can_prune() && s.notice() == "Deleted fix on GitHub"
 }
 
 test "labels are picked in a row, and show at once" {
