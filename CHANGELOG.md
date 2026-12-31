@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2 - 2026-12-31
+
+- Scrolling with a mouse wheel glides instead of jumping.
+- Built with Blood 0.0.29.
+
 ## 0.5.1 - 2026-12-31
 
 - Commits show the avatars and names of everyone who made them, co-authors too, in every list of commits and on the last commit of a repository.
