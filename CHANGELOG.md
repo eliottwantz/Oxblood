@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 - 2026-12-30
+
+- Click an image in a description, comment, README or release note to see it over the whole window, on black, instead of in the browser.
+- Zoom into it with a pinch, the mouse wheel, `+` and `-` or a double-click, and drag to move around. Large images show in full detail. `Esc` closes it.
+
 ## 0.3.7 - 2026-12-30
 
 - Publish a draft release you wrote, from **Releases & tags**. You choose whether it becomes the latest one.

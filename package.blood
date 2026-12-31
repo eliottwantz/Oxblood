@@ -1,7 +1,7 @@
 /// Oxblood: a native macOS app for browsing GitHub: pull requests, repositories, Actions and releases.
 Package {
     name: "oxblood"
-    version: "0.3.7"
+    version: "0.4.0"
     src: "src"
     entry: "oxblood.main.main"
     caps: [.Fs, .Process, .Env, .Stdio, .Clock, .Scheduler]
