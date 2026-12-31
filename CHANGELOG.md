@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 - 2026-12-30
+
+- See the artifacts of a pull request, such as reports from a coding agent, in their own **Artifacts** tab (`⌘4`). It's there when the pull request has some.
+- A Markdown artifact shows as a page. An HTML one runs in the app, with its code a click away. To see the code first, turn off **Preview HTML artifacts right away** in the settings. Links to GitHub in it open in the app too.
+- Choose an older version of an artifact, go to the commit it was made for, or copy its text. Links to artifacts on GitHub open in the app too.
+- A link to the files, commits or one commit of a pull request leads right there, also from another tab of the same pull request.
+- Stop the download of an update from the settings too, or with its command in `⌘K`.
+- Fixed: scrolling to another part of a pull request could leave text blank until you clicked.
+
 ## 0.4.0 - 2026-12-30
 
 - Click an image in a description, comment, README or release note to see it over the whole window, on black, instead of in the browser.
