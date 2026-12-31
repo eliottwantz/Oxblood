@@ -204,7 +204,7 @@ pub fn State.fill_picker(mut s: State) {
     for k in 0..std.num.min(ranked.len(), FILES_MAX) {
         let i = ranked[k].1
         let path = paths[i].clone()
-        out.push(Cmd { label: name_of(path), note: parent_of(path), icon: .Some(icon_of(name_of(path))), msg: if s.on_diff() { .PickFile(i) } else { code_at(name, rev, path) } })
+        out.push(Cmd { label: name_of(path), note: parent_of(path), icon: .Some(kin.icon_of(name_of(path))), msg: if s.on_diff() { .PickFile(i) } else { code_at(name, rev, path) } })
     }
     s.picker = .Some(Picker { files: move out, ..p.clone() })
 }

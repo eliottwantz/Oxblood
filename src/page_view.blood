@@ -6,9 +6,7 @@ pub const LINK: u32 = 0x8FC7E8
 pub fn icon(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, color: u32) { v.system_symbol(key, symbol, size + 3.0, size, 2, .Color { color: rgb(v, color) }) }
 
 /// A row that lights up under the pointer.
-pub fn row_style(v: ui.View<Msg>, on: bool, pad_x: f32) -> ui.Style {
-    ui.Style { pad: ui.Insets.xy(pad_x - ROW_IN, 0.0), radius: 7.0, bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.22) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.28) } else { rgb(v, RAISED) }) }
-}
+pub fn row_style(v: ui.View<Msg>, on: bool, pad_x: f32) -> ui.Style { skin(v).row_style(on, pad_x) }
 
 /// Text that works as a link inside the app.
 pub fn crumb(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u32, move to: Msg) {
@@ -163,11 +161,7 @@ pub fn doc_view(s: State, d: Doc, h: f32, log: bool, mut v: ui.View<Msg>) {
     }
 }
 
-pub fn segment(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
-    let st = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), radius: 7.0, pad: ui.Insets.xy(11.0, 5.0), bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.3) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.3) } else { rgb(v, RAISED) }), color: .Some(rgb(v, if on { TEXT } else { MUTED })) })
-    v.button_styled(key, label, st, move msg)
-    v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-}
+pub fn segment(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) { kin.segment(mut v, key, label, on, skin(v), move msg) }
 
 priv fn pulls_tab(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     let p = s.page
@@ -412,7 +406,7 @@ priv fn run_head(s: State, repo: str, r: WfRun, mut v: ui.View<Msg>) {
 
 priv fn job_list(s: State, mut v: ui.View<Msg>) {
     v.col("jobs", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)) }) }) { mut v =>
-        v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets.xy(ROW_IN, 6.0) }) { mut v =>
+        v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets.xy(kin.ROW_IN, 6.0) }) { mut v =>
             for i in 0..s.run.jobs.len() {
                 let j = s.run.jobs[i]
                 let on = j.id == s.run.job

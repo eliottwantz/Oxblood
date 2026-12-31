@@ -83,7 +83,7 @@ test "blame names the commit of each line, and a click opens it" {
     w.prefer(.Instant)
     show(mut w, s)
     // The second line's cell, right of the sidebar and the tree.
-    let (x, y) = (SIDE_W + s.tree_w() + 100.0, TOP_H + TABS_H + BAR_H + 2.0 + s.row_h() * 1.5)
+    let (x, y) = (SIDE_W + s.tree_w() + 100.0, kin.TOP_H + TABS_H + BAR_H + 2.0 + s.row_h() * 1.5)
     click(mut w, mut s, x, y)
     assert s.place == Place.Commit { repo: "o/r", oid: OID_B }
     // It stays on for the next file, which has its own.

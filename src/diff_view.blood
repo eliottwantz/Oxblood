@@ -27,18 +27,11 @@ pub fn split_path(p: str) -> (str, str) {
 const FILE_H: f32 = 44.0
 
 /// How many lines came and went.
-priv fn counts(mut v: ui.View<Msg>, adds: u64, dels: u64) {
-    if adds > 0 { say(mut v, "a", "+$adds", 12.0, ui.FACE_MEDIUM, GREEN) }
-    if dels > 0 { say(mut v, "d", "−$dels", 12.0, ui.FACE_MEDIUM, RED) }
-}
-priv fn counts_w(mut v: ui.View<Msg>, adds: u64, dels: u64) -> f32 {
-    let font = ui.Font.sized(12.0, ui.FACE_MEDIUM)
-    (if adds > 0 { v.measure_text("+$adds", font) + 9.0 } else { 0.0 }) + (if dels > 0 { v.measure_text("−$dels", font) + 9.0 } else { 0.0 })
-}
+priv fn counts(mut v: ui.View<Msg>, adds: u64, dels: u64) { kin.counts(mut v, adds, dels, skin(v)) }
 
 priv fn file_list(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
-    let quiet = v.style(ui.Style { hover_bg: .Some(rgb(v, RAISED)), bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(6.0, 6.0), radius: 7.0 })
-    let on = v.style(ui.Style { bg: .Some(rgb(v, BLOOD).with_alpha(0.22)), pad: ui.Insets.xy(6.0, 6.0), radius: 7.0 })
+    let quiet = v.style(ui.Style { pad: ui.Insets.xy(6.0, 6.0), ..skin(v).row_style(false, 0.0) })
+    let on = v.style(ui.Style { pad: ui.Insets.xy(6.0, 6.0), ..skin(v).row_style(true, 0.0) })
     v.col("files", ui.Box { w: .Fixed(FILES_W), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)) }) }) { mut v =>
         v.row("sum", ui.Box { h: .Fixed(BAR_H), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
             say(mut v, "n", s.files_said(), 12.0, ui.FACE_MEDIUM, MUTED)
@@ -58,10 +51,10 @@ priv fn file_list(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
                 v.row_ix(i, ui.Box { h: .Fixed(FILE_H), align: .Center, gap: 9.0, style: if i == s.file { on } else { quiet } }) { mut v =>
                     v.on_click(.PickFile(i))
                     v.row("m", ui.Box { w: .Fixed(10.0), justify: .Center }) { mut v => if s.files[i].viewed { say(mut v, "t", "✓", 12.0, ui.FACE_BOLD, FAINT) } else { say(mut v, "t", mark, 11.0, ui.FACE_BOLD, color) } }
-                    file_icon(s, mut v, "i", icon_of(name), 16.0)
+                    file_icon(s, mut v, "i", kin.icon_of(name), 16.0)
                     let hint = s.hint_mark(s.files[i].path)
                     let (adds, dels) = (s.files[i].additions, s.files[i].deletions)
-                    let room = FILES_W - 78.0 - counts_w(mut v, adds, dels) - (if hint is .None { 0.0 } else { 23.0 }) - (if notes == 0 { 0.0 } else { 26.0 + ("$notes").len().to_f32() * 8.0 })
+                    let room = FILES_W - 78.0 - kin.counts_w(mut v, adds, dels, 9.0) - (if hint is .None { 0.0 } else { 23.0 }) - (if notes == 0 { 0.0 } else { 26.0 + ("$notes").len().to_f32() * 8.0 })
                     v.col("p", ui.Box { gap: 1.0 }) { mut v =>
                         clipped(mut v, "name", name, room, 12.5, ui.FACE_MEDIUM, if s.files[i].viewed { FAINT } else { TEXT })
                         if !dir.is_empty() { clipped(mut v, "dir", dir, room, 11.0, ui.FACE_REGULAR, FAINT) }

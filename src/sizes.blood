@@ -9,11 +9,6 @@ pub const SIDE_MAX: f32 = 520.0
 /// What the page needs at least.
 pub const PAGE_MIN: f32 = 670.0
 pub const FILES_W: f32 = 264.0
-/// Between the page and the window's top, right and bottom, beside the sidebar.
-pub const GAP: f32 = 8.0
-/// The strip with the window's own close, minimize and zoom buttons, the page's title and what it
-/// can do; it also drags the window.
-pub const TOP_H: f32 = 52.0
 /// What's under the title of a pull request or a run, and a repository's tabs.
 pub const HEAD_H: f32 = 70.0
 pub const TABS_H: f32 = 37.0
@@ -37,7 +32,7 @@ pub fn State.side_w(s: State) -> f32 { if s.prefs.side_hidden { 0.0 } else { s.s
 pub fn State.side_fit(s: State, w: f32) -> f32 { std.num.clamp<f32>(w, SIDE_MIN, std.num.clamp<f32>(s.w - PAGE_MIN, SIDE_MIN, SIDE_MAX)) }
 
 /// What the page leaves free on the right and at the bottom: the gap. It fills the window without the sidebar.
-pub fn State.edge(s: State) -> f32 { if s.prefs.side_hidden { 0.0 } else { GAP } }
+pub fn State.edge(s: State) -> f32 { if s.prefs.side_hidden { 0.0 } else { kin.GAP } }
 pub fn State.main_w(s: State) -> f32 { s.w - s.side_w() - s.edge() }
 
 pub fn State.diff_w(s: State) -> f32 { std.num.max<f32>(s.main_w() - FILES_W, 320.0) }
@@ -45,7 +40,7 @@ pub fn State.diff_w(s: State) -> f32 { std.num.max<f32>(s.main_w() - FILES_W, 32
 pub fn State.diff_h(s: State) -> f32 {
     let dock = if s.target is .Some(_) { DOCK_H } else { 0.0 }
     let head = if s.in_commit() { TABS_H + 2.0 + s.commit_h() } else if s.in_compare() { TABS_H + 2.0 + BAR_H } else { HEAD_H }
-    std.num.max<f32>(s.h - s.edge() - TOP_H - head - BAR_H - dock - s.find_h(), 60.0)
+    std.num.max<f32>(s.h - s.edge() - kin.TOP_H - head - BAR_H - dock - s.find_h(), 60.0)
 }
 
 /// The height of a line of code and the advance of its font, at the size you chose.

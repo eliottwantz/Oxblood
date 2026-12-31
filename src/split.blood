@@ -7,14 +7,11 @@ pub const NO_LINE: u64 = 0xFFFF_FFFF
 pub const RIGHT_HALF: u64 = 0x1_0000_0000
 /// The number and sign before the text of a half.
 pub const HALF_GUTTER: f32 = 60.0
-/// Between the halves, where ribbons lead from what was to what became of it, and the map of the file at the right.
-pub const RIBBON_W: f32 = 54.0
-const MAP_W: f32 = 16.0
 /// Narrower than this, two columns have no room for code.
 const SPLIT_MIN: f32 = 620.0
 
 pub fn State.is_split(s: State) -> bool { s.prefs.split && s.diff_w() >= SPLIT_MIN }
-pub fn State.half_w(s: State) -> f32 { (s.diff_w() - RIBBON_W - MAP_W) / 2.0 }
+pub fn State.half_w(s: State) -> f32 { (s.diff_w() - kin.RIBBON_W - kin.MAP_W) / 2.0 }
 
 /// The line that `row` shows, in the half it names.
 pub fn State.line_of(s: State, row: u64) -> Option<u64> {
@@ -30,7 +27,7 @@ pub fn State.line_of(s: State, row: u64) -> Option<u64> {
 /// The diff's row at a point of the list, and in two columns which half of it.
 pub fn State.spot_at(s: State, x: f32, y: f32) -> Option<u64> {
     let r = s.row_at(y) ?? return .None
-    .Some(if s.rows[r] is .Pair { .. } && x >= s.half_w() + RIBBON_W / 2.0 { r + RIGHT_HALF } else { r })
+    .Some(if s.rows[r] is .Pair { .. } && x >= s.half_w() + kin.RIBBON_W / 2.0 { r + RIGHT_HALF } else { r })
 }
 
 /// Which lines go beside each other, in order: unchanged ones with themselves, and the removed ones of
@@ -229,12 +226,7 @@ pub fn signed_ink(r: Run) -> Print { if r.sign == 'h' { Print { size: 11.5, face
 
 /// A button that stays lit while what it does is on. `label` is also its command's.
 pub fn lit_button(mut v: ui.View<Msg>, key: str, symbol: str, label: str, on: bool, move msg: Msg) {
-    let st = v.style(ui.Style { radius: 6.0, bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.3) } else { ui.Color.clear() }), hover_bg: .Some(if on { rgb(v, BLOOD).with_alpha(0.36) } else { rgb(v, RAISED) }) })
-    v.row(key, ui.Box { w: .Fixed(28.0), h: .Fixed(26.0), align: .Center, justify: .Center, style: st }) { mut v =>
-        v.on_click(move msg)
-        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, label)
-        v.system_symbol("s", symbol, 20.0, 13.5, 2, .Color { color: rgb(v, if on { TEXT } else { MUTED }) })
-    }
+    kin.tool(mut v, key, symbol, label, kin.Tool { lit: .Some(on) }, skin(v), move msg)
     tip(mut v, label, label)
 }
 
@@ -269,67 +261,27 @@ priv fn Edited.inks(e: Edited) -> (u32, u32) { if e.gone == 0 { (ADDED, 0x4CB583
 /// The part of an edit's ribbon that's in one of its rows.
 priv fn ribbon_part(e: Edited, r: u64, h: f32, mut v: ui.View<Msg>) {
     let up = (r - e.from).to_f32() * h
-    let (a, b) = (e.gone.to_f32() * h - up, e.come.to_f32() * h - up)
+    // Edges are a point thick, and this keeps them inside the rows.
+    let (a, b) = (e.gone.to_f32() * h - up - 0.5, e.come.to_f32() * h - up - 0.5)
     let (fill, edge) = e.inks()
-    let inks = (rgb(v, fill), rgb(v, edge))
-    v.row("m", ui.Box { w: .Fixed(RIBBON_W), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) }) { mut v => v.canvas_static("r", ui.Size { w: RIBBON_W, h }) { mut c => ribbon(mut c, -up, a, b, h, inks) } }
-}
-
-/// Fills what's between two stretches that start at the same height, along a curve from one end to the other.
-/// Only what's in a row of height `h` is drawn.
-priv fn ribbon(mut c: ui.canvas.Ctx, top: f32, a: f32, b: f32, h: f32, inks: (ui.Color, ui.Color)) {
-    let w = RIBBON_W
-    let t: f32 = 0.0
-    // Upright strokes that overlap a little, so that nothing shows between them.
-    for i in 0..w.to_u64() + 1 {
-        let x = i.to_f32()
-        // How far along the curve this column is: its x is 1.5t(1-t)^2 + 1.5t^2(1-t) + t^3.
-        for _k in 0..6 {
-            let at = 1.5 * t * (1.0 - t) + t * t * t - x / w
-            t = std.num.clamp<f32>(t - at / (1.5 - 3.0 * t + 3.0 * t * t), 0.0, 1.0)
-        }
-        let (y0, y1) = (std.num.max<f32>(top, 0.0), std.num.min<f32>(a + (b - a) * t * t * (3.0 - 2.0 * t), h))
-        if y1 > y0 { c.line(ui.canvas.Pt.new(x, y0), ui.canvas.Pt.new(x, y1), ui.canvas.StrokeStyle { width: 1.6, ink: inks.0 }) }
-    }
-    let st = ui.canvas.StrokeStyle { width: 1.0, ink: inks.1 }
-    if top >= 0.0 { c.line(ui.canvas.Pt.new(0.0, 0.5), ui.canvas.Pt.new(w, 0.5), st) }
-    if std.num.max<f32>(a, b) >= 0.0 && std.num.min<f32>(a, b) <= h { c.cubic_bezier(ui.canvas.Pt.new(0.0, a - 0.5), ui.canvas.Pt.new(w * 0.5, a - 0.5), ui.canvas.Pt.new(w * 0.5, b - 0.5), ui.canvas.Pt.new(w, b - 0.5), st) }
+    let ink = kin.Ribbon { fill: rgb(v, fill), edge: rgb(v, edge) }
+    v.row("m", ui.Box { w: .Fixed(kin.RIBBON_W), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) }) { mut v => v.canvas_static("r", ui.Size { w: kin.RIBBON_W, h }) { mut c => kin.ribbon(mut c, (0.5 - up, a), (0.5 - up, b), h, ink) } }
 }
 
 /// The whole file in a narrow strip: where its edits are, and which part is shown.
 pub fn diff_map(s: State, mut v: ui.View<Msg>) {
-    let h = s.diff_h()
+    let marks: Vec<kin.Mark> = []
     let total: f32 = 0.0
-    for x in s.heights { total += x }
-    let all = std.num.max<f32>(total, h)
-    v.stack("map", ui.Box { w: .Fixed(MAP_W), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(rgb(v, SIDE)), clip_children: true }) }) { mut v =>
-        v.col("seen", ui.Box { h: .Fixed(h) }) { mut v =>
-            v.spacer("s", .Fill, .Fixed(ui.engine.points(s.list.offset()) / all * h))
-            if total > h { v.rect("r", ui.Box { h: .Fixed(std.num.max<f32>(h * h / all, 24.0)), style: v.style(ui.Style { bg: .Some(rgb(v, SHINE).with_alpha(0.03)) }) }) }
-        }
-        v.col("marks", ui.Box { h: .Fixed(h) }) { mut v =>
-            let (top, drawn): (f32, f32) = (0.0, 0.0)
-            let r: u64 = 0
-            while r < s.rows.len() {
-                if !is_edit(s.rows[r]) { top += s.heights[r]; r += 1; continue }
-                let e = s.edit_from(r)
-                let tall: f32 = 0.0
-                for k in r..e.to { tall += s.heights[k] }
-                let y = std.f32.ceil(top / all * h)
-                top += tall
-                r = e.to
-                // Marks that would touch are one.
-                if y < drawn + 1.0 && drawn > 0.0 { continue }
-                if y > h - 3.0 { break }
-                v.spacer("s${e.from}", .Fill, .Fixed(y - drawn))
-                let size = std.f32.ceil(std.num.max<f32>(tall / all * h, 3.0))
-                let ink = if e.gone == 0 { GREEN } else if e.come == 0 { RED } else { AMBER }
-                v.row("m${e.from}", ui.Box { h: .Fixed(size), pad: ui.Insets.xy(4.0, 0.0) }) { mut v => v.rect("r", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, ink)), radius: 1.5 }) }) }
-                drawn = y + size
-            }
-        }
-        v.on_input { move ev => match ev.kind { .Down { button: .Left, .. } => .Send(.DiffTo(ev.y / h)), _ => .Pass } }
+    let r: u64 = 0
+    while r < s.rows.len() {
+        if !is_edit(s.rows[r]) { total += s.heights[r]; r += 1; continue }
+        let e = s.edit_from(r)
+        let top = total
+        for k in r..e.to { total += s.heights[k] }
+        r = e.to
+        marks.push(kin.Mark { top, tall: total - top, ink: rgb(v, if e.gone == 0 { GREEN } else if e.come == 0 { RED } else { AMBER }) })
     }
+    kin.map(mut v, "map", kin.Span { total, at: ui.engine.points(s.list.offset()), h: s.diff_h() }, marks, skin(v)) { y => .DiffTo(y) }
 }
 
 /// Scrolls the diff so that what's this far down the file is in the middle.
@@ -364,7 +316,7 @@ pub fn pair_row(s: State, r: u64, row: Row, edit: Option<Edited>, g: Grid, mut v
     let .Pair { left, lf, lt, right, rf, rt, first } = row else { return }
     v.row_ix(r, ui.Box { h: .Fixed(g.h) }) { mut v =>
         half(s, Half { line: left, from: lf, to: lt, first, right: false }, s.hover == .Some(r), g, mut v)
-        if edit is .Some(e) { ribbon_part(e, r, g.h, mut v) } else { v.spacer("m", .Fixed(RIBBON_W), .Fill) }
+        if edit is .Some(e) { ribbon_part(e, r, g.h, mut v) } else { v.spacer("m", .Fixed(kin.RIBBON_W), .Fill) }
         half(s, Half { line: right, from: rf, to: rt, first, right: true }, s.hover == .Some(r + RIGHT_HALF), g, mut v)
     }
 }

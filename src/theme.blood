@@ -74,3 +74,15 @@ pub fn light_of(c: u32) -> u32 {
         _ => c
     }
 }
+
+/// The same colors, for the pieces that Ukemi has too.
+pub fn skin(v: ui.View<Msg>) -> kin.Theme {
+    let blood = rgb(v, BLOOD)
+    kin.Theme {
+        is_light: in_light(v), side: rgb(v, SIDE), page: rgb(v, BG), panel: rgb(v, PANEL), field: rgb(v, FIELD)
+        raised: rgb(v, RAISED), hover: rgb(v, 0x2D2832), pressed: rgb(v, 0x38313E), line: rgb(v, LINE), rim: rgb(v, 0x3A3440)
+        text: rgb(v, TEXT), muted: rgb(v, MUTED), faint: rgb(v, FAINT)
+        accent: blood, accent_hover: rgb(v, 0xDB2E49), accent_pressed: rgb(v, 0xA81830), picked: blood.with_alpha(0.22), picked_hover: blood.with_alpha(0.28)
+        off: rgb(v, 0x3A3440), box_edge: rgb(v, 0x5A5061), hint: rgb(v, 0x2D2832), hint_rim: rgb(v, 0x4A4150), good: rgb(v, GREEN), bad: rgb(v, RED)
+    }
+}

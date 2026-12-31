@@ -78,7 +78,7 @@ priv fn RepoPage.add_rows(p: RepoPage, dir: str, deep: u64, mut out: Vec<TreeRow
         let end = if e.is_dir() { p.chain_end(e.path) } else { e.path.clone() }
         let name = if dir.is_empty() { end.clone() } else { end[dir.len() + 1..].clone() }
         let open = e.is_dir() && p.files.open.contains(end)
-        let icon = if e.is_dir() { if open { 2 } else { 1 } } else { icon_of(name) }
+        let icon = if e.is_dir() { if open { 2 } else { 1 } } else { kin.icon_of(name) }
         out.push(TreeRow { path: end.clone(), name: move name, from: e.path.clone(), deep, is_dir: e.is_dir(), open, icon, size: if e.is_dir() { .None } else { e.size } })
         if open { p.add_rows(end, deep + 1, mut out) }
     }

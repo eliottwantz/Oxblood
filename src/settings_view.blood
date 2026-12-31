@@ -3,38 +3,17 @@ namespace oxblood
 
 const SET_W: f32 = 720.0
 
-pub fn group(mut v: ui.View<Msg>, key: str, title: str, body: |mut ui.View<Msg>| -> ()) {
-    v.col(key, ui.Box { gap: 8.0 }) { mut v =>
-        say(mut v, "h", title, 13.0, ui.FACE_SEMIBOLD, MUTED)
-        v.describe_heading()
-        v.col("card", ui.Box { style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), radius: 10.0, pad: ui.Insets.xy(16.0, 4.0) }) }) { mut v => body(mut v) }
-    }
-}
+pub fn group(mut v: ui.View<Msg>, key: str, title: str, body: |mut ui.View<Msg>| -> ()) { kin.group(mut v, key, title, skin(v), body) }
 
 /// A setting: its name, what it does, and its control on the right.
-priv fn setting(mut v: ui.View<Msg>, key: str, title: str, about: str, control: |mut ui.View<Msg>| -> ()) {
-    v.row(key, ui.Box { gap: 16.0, align: .Center, pad: ui.Insets.xy(0.0, 10.0) }) { mut v =>
-        v.col("t", ui.Box { gap: 3.0 }) { mut v =>
-            say(mut v, "t", title, 13.0, ui.FACE_MEDIUM, TEXT)
-            if !about.is_empty() { para(mut v, "d", about, 11.5, ui.FACE_REGULAR, FAINT) }
-        }
-        control(mut v)
-    }
-}
+priv fn setting(mut v: ui.View<Msg>, key: str, title: str, about: str, control: |mut ui.View<Msg>| -> ()) { kin.setting(mut v, key, title, about, skin(v), control) }
 
 /// An on-off switch.
-priv fn toggle(mut v: ui.View<Msg>, label: str, on: bool, move msg: Msg) {
-    let st = v.style(ui.Style { corners: .Capsule, bg: .Some(rgb(v, if on { BLOOD } else { 0x3A3440 })), pad: ui.Insets.all(2.0) })
-    v.row("sw", ui.Box { w: .Fixed(36.0), h: .Fixed(20.0), align: .Center, justify: if on { .End } else { .Start }, style: st }) { mut v =>
-        v.on_click(move msg)
-        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, label)
-        v.rect("k", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: v.style(ui.Style { bg: .Some(rgb(v, 0xFFFFFF)), corners: .Circle }) })
-    }
-}
+priv fn toggle(mut v: ui.View<Msg>, label: str, on: bool, move msg: Msg) { kin.switch(mut v, "sw", label, on, skin(v), move msg) }
 
 /// One of a few choices, side by side.
 priv fn choices(mut v: ui.View<Msg>, all: Vec<(str, bool, Msg)>) {
-    v.row("pick", ui.Box { w: .Hug, gap: 2.0, style: v.style(ui.Style { radius: 9.0, bg: .Some(rgb(v, BG)), pad: ui.Insets.all(2.0) }) }) { mut v =>
+    kin.segments(mut v, "pick", skin(v)) { mut v =>
         for x in all { segment(mut v, x.0, x.0, x.1, x.2.clone()) }
     }
 }
@@ -51,7 +30,7 @@ priv fn arrange_list(s: State, key: str, title: str, group: Group, mut v: ui.Vie
                 v.row("on", ui.Box { gap: 9.0, align: .Center, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) }) { mut v =>
                     if free { v.on_click(.Pref(.Show { group, id: x.id.clone(), on: !x.on })) }
                     v.describe((if x.on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }) | (if free { 0 } else { ui.DISABLED }), "")
-                    check_box(mut v, "k", x.on)
+                    kin.tick(mut v, "k", x.on, skin(v))
                     say(mut v, "t", slot_title(x.id), 13.0, ui.FACE_REGULAR, if x.on { TEXT } else { FAINT })
                 }
                 symbol_button(mut v, "up", "chevron.up", "Move ${slot_title(x.id)} up", i > 0, .Pref(.Move { group, id: x.id.clone(), up: true }))

@@ -84,7 +84,7 @@ test "the mouse selects in a description all over the page, and its links still 
     // Look for the description, from under the tabs.
     let found: f32 = 0.0
     let x = s.side_w() + 240.0
-    let y = TOP_H + 80.0
+    let y = kin.TOP_H + 80.0
     while y < s.h && found == 0.0 {
         w.input_with(mut s, .Down { x, y }, draw, on_marks)
         if s.mark is .Some(m) { if m.text.starts_with("Read") { found = y } }

@@ -204,8 +204,8 @@ test "a file's links lead to other files, and only the web leaves the app" {
 }
 
 test "a file's icon goes by its whole name, then its longest ending" {
-    assert icon_of("Dockerfile") != 0 && icon_of("x.test.ts") != icon_of("x.ts") && icon_of("A.RS") == icon_of("b.rs") && icon_of("what.ever") == 0
-    for x in ICONS { let p = svg.render(std.bytes.of_str(x), 32, 32)?; let any = false; for b in p.pixels { if b != 0 { any = true } }; assert any && p.width == 32 }
+    assert kin.icon_of("Dockerfile") != 0 && kin.icon_of("x.test.ts") != kin.icon_of("x.ts") && kin.icon_of("A.RS") == kin.icon_of("b.rs") && kin.icon_of("what.ever") == 0
+    for x in kin.ICONS { let p = svg.render(std.bytes.of_str(x), 32, 32)?; let any = false; for b in p.pixels { if b != 0 { any = true } }; assert any && p.width == 32 }
 }
 
 test "what you type finds file names before folders" {

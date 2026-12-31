@@ -99,7 +99,7 @@ test "clicks open a commit, its code and its files" {
     let w = ui.Scene.open<Msg>(4096, s.w, s.h)
     w.prefer(.Instant)
     show(mut w, s)
-    let y = TOP_H + TABS_H + 1.0 + BAR_H + 1.0 + 34.0 + 26.0
+    let y = kin.TOP_H + TABS_H + 1.0 + BAR_H + 1.0 + 34.0 + 26.0
     click(mut w, mut s, SIDE_W + 200.0, y)
     assert s.place == Place.Commit { repo: "o/r", oid: OID_A }
     send(mut s, [.Back])
@@ -111,7 +111,7 @@ test "clicks open a commit, its code and its files" {
     reply(mut s, .CommitInfo, COMMIT_OUT)
     reply(mut s, .CommitFiles, CHANGED_OUT)
     show(mut w, s)
-    let top = TOP_H + TABS_H + 2.0 + s.commit_h()
+    let top = kin.TOP_H + TABS_H + 2.0 + s.commit_h()
     click(mut w, mut s, SIDE_W + 100.0, top + BAR_H + 44.0 + 22.0)
     assert s.file == 1
     // Lines can't be commented on here.

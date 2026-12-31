@@ -425,7 +425,7 @@ pub fn main() -> u8 {
                     let ids: Vec<ui.ImageId> = []
                     let _ = r.with_window(ui.app.MAIN) { mut w =>
                         let _ = w.font(oxblood.FACE_SLANT, oxblood.SLANT_FONT, 0)
-                        for x in oxblood.ICONS {
+                        for x in kin.ICONS {
                             let id = ui.ImageId.none()
                             // Twice the 16 points they're drawn at, for sharp screens.
                             if (try svg.render(std.bytes.of_str(x), 32, 32)) is .Ok(p) { id = w.upload_image(p.pixels, p.width, p.height) }

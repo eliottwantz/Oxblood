@@ -158,5 +158,5 @@ test "the tab is drawn in each of its shapes" {
     let _ = settle(mut w, s, mut seen)
     // The page has the room right of the list, down to the window's edge.
     let r = w.rect_of(web_id()) ?? { assert false; return }
-    assert r.x == s.side_w() + FILES_W + GAP && r.x + r.w == s.w - s.edge() - GAP && r.y + r.h == s.h - s.edge() - GAP
+    assert r.x == s.side_w() + FILES_W + kin.GAP && r.x + r.w == s.w - s.edge() - kin.GAP && r.y + r.h == s.h - s.edge() - kin.GAP
 }

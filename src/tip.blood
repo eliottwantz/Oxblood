@@ -6,7 +6,6 @@ pub const TIP_WAIT_MS: i64 = 500
 const TIP_WARM_NS: u64 = 400_000_000
 /// A press hides the label until the pointer leaves, or rests this long and moves again.
 const TIP_HUSH_NS: u64 = 1_000_000_000
-const TIP_H: f32 = 26.0
 
 /// The label for the button under the pointer. `cmd` is the command whose shortcut it shows.
 pub struct Tip {
@@ -77,20 +76,7 @@ pub fn tip_view(s: State, mut v: ui.View<Msg>) {
     let .Some(t) = s.tip else { return }
     if !t.shown || t.hushed || s.is_covered() { return }
     let keys = s.tip_keys(t)
-    let w = v.measure_text(t.text, ui.Font.sized(12.0, ui.FACE_MEDIUM)) + 20.0
-    if !keys.is_empty() { w += v.measure_text(keys, ui.Font.sized(12.0, ui.FACE_REGULAR)) + 10.0 }
-    let x = std.num.max<f32>(8.0, std.num.min<f32>(t.rect.x + (t.rect.w - w) / 2.0, s.w - w - 8.0))
-    let under = t.rect.y + t.rect.h + 6.0
-    let y = if under + TIP_H + 6.0 > s.h { t.rect.y - TIP_H - 6.0 } else { under }
-    v.col("tip", ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-        let look = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(rgb(v, 0x2D2832)), border_w: 1.0, border: .Some(rgb(v, 0x4A4150)), radius: 6.0, pad: ui.Insets.xy(9.0, 0.0), shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.4 })
-        v.row("t", ui.Box { w: .Hug, h: .Fixed(TIP_H), gap: 10.0, align: .Center, style: look }) { mut v =>
-            say(mut v, "t", t.text, 12.0, ui.FACE_MEDIUM, TEXT)
-            if !keys.is_empty() { say(mut v, "k", keys, 12.0, ui.FACE_REGULAR, MUTED) }
-        }
-        // The button already says this to screen readers.
-        v.decorative()
-    }
+    kin.hint(mut v, t.text, keys, t.rect, ui.Size { w: s.w, h: s.h }, skin(v))
 }
 
 /// The open page is being read from GitHub, because you opened it or asked again.

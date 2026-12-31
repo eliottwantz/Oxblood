@@ -75,7 +75,7 @@ pub fn State.zoom_pic(s: State) -> (Pic, bool) {
 pub fn State.zoom_fit(s: State) -> (f32, f32) {
     let (p, more) = s.zoom_pic()
     if p.w <= 0.0 || p.h <= 0.0 { return (0.0, 0.0) }
-    let k = std.num.min<f32>((s.w - 2.0 * ZOOM_PAD) / p.w, (s.h - 2.0 * TOP_H) / p.h)
+    let k = std.num.min<f32>((s.w - 2.0 * ZOOM_PAD) / p.w, (s.h - 2.0 * kin.TOP_H) / p.h)
     // The copy that's coming is larger than this one.
     if !more { k = std.num.min<f32>(k, 1.0) }
     (std.num.max<f32>(p.w * k, 1.0), std.num.max<f32>(p.h * k, 1.0))
@@ -215,7 +215,7 @@ pub fn zoom_view(s: State, z: Zoom, mut v: ui.View<Msg>) {
                 _ => .Pass
             }
         }
-        v.row("bar", ui.Box { h: .Fixed(TOP_H), align: .Center, justify: .End, pad: ui.Insets { right: 10.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        v.row("bar", ui.Box { h: .Fixed(kin.TOP_H), align: .Center, justify: .End, pad: ui.Insets { right: 10.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
             let look = v.style(ui.Style { overlay: true, radius: 10.0, bg: .Some(ui.Color.from_rgb(0x1E1A22, 1.0)), pad: ui.Insets.xy(3.0, 2.0) })
             v.row("tools", ui.Box { w: .Hug, gap: 2.0, align: .Center, style: look }) { mut v =>
                 zoom_button(mut v, "out", "minus.magnifyingglass", "Zoom out", .Zoom(.By { times: 1.0 / ZOOM_STEP, at: .None }))

@@ -24,7 +24,7 @@ priv fn press(mut w: ui.Scene<Msg>, mut s: State, ch: u32) {
     show(mut w, s)
 }
 
-const FILE_ROWS_Y: f32 = TOP_H + HEAD_H + 1.0 + BAR_H + 1.0
+const FILE_ROWS_Y: f32 = kin.TOP_H + HEAD_H + 1.0 + BAR_H + 1.0
 
 test "clicks and keys reach the file list, the diff and the stack" {
     let s = opened("them")
@@ -42,7 +42,7 @@ test "clicks and keys reach the file list, the diff and the stack" {
     assert s.file == 0
 
     // The diff's fourth row (+TWO) opens the comment box, which then keeps typed letters.
-    click(mut w, mut s, SIDE_W + FILES_W + 200.0, TOP_H + HEAD_H + 1.0 + BAR_H + 28.0 + ROW_H * 2.5)
+    click(mut w, mut s, SIDE_W + FILES_W + 200.0, kin.TOP_H + HEAD_H + 1.0 + BAR_H + 28.0 + ROW_H * 2.5)
     assert s.target == .Some(.New { path: "a.txt", side: .Right, line: 2, start: 0 })
     w.input_with(mut s, .Commit { text: "j" }, draw, on)
     assert s.box.text == "j" && s.file == 0
@@ -59,7 +59,7 @@ test "clicking a pull request in the sidebar opens it" {
     let w = ui.Scene.open<Msg>(4096, s.w, s.h)
     w.prefer(.Instant)
     show(mut w, s)
-    click(mut w, mut s, 40.0, TOP_H + 46.0 + 28.0 + 16.0)
+    click(mut w, mut s, 40.0, kin.TOP_H + 46.0 + 28.0 + 16.0)
     assert s.pr == .Some(PrRef { repo: "o/r", number: 3 })
 }
 
@@ -70,7 +70,7 @@ test "the state pill opens a menu that changes the status or goes away" {
     let w = ui.Scene.open<Msg>(4096, s.w, s.h)
     w.prefer(.Instant)
     show(mut w, s)
-    let (x, y) = (SIDE_W + 34.0, TOP_H + 4.0 + 14.0)
+    let (x, y) = (SIDE_W + 34.0, kin.TOP_H + 4.0 + 14.0)
     click(mut w, mut s, x, y)
     assert s.status_open
     // A click elsewhere closes it, and reaches nothing under it.
@@ -156,7 +156,7 @@ test "the wheel still scrolls lists whose rows have menus" {
     w.input_with(mut s, .Wheel { x: 40.0, y: 300.0, dy: 400.0 }, draw, on)
     show(mut w, s)
     // The first row's place now holds a later one.
-    click(mut w, mut s, 40.0, TOP_H + 46.0 + 28.0 + 16.0)
+    click(mut w, mut s, 40.0, kin.TOP_H + 46.0 + 28.0 + 16.0)
     let pr = s.pr ?? PrRef { repo: "", number: 0 }
     assert pr.number > 103
 }
@@ -170,17 +170,17 @@ test "⌘B hides the sidebar and gives the page its room, even while you write a
     let (wide, cols) = (s.diff_w(), s.code_cols())
     w.input_with(mut s, .Key { key: .Char { ch: 'b' }, mods: ui.Mods { cmd: true } }, draw, on)
     show(mut w, s)
-    assert s.prefs.side_hidden && s.save_prefs && s.diff_w() == wide + SIDE_W + GAP && s.code_cols() > cols
+    assert s.prefs.side_hidden && s.save_prefs && s.diff_w() == wide + SIDE_W + kin.GAP && s.code_cols() > cols
 
     // What's drawn moved with it: the diff's fourth row opens the comment box.
-    click(mut w, mut s, FILES_W + 200.0, TOP_H + HEAD_H + 1.0 + BAR_H + 28.0 + ROW_H * 2.5)
+    click(mut w, mut s, FILES_W + 200.0, kin.TOP_H + HEAD_H + 1.0 + BAR_H + 28.0 + ROW_H * 2.5)
     assert s.target == .Some(.New { path: "a.txt", side: .Right, line: 2, start: 0 })
     w.input_with(mut s, .Key { key: .Char { ch: 'b' }, mods: ui.Mods { cmd: true } }, draw, on)
     show(mut w, s)
     assert !s.prefs.side_hidden && s.box.text == "" && !(s.target is .None)
 
     // The title bar's button does the same, and searching brings the sidebar back.
-    click(mut w, mut s, 91.0, TOP_H / 2.0)
+    click(mut w, mut s, 91.0, kin.TOP_H / 2.0)
     assert s.prefs.side_hidden
     go(mut s, [.FindPr])
     assert !s.prefs.side_hidden
@@ -192,7 +192,7 @@ test "the tree has the page until a file opens beside it, and its key hides it t
     let w = ui.Scene.open<Msg>(4096, s.w, s.h)
     w.prefer(.Instant)
     show(mut w, s)
-    let top = TOP_H + TABS_H + 1.0 + BAR_H + 1.0
+    let top = kin.TOP_H + TABS_H + 1.0 + BAR_H + 1.0
     let y = top + LAST_H + 1.0 + WIDE_ROW_H / 2.0
     // A folder opens in place, wherever its row is clicked.
     click(mut w, mut s, s.w - 200.0, y)
@@ -252,7 +252,7 @@ test "a button says what it does once the pointer rests on it, and not after a c
     let w = ui.Scene.open<Msg>(4096, s.w, s.h)
     w.prefer(.Instant)
     show(mut w, s)
-    let (home, y) = (LIGHTS_W + 28.0 + 14.0, TOP_H / 2.0)
+    let (home, y) = (LIGHTS_W + 28.0 + 14.0, kin.TOP_H / 2.0)
     w.input_with(mut s, .Move { x: home, y }, draw, on)
     assert s.tip is .Some(t) && t.text == "All repositories" && !t.shown && s.tip_keys(t) == "⌘0"
     let seq = s.tip_seq
@@ -284,7 +284,7 @@ test "the refresh button turns while the sidebar refreshes, and the page's mark 
     let w = ui.Scene.open<Msg>(4096, s.w, s.h)
     w.prefer(.Instant)
     show(mut w, s)
-    w.input_with(mut s, .Move { x: SIDE_W - 53.0, y: TOP_H / 2.0 }, draw, on)
+    w.input_with(mut s, .Move { x: SIDE_W - 53.0, y: kin.TOP_H / 2.0 }, draw, on)
     assert s.tip is .Some(t) && t.text == "Refreshing the sidebar…"
     go(mut s, [.Reload])
     assert s.page_busy()
@@ -301,12 +301,12 @@ test "the house in the title bar goes to all repositories in one click" {
     w.prefer(.Instant)
     show(mut w, s)
     // It's the second button, after the sidebar's.
-    click(mut w, mut s, LIGHTS_W + 28.0 + 14.0, TOP_H / 2.0)
+    click(mut w, mut s, LIGHTS_W + 28.0 + 14.0, kin.TOP_H / 2.0)
     assert s.here() == Place.Home && s.pr is .None
     // Home is a move like any other, so Back returns to the pull request.
     let n = s.back.len()
     show(mut w, s)
-    click(mut w, mut s, LIGHTS_W + 28.0 + 14.0, TOP_H / 2.0)
+    click(mut w, mut s, LIGHTS_W + 28.0 + 14.0, kin.TOP_H / 2.0)
     assert s.back.len() == n
     go(mut s, [.Back])
     assert s.pr is .Some(_)
@@ -320,7 +320,7 @@ test "a number in a description opens that pull request" {
     show(mut w, s)
     // The card is centered, and its text starts under the line that says who opened it.
     let x = SIDE_W + (s.w - SIDE_W - 860.0) / 2.0 + 16.0
-    let y = TOP_H + HEAD_H + 20.0 + 14.0 + 20.0 + 10.0 + 8.0
+    let y = kin.TOP_H + HEAD_H + 20.0 + 14.0 + 20.0 + 10.0 + 8.0
     click(mut w, mut s, x + 20.0, y)
     assert s.pr == .Some(PrRef { repo: "o/r", number: 9999999 }) && s.guess
 }
@@ -334,7 +334,7 @@ test "clicks reach a repository's tabs and its list of releases and tags" {
     for i in 0..60 {
         send(mut s, [.Go(repo_place("o/r", .Overview))])
         show(mut w, s)
-        click(mut w, mut s, SIDE_W + 20.0 + 10.0 * i.to_f32(), TOP_H + 18.0)
+        click(mut w, mut s, SIDE_W + 20.0 + 10.0 * i.to_f32(), kin.TOP_H + 18.0)
         if s.place is .Repo { tab, .. } && !seen.contains(tab) { seen.push(tab) }
     }
     assert seen == [RepoTab.Overview, RepoTab.Code, RepoTab.Commits, RepoTab.Pulls, RepoTab.Actions, RepoTab.Releases]
@@ -344,7 +344,7 @@ test "clicks reach a repository's tabs and its list of releases and tags" {
     reply(mut s, .Tags, "{\"data\":{\"repo\":{\"tags\":{\"page\":{},\"nodes\":[{\"name\":\"nightly\",\"target\":{\"oid\":\"bbb\",\"at\":\"2024-01-01T00:00:00Z\"}}]}}}}")
     show(mut w, s)
     // The release takes 48 points, and the plain tag is under it.
-    click(mut w, mut s, SIDE_W + 60.0, TOP_H + TABS_H + 1.0 + 48.0 + 17.0)
+    click(mut w, mut s, SIDE_W + 60.0, kin.TOP_H + TABS_H + 1.0 + 48.0 + 17.0)
     assert s.place == Place.Repo { name: "o/r", tab: .Releases, rev: "", path: "nightly" }
 }
 
@@ -384,7 +384,7 @@ test "the filter of a repository's pull requests takes typing, and Return lists 
     w.prefer(.Instant)
     show(mut w, s)
     let n = asked(s, .Pulls)
-    click(mut w, mut s, s.w - 270.0, TOP_H + TABS_H + BAR_H / 2.0)
+    click(mut w, mut s, s.w - 270.0, kin.TOP_H + TABS_H + BAR_H / 2.0)
     w.input_with(mut s, .Commit { text: "crash" }, draw, on)
     show(mut w, s)
     assert s.page.sift_text == "crash" && asked(s, .Pulls) == n
@@ -399,6 +399,6 @@ test "the arrow on a hunk's header asks for the lines above it" {
     let w = ui.Scene.open<Msg>(4096, s.w, s.h)
     w.prefer(.Instant)
     show(mut w, s)
-    click(mut w, mut s, SIDE_W + FILES_W + 25.0, TOP_H + HEAD_H + 1.0 + BAR_H + 14.0)
+    click(mut w, mut s, SIDE_W + FILES_W + 25.0, kin.TOP_H + HEAD_H + 1.0 + BAR_H + 14.0)
     assert asked(s, .Whole) == 1 && s.target is .None
 }

@@ -65,7 +65,7 @@ test "the Publish button opens its menu, and nothing is sent until you pick" {
     show(mut w, s)
     // Along the title's row, right to left.
     let x = s.w - 20.0
-    while s.menu is .None && x > SIDE_W + FILES_W { click(mut w, mut s, x, TOP_H + TABS_H + 34.0); x -= 12.0 }
+    while s.menu is .None && x > SIDE_W + FILES_W { click(mut w, mut s, x, kin.TOP_H + TABS_H + 34.0); x -= 12.0 }
     assert s.menu is .Some(m) && m.items.len() == 2 && m.items[0].label == "Publish as the latest release" && asked(s, .Publish) == 0
     send(mut s, [.RunMenu(.Some(0))])
 }

@@ -124,7 +124,7 @@ pub fn names_view(s: State, mut v: ui.View<Msg>) {
     let .Some((x, y)) = s.caret_at() else { return }
     let h = all.len().to_f32() * NAME_ROW_H + 10.0
     // Above the line, as the box is mostly at the window's foot.
-    let top = if y - h - 6.0 > TOP_H { y - h - 6.0 } else { y + 24.0 }
+    let top = if y - h - 6.0 > kin.TOP_H { y - h - 6.0 } else { y + 24.0 }
     let left = std.num.max<f32>(8.0, std.num.min<f32>(x - 14.0, s.w - NAMES_W - 8.0))
     v.col("names", ui.Box { h: .Fill, pad: ui.Insets { left, top }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
         let look = v.style(ui.Style { overlay: true, bg: .Some(rgb(v, 0x1E1A22)), border_w: 1.0, border: .Some(rgb(v, 0x3A3440)), radius: 9.0, pad: ui.Insets.all(5.0), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.4 })

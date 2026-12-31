@@ -59,7 +59,7 @@ pub fn State.take_dig(mut s: State, a: Answer) {
         // Only its name has it.
         if had.is_empty() { had.push("") }
         for line in had {
-            s.dug.hits.push(Cmd { label: if line.is_empty() { name_of(x.path) } else { line.clone() }, note: short_path(x.path), icon: .Some(icon_of(name_of(x.path))), msg: .LeapTo { path: x.path.clone(), line: line.clone() } })
+            s.dug.hits.push(Cmd { label: if line.is_empty() { name_of(x.path) } else { line.clone() }, note: short_path(x.path), icon: .Some(kin.icon_of(name_of(x.path))), msg: .LeapTo { path: x.path.clone(), line: line.clone() } })
         }
     }
 }

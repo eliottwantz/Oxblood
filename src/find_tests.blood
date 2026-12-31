@@ -96,7 +96,7 @@ test "the mouse selects code in the window, and the numbers still pick lines" {
     let w = ui.Scene.open<Msg>(4096, s.w, s.h)
     w.prefer(.Instant)
     show(mut w, s)
-    let (x, y) = (SIDE_W + FILES_W + GUTTER_W, TOP_H + HEAD_H + 1.0 + BAR_H + 28.0 + ROW_H / 2.0)
+    let (x, y) = (SIDE_W + FILES_W + GUTTER_W, kin.TOP_H + HEAD_H + 1.0 + BAR_H + 28.0 + ROW_H / 2.0)
     w.input_with(mut s, .Down { x: x + 1.0, y }, draw, on)
     w.input_with(mut s, .Move { x: x + 300.0, y: y + ROW_H }, draw, on)
     w.input_with(mut s, .Up { x: x + 300.0, y: y + ROW_H }, draw, on)

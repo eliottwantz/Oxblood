@@ -106,14 +106,7 @@ priv fn header(s: State, d: Detail, mut v: ui.View<Msg>) {
 
 priv fn tab(s: State, ix: u64, label: str, mut v: ui.View<Msg>) { tab_button(ix, label, s.tab == ix, .Tab(ix), mut v) }
 
-pub fn tab_button(ix: u64, label: str, on: bool, move msg: Msg, mut v: ui.View<Msg>) {
-    v.col_ix(ix, ui.Box { w: .Hug }) { mut v =>
-        let st = ui.Style { font: ui.Font.sized(13.0, ui.FACE_MEDIUM), pad: ui.Insets.xy(10.0, 6.0), bg: .Some(ui.Color.clear()), hover_color: .Some(rgb(v, TEXT)), color: .Some(rgb(v, if on { TEXT } else { MUTED })) }
-        v.button_styled("b", label, v.style(st), move msg)
-        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-        v.rect("u", ui.Box { h: .Fixed(2.0), style: v.style(ui.Style { bg: .Some(if on { rgb(v, BLOOD) } else { ui.Color.clear() }) }) })
-    }
-}
+pub fn tab_button(ix: u64, label: str, on: bool, move msg: Msg, mut v: ui.View<Msg>) { kin.tab(mut v, ix, label, on, skin(v), move msg) }
 
 priv fn check_state(c: Check) -> str {
     if !c.context.is_empty() { return c.state.clone() }
@@ -172,7 +165,7 @@ pub fn body_doc(s: State) -> Option<MarkDoc> {
 }
 
 priv fn overview(s: State, mut seen: Sight, d: Detail, mut v: ui.View<Msg>) {
-    let card = v.style(ui.Style { bg: .Some(rgb(v, PANEL)), radius: 10.0, pad: ui.Insets.xy(16.0, 14.0) })
+    let card = v.style(ui.Style { pad: ui.Insets.xy(16.0, 14.0), clip_children: false, ..skin(v).card_style() })
     let inner = card_w(s)
     middle(mut v, "over", inner + 32.0, 14.0) { mut v =>
         v.col("desc", ui.Box { max_w: 860.0, gap: 10.0, style: card }) { mut v =>
@@ -396,7 +389,7 @@ priv fn status_menu(s: State, d: Detail, mut v: ui.View<Msg>) {
         v.rect("away", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.clear()) }) })
         v.on_click(.ToggleStatus)
         v.decorative()
-        v.col("place", ui.Box { h: .Fill, pad: ui.Insets { left: s.side_w() + 20.0, top: TOP_H + HEAD_PAD + 28.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        v.col("place", ui.Box { h: .Fill, pad: ui.Insets { left: s.side_w() + 20.0, top: kin.TOP_H + HEAD_PAD + 28.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
             let look = v.style(ui.Style { overlay: true, bg: .Some(rgb(v, 0x1E1A22)), border_w: 1.0, border: .Some(rgb(v, 0x3A3440)), radius: 10.0, pad: ui.Insets.all(5.0), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.45 })
             v.col("menu", ui.Box { w: .Fixed(264.0), gap: 2.0, style: look }) { mut v =>
                 v.describe_dialog()
@@ -437,7 +430,7 @@ priv fn picker(s: State, p: Picker, mut v: ui.View<Msg>) {
         v.on_click(.ClosePicker)
         v.decorative()
         v.col("place", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { top: 90.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-            let look = v.style(ui.Style { overlay: true, bg: .Some(rgb(v, PANEL)), border_w: 1.0, border: .Some(rgb(v, 0x3A3440)), radius: 12.0, shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 })
+            let look = v.style(ui.Style { overlay: true, ..skin(v).sheet_style() })
             v.col("panel", ui.Box { w: .Fixed(w), style: look }) { mut v =>
                 v.describe_dialog()
                 v.col("top", ui.Box { pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
@@ -522,9 +515,7 @@ priv fn context_menu(m: Menu, mut v: ui.View<Msg>) {
     }
 }
 
-pub fn panel_style(mut v: ui.View<Msg>) -> ui.StyleId {
-    v.style(ui.Style { overlay: true, bg: .Some(rgb(v, PANEL)), border_w: 1.0, border: .Some(rgb(v, 0x3A3440)), radius: 12.0, pad: ui.Insets.all(20.0), shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: 0.5 })
-}
+pub fn panel_style(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { overlay: true, pad: ui.Insets.all(20.0), ..skin(v).sheet_style() }) }
 
 priv fn review_panel(s: State, mut v: ui.View<Msg>) {
     v.col("review", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { overlay: true, bg: .Some(ui.Color.srgb(0, 0, 0, 0.6)) }) }) { mut v =>
@@ -572,20 +563,14 @@ priv fn review_panel(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-pub fn center(key: str, title: str, detail: str, mut v: ui.View<Msg>) {
-    v.col(key, ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
-        say(mut v, "t", title, 15.0, ui.FACE_SEMIBOLD, MUTED)
-        if !detail.is_empty() { say(mut v, "d", detail, 12.5, ui.FACE_REGULAR, FAINT) }
-    }
-}
+pub fn center(key: str, title: str, detail: str, mut v: ui.View<Msg>) { kin.blank(mut v, key, title, detail, skin(v)) }
 
 priv fn main_pane(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     // Beside the sidebar it's a card with round corners, which cut off what's in it.
     let card = !s.prefs.side_hidden
-    let look = if card { ui.Style { bg: .Some(rgb(v, BG)), radius: 12.0, clip_children: true } } else { ui.Style { bg: .Some(rgb(v, BG)) } }
-    v.col("main", ui.Box { h: .Fill, style: v.style(look) }) { mut v =>
+    v.col("main", ui.Box { h: .Fill, style: v.style(skin(v).page_style(card)) }) { mut v =>
         // Under the title bar.
-        v.rect("top", ui.Box { h: .Fixed(if card { TOP_H - GAP } else { TOP_H }), style: v.style(ui.Style { bg: .Some(rgb(v, BG)) }) })
+        v.rect("top", ui.Box { h: .Fixed(if card { kin.TOP_H - kin.GAP } else { kin.TOP_H }), style: v.style(ui.Style { bg: .Some(rgb(v, BG)) }) })
         if s.trouble is .Some(t) && !(s.here() is .Settings) { sign_in(s, t, mut v); return }
         let .Some(pr) = s.pr else { page(s, mut seen, mut v); if s.find is .Some(f) { find_bar(f, mut v) }; return }
         if !s.error.is_empty() { problem(s, s.error, mut v) }
@@ -627,7 +612,7 @@ pub fn draw_in(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
             if s.key("file2") is .Some((k, mods)) && !s.here().repo().is_empty() { on_shortcut(mut v, (k, mods), .PickIn(.Files)) }
             v.key(.Space, ui.Mods { shift: true }, .Page { down: false })
         }
-        let around = if s.prefs.side_hidden { ui.Insets {} } else { ui.Insets { top: GAP, right: GAP, bottom: GAP } }
+        let around = if s.prefs.side_hidden { ui.Insets {} } else { ui.Insets { top: kin.GAP, right: kin.GAP, bottom: kin.GAP } }
         v.row("app", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, SIDE)), pad: around }) }) { mut v =>
             if !s.prefs.side_hidden { sidebar(s, mut v) }
             main_pane(s, mut seen, mut v)

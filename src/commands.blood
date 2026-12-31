@@ -283,7 +283,7 @@ pub fn State.picks(s: State) -> Vec<Cmd> {
             all.push(Cmd { label: b.title.clone(), note: move note, msg: .OpenPr(move pr) })
         }
     }
-    for i in 0..s.files.len() { all.push(Cmd { label: s.files[i].path.clone(), note: "File", msg: .PickFile(i), icon: .Some(icon_of(name_of(s.files[i].path))) }) }
+    for i in 0..s.files.len() { all.push(Cmd { label: s.files[i].path.clone(), note: "File", msg: .PickFile(i), icon: .Some(kin.icon_of(name_of(s.files[i].path))) }) }
     for r in s.repos.list { all.push(Cmd { label: r.name.clone(), note: "Repository", msg: .Go(s.repo_start(r.name)) }) }
     for r in s.prefs.pinned { if !s.lists_repo(r) { all.push(Cmd { label: r.clone(), note: "Repository", msg: .Go(s.repo_start(r)) }) } }
     ranked_picks(all, q)

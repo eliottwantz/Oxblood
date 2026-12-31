@@ -53,9 +53,6 @@ pub fn clipped(mut v: ui.View<Msg>, key: str, text: str, width: f32, size: f32, 
     say(mut v, key, "${text[0..cut]}…", size, face, color)
 }
 
-@derive(Copy, Eq)
-pub enum Tone { Strong, Soft, Quiet }
-
 /// A title in one line, cut like `clipped`, with the code in it drawn as code.
 pub fn titled(mut v: ui.View<Msg>, key: str, text: str, width: f32, size: f32, face: u8, color: u32) {
     // GitHub cuts long first lines itself, also in the middle of code.
@@ -85,24 +82,11 @@ pub fn titled(mut v: ui.View<Msg>, key: str, text: str, width: f32, size: f32, f
 }
 
 /// A push button. Off, it's drawn dimmed and does nothing.
-pub fn push(mut v: ui.View<Msg>, key: str, label: str, tone: Tone, on: bool, move msg: Msg) {
-    let base = ui.Style {
-        font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets.xy(12.0, 6.0), radius: 7.0, opacity: if on { 1.0 } else { 0.4 }
-    }
-    let st = match tone {
-        .Strong => ui.Style { bg: .Some(rgb(v, BLOOD)), hover_bg: .Some(rgb(v, 0xDB2E49)), pressed_bg: .Some(rgb(v, 0xA81830)), color: .Some(rgb(v, 0xFFFFFF)), ..base }
-        .Soft => ui.Style { bg: .Some(rgb(v, RAISED)), hover_bg: .Some(rgb(v, 0x2D2832)), pressed_bg: .Some(rgb(v, 0x38313E)), color: .Some(rgb(v, TEXT)), ..base }
-        .Quiet => ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)), pressed_bg: .Some(rgb(v, 0x2D2832)), color: .Some(rgb(v, MUTED)), ..base }
-    }
-    if on { v.button_styled(key, label, v.style(st), move msg) } else {
-        v.text(key, label, v.style(ui.Style { hover_bg: .None, pressed_bg: .None, ..st }))
-        v.describe(ui.DISABLED, "")
-    }
-}
+pub fn push(mut v: ui.View<Msg>, key: str, label: str, tone: kin.Tone, on: bool, move msg: Msg) { kin.button(mut v, key, label, kin.Button { tone, on }, skin(v), move msg) }
 
 /// A strong button that opens a menu under itself.
 pub fn push_menu(mut v: ui.View<Msg>, key: str, label: str, move on: Spot) {
-    let st = v.style(ui.Style { pad: ui.Insets.xy(12.0, 6.0), radius: 7.0, bg: .Some(rgb(v, BLOOD)), hover_bg: .Some(rgb(v, 0xDB2E49)) })
+    let st = v.style(skin(v).button_style(.Strong, .Usual))
     v.row(key, ui.Box { w: .Hug, style: st }) { mut v => say(mut v, "t", label, 12.0, ui.FACE_MEDIUM, 0xFFFFFF) }
     v.on_input { move ev => if ev.kind is .Down { .. } { .Send(.OpenMenu { x: ev.rect.x + ev.rect.w - MENU_W, y: ev.rect.y + ev.rect.h + 4.0, on: on.clone() }) } else { .Pass } }
     v.describe_click_label(label)
@@ -120,21 +104,13 @@ pub fn menu_on(mut v: ui.View<Msg>, on: Spot) {
     v.on_input { move ev => if asks_menu(ev) { .Send(menu_msg(ev, on.clone())) } else { .Pass } }
 }
 
-pub fn pill(mut v: ui.View<Msg>, key: str, text: str, color: u32) {
-    let st = v.style(ui.Style { bg: .Some(rgb(v, color).with_alpha(0.15)), pad: ui.Insets.xy(8.0, 3.0), corners: .Capsule })
-    v.row(key, ui.Box { w: .Hug, style: st }) { mut v => say(mut v, "t", text, 11.0, ui.FACE_MEDIUM, color) }
-}
-
-/// Between a row's round background and the sides of its list.
-pub const ROW_IN: f32 = 6.0
+pub fn pill(mut v: ui.View<Msg>, key: str, text: str, color: u32) { kin.chip(mut v, key, text, rgb(v, color)) }
 
 /// Where two parts of the page meet: a point of room, with nothing drawn. They share a background, and what's in them
 /// is enough to tell them apart.
 pub fn seam(mut v: ui.View<Msg>, key: str) { v.row(key, ui.Box { h: .Fixed(1.0) }) { mut _v => } }
 
-pub fn rule(mut v: ui.View<Msg>, key: str) {
-    v.rect(key, ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(v, LINE)) }) })
-}
+pub fn rule(mut v: ui.View<Msg>, key: str) { kin.rule(mut v, key, skin(v)) }
 pub fn rule_v(mut v: ui.View<Msg>, key: str) {
     v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, LINE)) }) })
 }
@@ -274,7 +250,7 @@ priv fn markdown_as(s: State, mut seen: Sight, mut v: ui.View<Msg>, text: str, w
                     .None => {}
                     .Num { inset } => v.row("b", ui.Box { w: .Fixed(inset) }) { _v => }
                     .Dot { inset } => v.row("b", ui.Box { w: .Fixed(b.cells[0].x), pad: ui.Insets { left: inset } }) { mut v => say(mut v, "t", "•", 13.0, ui.FACE_REGULAR, FAINT) }
-                    .Tick { inset, done } => v.row("b", ui.Box { w: .Fixed(b.cells[0].x), pad: ui.Insets { left: inset } }) { mut v => check_box(mut v, "k", done) }
+                    .Tick { inset, done } => v.row("b", ui.Box { w: .Fixed(b.cells[0].x), pad: ui.Insets { left: inset } }) { mut v => kin.tick(mut v, "k", done, skin(v)) }
                     .Bar => v.row("b", ui.Box { w: .Fixed(b.cells[0].x), h: .Fixed(b.h) }) { mut v => v.rect("bar", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, LINE)) }) }) }
                     .Rule => v.col("b", ui.Box { h: .Fixed(b.h), justify: .Center }) { mut v => rule(mut v, "r") }
                     .Back => {
@@ -326,16 +302,4 @@ pub fn task_of(item: str) -> Option<(bool, str)> {
     if t.starts_with("[ ] ") { return .Some((false, t[4..].trim())) }
     if t.starts_with("[x] ") || t.starts_with("[X] ") { return .Some((true, t[4..].trim())) }
     .None
-}
-
-/// A task's checkbox. It only shows the state: ticking it would edit the description.
-pub fn check_box(mut v: ui.View<Msg>, key: str, done: bool) {
-    let st = v.style(ui.Style {
-        radius: 4.0, border_w: if done { 0.0 } else { 1.5 }, border: if done { .None } else { .Some(rgb(v, 0x5A5061)) }
-        bg: .Some(if done { rgb(v, BLOOD) } else { rgb(v, BG) })
-    })
-    v.stack(key, ui.Box { w: .Fixed(15.0), h: .Fixed(15.0), style: st }) { mut v =>
-        v.describe_image(if done { "Done" } else { "Not done" })
-        if done { v.system_symbol("m", "checkmark", 15.0, 9.5, 3, .Color { color: rgb(v, 0xFFFFFF) }) }
-    }
 }

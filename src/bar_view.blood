@@ -11,8 +11,8 @@ pub fn State.head_w(s: State) -> f32 { s.w - (if s.prefs.side_hidden { BUTTONS_W
 
 pub fn title_bar(s: State, mut v: ui.View<Msg>) {
     let hidden = s.prefs.side_hidden
-    v.row("bar", ui.Box { h: .Fixed(TOP_H), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-        v.row("own", ui.Box { w: .Fixed(if hidden { BUTTONS_W } else { s.side_w() }), h: .Fixed(TOP_H), align: .Center, pad: ui.Insets { left: LIGHTS_W, right: 8.0 } }) { mut v =>
+    v.row("bar", ui.Box { h: .Fixed(kin.TOP_H), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        v.row("own", ui.Box { w: .Fixed(if hidden { BUTTONS_W } else { s.side_w() }), h: .Fixed(kin.TOP_H), align: .Center, pad: ui.Insets { left: LIGHTS_W, right: 8.0 } }) { mut v =>
             symbol_button(mut v, "side", "sidebar.left", if hidden { "Show the sidebar" } else { "Hide the sidebar" }, true, .Pref(.Side))
             symbol_button(mut v, "home", "house", "All repositories", !(s.here() is .Home), .Go(.Home))
             symbol_button(mut v, "back", "chevron.left", "Back", s.back.len() > 0, .Back)
@@ -26,7 +26,7 @@ pub fn title_bar(s: State, mut v: ui.View<Msg>) {
             } else { symbol_button(mut v, "re", "arrow.clockwise", "Refresh the sidebar", true, .Refresh) }
             symbol_button(mut v, "set", "gearshape", "Settings", !(s.here() is .Settings), .Go(.Settings))
         }
-        v.row("page", ui.Box { h: .Fixed(TOP_H), align: .Center, gap: 8.0, pad: ui.Insets { left: 16.0, top: if hidden { 0.0 } else { 4.0 }, right: 10.0 + s.edge() } }) { mut v =>
+        v.row("page", ui.Box { h: .Fixed(kin.TOP_H), align: .Center, gap: 8.0, pad: ui.Insets { left: 16.0, top: if hidden { 0.0 } else { 4.0 }, right: 10.0 + s.edge() } }) { mut v =>
             match s.here() {
                 .Home => home_title(s, mut v)
                 .Pr(pr) => pr_title(s, pr, mut v)
@@ -91,7 +91,7 @@ priv fn repo_title(s: State, name: str, mut v: ui.View<Msg>) {
     let on = s.pinned(name)
     push(mut v, "pin", if on { "Unpin" } else { "Pin" }, .Soft, true, .Pref(.Pin { repo: name.clone(), on: !on }))
     tip(mut v, if on { "Take it out of the sidebar" } else { "Keep it in the sidebar" }, if on { "Unpin repository" } else { "Pin repository" })
-    push(mut v, "clone", "Clone", .Strong, true, .OpenMenu { x: s.w - s.edge() - MENU_W - 10.0, y: TOP_H, on: .Clone(name.clone()) })
+    push(mut v, "clone", "Clone", .Strong, true, .OpenMenu { x: s.w - s.edge() - MENU_W - 10.0, y: kin.TOP_H, on: .Clone(name.clone()) })
     tip(mut v, "Copy a command that clones it", "")
 }
 
@@ -107,5 +107,5 @@ priv fn run_title(s: State, repo: str, mut v: ui.View<Msg>) {
         lit_button(mut v, "bell", if on { "bell.fill" } else { "bell" }, if on { "Don't tell me when it ends" } else { "Tell me when it ends" }, on, .WatchRun(!on))
     }
     if !s.can_write() { return }
-    if r.is_done() { push(mut v, "re", "Run again", .Soft, s.now >= s.run.watch, .OpenMenu { x: s.w - s.edge() - MENU_W - 10.0, y: TOP_H, on: .Again }) } else { push(mut v, "stop", "Cancel run", .Soft, true, .OnPage(.Act { what: "cancel" })) }
+    if r.is_done() { push(mut v, "re", "Run again", .Soft, s.now >= s.run.watch, .OpenMenu { x: s.w - s.edge() - MENU_W - 10.0, y: kin.TOP_H, on: .Again }) } else { push(mut v, "stop", "Cancel run", .Soft, true, .OnPage(.Act { what: "cancel" })) }
 }
