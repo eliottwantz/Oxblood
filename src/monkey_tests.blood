@@ -6,7 +6,7 @@ namespace oxblood
 priv const PARTS_OF: [(u8, str); 21] = [
     ('A', "{\"login\":\"~l\",\"avatar\":\"~u\",\"kind\":\"User\"}")
     ('B', "{\"number\":~n,\"title\":~s,\"state\":\"~a\",\"head_ref\":~s,\"is_draft\":~b,\"updated_at\":\"~t\",\"additions\":~n,\"deletions\":~n,\"review_decision\":\"~a\",\"author\":~?A,\"repo\":{\"name\":\"~r\"},\"commits\":{\"nodes\":[{\"commit\":{\"rollup\":{\"state\":\"~a\"}}}]}}")
-    ('C', "{\"oid\":\"~o\",\"headline\":~s,\"at\":\"~t\",\"author\":{\"name\":~?s,\"user\":~?A},\"rollup\":{\"state\":\"~a\"}}")
+    ('C', "{\"oid\":\"~o\",\"headline\":~s,\"at\":\"~t\",\"authors\":{\"total\":~n,\"nodes\":[~*({\"name\":~?s,\"user\":~?A})]},\"author\":{\"name\":~?s,\"user\":~?A},\"rollup\":{\"state\":\"~a\"}}")
     ('F', "{\"filename\":\"~p\",\"status\":\"~a\",\"additions\":~n,\"deletions\":~n,\"patch\":~?P,\"previous_filename\":\"~p\"}")
     ('G', "\"page\":{\"more\":~b,\"end\":~?s}")
     ('H', "{\"id\":\"~i\",\"name\":~s,\"status\":\"~a\",\"conclusion\":\"~a\",\"context\":~s,\"state\":\"~a\",\"url\":\"~u\"}")
@@ -17,7 +17,7 @@ priv const PARTS_OF: [(u8, str); 21] = [
     ('S', "{\"number\":~n,\"title\":~s,\"state\":\"~a\",\"is_draft\":~b,\"base_ref\":~s,\"mergeable\":\"~a\",\"merge_state\":\"~a\"}")
     ('T', "{\"id\":\"~i\",\"is_resolved\":~b,\"is_outdated\":~b,\"path\":\"~p\",\"line\":~?n,\"start_line\":~?n,\"side\":\"~a\",\"comments\":{~G,\"nodes\":[~*(~M)]}}")
     ('V', "{\"id\":~n,\"name\":~?s,\"tag_name\":~s,\"body\":~?s,\"draft\":~b,\"prerelease\":~b,\"published_at\":\"~t\",\"created_at\":\"~t\",\"html_url\":\"~u\",\"author\":~?A,\"assets\":[~*({\"name\":~s,\"size\":~n,\"download_count\":~n,\"browser_download_url\":\"~u\"})]}")
-    ('W', "{\"sha\":\"~o\",\"commit\":{\"message\":~s,\"author\":{\"name\":~s,\"date\":\"~t\"}},\"author\":{\"login\":\"~l\",\"avatar_url\":\"~u\"}}")
+    ('W', "{\"sha\":\"~o\",\"commit\":{\"message\":\"One\\n\\nCo-authored-by: b <b@x>\",\"author\":{\"name\":~s,\"date\":\"~t\"}},\"author\":{\"login\":\"~l\",\"avatar_url\":\"~u\"}}")
     ('E', "{\"path\":\"~p\",\"mode\":\"~e\",\"sha\":\"~o\",\"size\":~?n}")
     ('Q', "{\"total\":~n,~G,\"nodes\":[~*(~H)]}")
     ('N', "{\"number\":~n,\"title\":~s,\"repo\":{\"name\":\"~r\"},\"reviews\":{\"nodes\":[~*(~M)]},\"comments\":{\"nodes\":[~*(~M)]},\"threads\":{\"nodes\":[~*({\"all\":{\"nodes\":[~*(~M)]}})]},\"commits\":{\"nodes\":[{\"commit\":{\"oid\":\"~o\",\"rollup\":{\"state\":\"~a\"}}}]}}")
@@ -142,6 +142,7 @@ priv fn a_reply(mut seed: u64, j: Job) -> str {
         .CommitInfo => "{\"data\":{\"repo\":{\"at\":{\"oid\":\"~o\",\"message\":~s,\"at\":\"~t\",\"additions\":~n,\"deletions\":~n,\"authors\":{\"nodes\":[~*({\"name\":~?s,\"user\":~?A})]},\"parents\":{\"nodes\":[~*({\"oid\":\"~o\"})]},\"signature\":{\"is_valid\":~b},\"rollup\":{\"state\":\"~a\",\"contexts\":~Q},\"pulls\":{\"nodes\":[~*({\"number\":~n,\"title\":~s,\"repo\":{\"name\":\"~r\"}})]}}}}}"
         .PrCommits => "{\"data\":{\"repo\":{\"pr\":{\"commits\":{\"total\":~n,~G,\"nodes\":[~*({\"commit\":~C})]}}}}}"
         .Since | .Compare => "{\"status\":\"ahead\",\"total_commits\":~n,\"ahead_by\":~n,\"behind_by\":~n,\"files\":[~*(~F)],\"commits\":[~*(~W)],\"merge_base_commit\":~W}"
+        .Authors => "{\"data\":{\"repo\":{\"c0\":{\"oid\":\"~o\",\"authors\":{\"total\":~n,\"nodes\":[~*({\"name\":~?s,\"user\":~?A})]}},\"c1\":null}}}"
         .Root => "{\"sha\":\"~o\"}"
         .Blame => "{\"data\":{\"repo\":{\"at\":{\"blame\":{\"ranges\":[{\"from\":1,\"to\":3,\"age\":~n,\"commit\":~C},{\"from\":4,\"to\":60,\"age\":~n,\"commit\":~C}]}}}}}"
         .Words => "{\"data\":{\"node\":{\"squash_title\":~s,\"squash_body\":~s,\"merge_title\":~s,\"merge_body\":~s}}}"

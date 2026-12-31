@@ -11,6 +11,11 @@ priv fn drafted(draft: str) -> State {
     s
 }
 
+test "a release asks for its author's avatar" {
+    let s = drafted("{\"id\":9,\"tag_name\":\"v2\",\"created_at\":\"2026-01-01T00:00:00Z\",\"author\":{\"login\":\"ann\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/1?v=4\"}}")
+    assert s.faces.any { f => f.login == "ann" } && asked(s, .Avatar) == 1
+}
+
 priv fn hear_publish(mut s: State, ok: bool, out: str) {
     let cmds = ui.Cmds.new<Msg>()
     answer(mut s, Answer { call: .Publish, seq: 5, ok, out: out.clone(), err: if ok { "" } else { "gh: Validation Failed (HTTP 422)" }, key: "" }, mut cmds)

@@ -10,6 +10,8 @@ pub enum Call {
     PrCommits, Since, People, Talk, Ask, Compare, Blame, Watch, Upload, More, Drop, Retitle, Words, Sync, Prune, Labels, Behind, Plan, Create, Hints, Root, Whole, Publish
     /// A pull request's artifacts, and the versions of one.
     Arts, Versions
+    /// Everyone who made the commits of a comparison.
+    Authors
 }
 
 /// One command for a worker. `seq` names the pull request view it belongs to, so an answer that
@@ -193,7 +195,7 @@ pub fn folder_job(path: str) -> Job { Job { call: .Open, seq: 0, program: "/usr/
 
 priv const REPOS: str = "query($$after: String) { viewer { repos: repositories(first: 100, after: $$after, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], orderBy: { field: PUSHED_AT, direction: DESC }) { total: totalCount page: pageInfo { more: hasNextPage end: endCursor } nodes { name: nameWithOwner is_private: isPrivate is_archived: isArchived is_fork: isFork description pushed_at: pushedAt stars: stargazerCount language: primaryLanguage { name } } } } }"
 
-priv const INFO: str = "query($$owner: String!, $$name: String!, $$rev: String!) { repo: repository(owner: $$owner, name: $$name) { repo_id: databaseId name: nameWithOwner description permission: viewerPermission is_private: isPrivate is_fork: isFork is_archived: isArchived stars: stargazerCount forks: forkCount language: primaryLanguage { name } license: licenseInfo { name: spdxId } default_ref: defaultBranchRef { name } heads: refs(refPrefix: \"refs/heads/\", first: 100) { total: totalCount nodes { name } } tags: refs(refPrefix: \"refs/tags/\", first: 100, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { total: totalCount nodes { name } } latest: latestRelease { tag: tagName name at: publishedAt } homepage: homepageUrl watchers { total: totalCount } topics: repositoryTopics(first: 20) { nodes { topic { name } } } languages(first: 12, orderBy: { field: SIZE, direction: DESC }) { total: totalSize edges { size node { name color } } } open_pulls: pullRequests(states: OPEN) { total: totalCount } open_issues: issues(states: OPEN) { total: totalCount } created_at: createdAt pushed_at: pushedAt kilobytes: diskUsage parent { name: nameWithOwner } releases { total: totalCount } commit: object(expression: $$rev) { ... on Commit { oid headline: messageHeadline at: committedDate author { name user { login avatar: avatarUrl(size: 48) } } rollup: statusCheckRollup { state } } } } }"
+priv const INFO: str = "query($$owner: String!, $$name: String!, $$rev: String!) { repo: repository(owner: $$owner, name: $$name) { repo_id: databaseId name: nameWithOwner description permission: viewerPermission is_private: isPrivate is_fork: isFork is_archived: isArchived stars: stargazerCount forks: forkCount language: primaryLanguage { name } license: licenseInfo { name: spdxId } default_ref: defaultBranchRef { name } heads: refs(refPrefix: \"refs/heads/\", first: 100) { total: totalCount nodes { name } } tags: refs(refPrefix: \"refs/tags/\", first: 100, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { total: totalCount nodes { name } } latest: latestRelease { tag: tagName name at: publishedAt } homepage: homepageUrl watchers { total: totalCount } topics: repositoryTopics(first: 20) { nodes { topic { name } } } languages(first: 12, orderBy: { field: SIZE, direction: DESC }) { total: totalSize edges { size node { name color } } } open_pulls: pullRequests(states: OPEN) { total: totalCount } open_issues: issues(states: OPEN) { total: totalCount } created_at: createdAt pushed_at: pushedAt kilobytes: diskUsage parent { name: nameWithOwner } releases { total: totalCount } commit: object(expression: $$rev) { ... on Commit { oid headline: messageHeadline at: committedDate authors(first: 5) { total: totalCount nodes { name user { login avatar: avatarUrl(size: 48) } } } rollup: statusCheckRollup { state } } } } }"
 
 priv const TAG_LIST: str = "query($$owner: String!, $$name: String!, $$after: String) { repo: repository(owner: $$owner, name: $$name) { tags: refs(refPrefix: \"refs/tags/\", first: 50, after: $$after, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) { page: pageInfo { more: hasNextPage end: endCursor } nodes { name target { ... on Commit { oid headline: messageHeadline at: committedDate } ... on Tag { of: target { ... on Commit { oid headline: messageHeadline at: committedDate } } } } } } } }"
 
@@ -253,7 +255,7 @@ pub fn news_job(repo: str, oid: str, paths: Vec<str>) -> Job {
     read(graphql(.News, 0, "query($$owner: String!, $$name: String!, $$rev: String!) { repo: repository(owner: $$owner, name: $$name) { at: object(expression: $$rev) { ... on Commit {$asks } } } }", Vars { owner: at.owner(), name: at.name(), rev: oid.clone() }))
 }
 
-priv const HISTORY: str = "query($$owner: String!, $$name: String!, $$rev: String!, $$path: String, $$after: String) { repo: repository(owner: $$owner, name: $$name) { at: object(expression: $$rev) { ... on Commit { history(first: 50, after: $$after, path: $$path) { total: totalCount page: pageInfo { more: hasNextPage end: endCursor } nodes { oid headline: message at: committedDate author { name user { login avatar: avatarUrl(size: 48) } } rollup: statusCheckRollup { state } } } } } } }"
+priv const HISTORY: str = "query($$owner: String!, $$name: String!, $$rev: String!, $$path: String, $$after: String) { repo: repository(owner: $$owner, name: $$name) { at: object(expression: $$rev) { ... on Commit { history(first: 50, after: $$after, path: $$path) { total: totalCount page: pageInfo { more: hasNextPage end: endCursor } nodes { oid headline: message at: committedDate authors(first: 5) { total: totalCount nodes { name user { login avatar: avatarUrl(size: 48) } } } rollup: statusCheckRollup { state } } } } } } }"
 
 priv const COMMIT: str = "query($$owner: String!, $$name: String!, $$rev: String!) { repo: repository(owner: $$owner, name: $$name) { at: object(expression: $$rev) { ... on Commit { oid message at: committedDate additions deletions authors(first: 10) { nodes { name user { login avatar: avatarUrl(size: 48) } } } parents(first: 4) { nodes { oid } } signature { is_valid: isValid } rollup: statusCheckRollup { state } pulls: associatedPullRequests(first: 2) { nodes { number title repo: repository { name: nameWithOwner } } } } } } }"
 
@@ -276,11 +278,19 @@ pub fn commit_files_job(repo: str, oid: str) -> Job {
     read(Job { call: .CommitFiles, seq: 0, args: ["api", "--paginate", "-q", ".files[]?", "repos/$repo/commits/$oid?per_page=100"] })
 }
 
-priv const PR_COMMITS: str = "query($$owner: String!, $$name: String!, $$number: Int!, $$after: String) { repo: repository(owner: $$owner, name: $$name) { pr: pullRequest(number: $$number) { commits(last: 100, before: $$after) { total: totalCount page: pageInfo { more: hasPreviousPage end: startCursor } nodes { commit { oid headline: message at: committedDate author { name user { login avatar: avatarUrl(size: 48) } } rollup: statusCheckRollup { state } } } } } } }"
+priv const PR_COMMITS: str = "query($$owner: String!, $$name: String!, $$number: Int!, $$after: String) { repo: repository(owner: $$owner, name: $$name) { pr: pullRequest(number: $$number) { commits(last: 100, before: $$after) { total: totalCount page: pageInfo { more: hasPreviousPage end: startCursor } nodes { commit { oid headline: message at: committedDate authors(first: 5) { total: totalCount nodes { name user { login avatar: avatarUrl(size: 48) } } } rollup: statusCheckRollup { state } } } } } } }"
 priv const PEOPLE: str = "query($$owner: String!, $$name: String!) { repo: repository(owner: $$owner, name: $$name) { people: assignableUsers(first: 100) { nodes { login name } } } }"
 
 /// `before` is where the newer ones start, or "" for the newest.
 pub fn pr_commits_job(pr: PrRef, before: str) -> Job { read(graphql(.PrCommits, 0, PR_COMMITS.clone(), Vars { owner: pr.owner(), name: pr.name(), number: .Some(pr.number), after: before.clone() })) }
+
+/// Who made each of these commits, for a comparison, which only names their authors.
+pub fn authors_job(repo: str, oids: Vec<str>) -> Job {
+    let at = PrRef { repo: repo.clone(), number: 0 }
+    let asks: str = ""
+    for i in 0..oids.len() { asks.push(" c$i: object(expression: ${std.json.encode<str>(oids[i])}) { ... on Commit { oid authors(first: 5) { total: totalCount nodes { name user { login avatar: avatarUrl(size: 48) } } } } }") }
+    read(graphql(.Authors, 0, "query($$owner: String!, $$name: String!) { repo: repository(owner: $$owner, name: $$name) {$asks } }", Vars { owner: at.owner(), name: at.name() }))
+}
 
 /// Those who can be asked to review.
 priv const FIND_PEOPLE: str = "query($$owner: String!, $$name: String!, $$q: String!) { repo: repository(owner: $$owner, name: $$name) { people: mentionableUsers(first: 10, query: $$q) { nodes { login name } } } }"

@@ -30,7 +30,7 @@ priv fn has_hash(text: str) -> bool {
 /// What a commit holds never changes, so once it's kept there's no need to ask again. A pull
 /// request's diff isn't one of these: it also changes with its base.
 pub fn is_fixed(call: Call, key: str) -> bool {
-    let kind = call is .Tree || call is .Level || call is .Blob || call is .Whole || call is .CommitFiles || call is .News || call is .Blame || (call is .Diff && key.contains(" commit "))
+    let kind = call is .Tree || call is .Level || call is .Blob || call is .Whole || call is .CommitFiles || call is .News || call is .Blame || call is .Authors || (call is .Diff && key.contains(" commit "))
     kind && has_hash(key)
 }
 

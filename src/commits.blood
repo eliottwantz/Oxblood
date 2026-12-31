@@ -4,7 +4,7 @@ namespace oxblood
 
 @derive(std.Json) pub struct Oid { pub oid: str = "" }
 @derive(std.Json) pub struct Parents { pub nodes: Vec<Oid> = [] }
-@derive(std.Json) pub struct People { pub nodes: Vec<GitPerson> = [] }
+@derive(std.Json) pub struct People { pub total: u64 = 0, pub nodes: Vec<GitPerson> = [] }
 @derive(std.Json, Copy) pub struct Signature { pub is_valid: bool = false }
 @derive(std.Json) pub struct CommitPull { pub number: u64 = 0, pub title: str = "", pub repo: RepoRef = RepoRef { name: "" } }
 @derive(std.Json) pub struct CommitPulls { pub nodes: Vec<CommitPull> = [] }
@@ -158,7 +158,7 @@ pub fn State.take_history(mut s: State, a: Answer, same: bool) {
     for c in h.nodes {
         // GitHub's own headline is cut at 72 letters, so the first line comes from the message.
         s.page.history.push(Commit { headline: first_line(c.headline), ..c.clone() })
-        if c.author is .Some(p) { s.want_face(p.user) }
+        s.want_makers(c)
     }
     s.page.history_total = h.total
     s.page.history_next = if h.page.more { (h.page.end ?? "").clone() } else { "" }

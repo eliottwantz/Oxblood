@@ -24,12 +24,25 @@ namespace oxblood
     pub headline: str = ""
     pub at: str = ""
     pub author: Option<GitPerson> = .None
+    /// Its author, then those who wrote it along, where that was asked for.
+    pub authors: People = People {}
     /// How its checks went, where that was asked for.
     pub rollup: Option<Rollup> = .None
 }
-pub fn Commit.who(c: Commit) -> str {
-    let .Some(a) = c.author else { return "ghost" }
-    if a.user is .Some(u) { u.login.clone() } else { (a.name ?? "ghost").clone() }
+pub fn Commit.who(c: Commit) -> str { c.makers()[0].clone() }
+/// Everyone who made it, the author first.
+pub fn Commit.makers(c: Commit) -> Vec<str> {
+    if c.authors.nodes.len() > 0 { return [p.shown() for p in c.authors.nodes] }
+    [if c.author is .Some(a) { a.shown() } else { "ghost" }]
+}
+/// "ann", "ann and bob" or "ann, bob and 2 others".
+pub fn Commit.made_by(c: Commit) -> str {
+    let who = c.makers()
+    let n = std.num.max<u64>(who.len(), c.authors.total)
+    if who.len() == 1 { return who[0].clone() }
+    if n == 2 { return "${who[0]} and ${who[1]}" }
+    if n == 3 && who.len() == 3 { return "${who[0]}, ${who[1]} and ${who[2]}" }
+    "${who[0]}, ${who[1]} and ${plural(n - 2, "other")}"
 }
 
 @derive(std.Json) pub struct License { pub name: Option<str> = .None }

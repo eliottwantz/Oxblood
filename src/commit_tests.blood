@@ -36,6 +36,21 @@ test "history grows page by page, and starts over on another branch" {
     assert s.tab_place("o/r", .Pulls) == repo_place("o/r", .Pulls)
 }
 
+test "a commit names everyone who made it, the author first" {
+    let s = browsing()
+    send(mut s, [.Go(repo_place("o/r", .Commits))])
+    reply(mut s, .Commits, history_out(OID_A, false).replace("\"author\":{\"name\":\"Ann\",\"user\":null}", "\"authors\":{\"total\":2,\"nodes\":[{\"name\":\"Ann\",\"user\":null},{\"name\":\"Bob\",\"user\":{\"login\":\"bob\",\"avatar\":\"https://avatars.githubusercontent.com/u/2?s=48\"}}]}"))
+    assert s.page.history[0].makers() == ["Ann", "bob"] && s.page.history[0].made_by() == "Ann and bob"
+    // The avatar of who helped is asked for too.
+    assert s.faces.any { f => f.login == "bob" }
+    let c = Commit { author: .Some(GitPerson { name: .Some("Ann") }) }
+    assert c.made_by() == "Ann" && Commit {}.made_by() == "ghost"
+    for n in ["Ann", "Bob", "Cy"] { c.authors.nodes.push(GitPerson { name: .Some(n.clone()) }) }
+    assert c.made_by() == "Ann, Bob and Cy"
+    c.authors.total = 9
+    assert c.made_by() == "Ann, Bob and 7 others"
+}
+
 test "a commit shows its message and files, and leads to its code" {
     let s = reading()
     send(mut s, [commit_at("o/r", OID_A)])

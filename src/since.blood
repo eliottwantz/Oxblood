@@ -62,7 +62,7 @@ pub fn State.take_pr_commits(mut s: State, a: Answer) {
     let list: Vec<Commit> = []
     for n in p.commits.nodes {
         list.push(Commit { headline: first_line(n.commit.headline), ..n.commit.clone() })
-        if n.commit.author is .Some(x) { s.want_face(x.user) }
+        s.want_makers(n.commit)
     }
     if a.key == s.pr_commits.more.key { for c in s.pr_commits.list { list.push(c.clone()) } }
     s.pr_commits.list = move list

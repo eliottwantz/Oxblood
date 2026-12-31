@@ -35,6 +35,18 @@ test "two branches compare by their files and commits" {
     assert s.compared() == ("fix/one", "main") && s.files.is_empty()
 }
 
+test "a comparison asks who else made its commits" {
+    let s = browsing()
+    send(mut s, [compare_at("o/r", "main", "fix/one")])
+    reply(mut s, .Compare, COMPARE_OUT)
+    assert asked(s, .Authors) == 0
+    send(mut s, [compare_at("o/r", "main", "x")])
+    reply(mut s, .Compare, COMPARE_OUT.replace("nmore", "nCo-Authored-By: Bob <b@x>"))
+    assert asked(s, .Authors) == 1 && s.cmp.list[0].made_by() == "Ann"
+    reply(mut s, .Authors, "{\"data\":{\"repo\":{\"c0\":{\"oid\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"authors\":{\"total\":2,\"nodes\":[{\"name\":\"Ann\",\"user\":null},{\"name\":\"Bob\",\"user\":{\"login\":\"bob\",\"avatar\":\"https://avatars.githubusercontent.com/u/2?s=48\"}}]}}}}}")
+    assert s.cmp.list[0].made_by() == "Ann and bob"
+}
+
 test "closing a comparison skips the branches picked in it" {
     let s = browsing()
     let from = s.place.clone()

@@ -156,6 +156,26 @@ pub fn face(s: State, mut v: ui.View<Msg>, key: str, login: str, size: f32) {
     ui.kit.avatar_initials(mut v, key, first_letter(login), size, rgb(v, tints[sum % 6]), rgb(v, 0xFFFFFF), .Circle)
 }
 
+/// How many avatars a commit shows, and how wide they are together.
+pub const MAKERS_MAX: u64 = 3
+pub fn faces_w(n: u64, size: f32) -> f32 { size + 4.0 + (std.num.clamp<u64>(n, 1, MAKERS_MAX) - 1).to_f32() * std.f32.round(size * 0.62) }
+
+/// The avatars of those who made a commit, the author's over the others. `ground` is the color they're on.
+pub fn faces(s: State, mut v: ui.View<Msg>, key: str, who: Vec<str>, size: f32, room: f32, ground: u32) {
+    let n = std.num.min(who.len(), MAKERS_MAX)
+    let h = size + 4.0
+    v.stack(key, ui.Box { w: .Fixed(room), h: .Fixed(h) }) { mut v =>
+        for k in 0..n {
+            let i = n - 1 - k
+            v.row_ix(i, ui.Box { h: .Fixed(h), pad: ui.Insets { left: faces_w(i + 1, size) - h } }) { mut v =>
+                // A gap around the ones that cover another.
+                let ring = v.style(ui.Style { corners: .Circle, bg: if i + 1 < n { .Some(rgb(v, ground)) } else { .Some(ui.Color.clear()) } })
+                v.row("r", ui.Box { w: .Fixed(h), h: .Fixed(h), align: .Center, justify: .Center, style: ring }) { mut v => face(s, mut v, "f", who[i], size) }
+            }
+        }
+    }
+}
+
 /// A page that scrolls, with `w` points of it in the middle.
 pub fn middle(mut v: ui.View<Msg>, key: str, w: f32, gap: f32, body: |mut ui.View<Msg>| -> ()) {
     v.scroll(key, ui.Box { h: .Fill }) { mut v =>

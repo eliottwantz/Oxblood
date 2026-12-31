@@ -26,7 +26,12 @@ pub struct ComparePage {
     pub plan_got: Fetch = Fetch {}
     pub made: Option<u64> = .None
     pub template: str = ""
+    /// Those who wrote its commits along.
+    pub makers_got: Fetch = Fetch {}
 }
+@derive(std.Json) priv struct Made { pub oid: str = "", pub authors: People = People {} }
+@derive(std.Json) priv struct MadeData { pub repo: Option<Map<str, Option<Made>>> = .None }
+@derive(std.Json) priv struct MadeReply { pub data: Option<MadeData> = .None }
 
 pub fn State.in_compare(s: State) -> bool { s.pr is .None && s.place is .Compare { .. } }
 /// The page shows changes that aren't a pull request's, so there's nothing to review.
@@ -84,8 +89,24 @@ pub fn State.take_compare(mut s: State, a: Answer, same: bool) {
         let at: str = if c.commit.committer is .Some(p) { p.date.clone() } else { "" }
         s.cmp.list.push(Commit { oid: c.sha.clone(), headline: first_line(c.commit.message), at: move at, author: .Some(GitPerson { name: move name, user: move who }) })
     }
+    // This answer only names authors, so who else made them is asked for where a message says there's someone.
+    let shared: Vec<str> = [c.sha.clone() for c in got.commits if c.commit.message.lower().contains("co-authored-by:")]
+    if shared.len() > 0 {
+        let j = authors_job(s.cmp.repo, shared)
+        if s.cmp.makers_got.key != j.key || s.cmp.makers_got.done { s.cmp.makers_got = Fetch { key: j.key.clone(), busy: true }; s.ask(move j) }
+    }
     s.set_files(got.files)
     s.need_plan()
+}
+
+pub fn State.take_authors(mut s: State, a: Answer) {
+    let got = std.json.decode<MadeReply>(a.out) ?? return
+    let .Some(MadeData { repo: .Some(all) }) = got.data else { return }
+    for i in 0..s.cmp.list.len() {
+        for (_, x) in all.entries() { if x is .Some(m) && m.oid == s.cmp.list[i].oid { s.cmp.list[i].authors = m.authors.clone() } }
+        let c = s.cmp.list[i].clone()
+        s.want_makers(c)
+    }
 }
 
 priv fn with_side(repo: str, base: bool, name: str, other: str) -> Msg { if base { compare_at(repo, name, other) } else { compare_at(repo, other, name) } }

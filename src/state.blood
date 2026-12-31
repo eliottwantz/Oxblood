@@ -313,10 +313,21 @@ pub fn State.want_face(mut s: State, a: Option<Actor>) {
     s.outbox.push(job.clone())
 }
 
+/// Asks for the avatars a commit shows.
+pub fn State.want_makers(mut s: State, c: Commit) {
+    if c.author is .Some(p) { s.want_face(p.user) }
+    for i in 0..std.num.min(c.authors.nodes.len(), MAKERS_MAX) { s.want_face(c.authors.nodes[i].user) }
+}
+
 /// The same for someone whose avatar may already be here from another address.
 pub fn State.want_new_face(mut s: State, login: str, url: str) {
     for f in s.faces { if f.login == login { return } }
     s.want_face(.Some(Actor { login: login.clone(), avatar: url.clone() }))
+}
+
+/// Asks for the avatars of those who made the releases.
+pub fn State.want_shippers(mut s: State) {
+    for i in 0..s.page.releases.len() { if s.page.releases[i].author.clone() is .Some(a) && !a.avatar_url.is_empty() { s.want_new_face(a.login, "${a.avatar_url}&s=64") } }
 }
 
 pub fn State.want_faces(mut s: State, d: Detail) {

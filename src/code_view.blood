@@ -35,7 +35,7 @@ priv fn wide_tree(s: State, name: str, rev: str, path: str, mut v: ui.View<Msg>)
         }
         if !p.got.error.is_empty() { blank(p.got, "", mut v); return }
         if p.commit is .None || p.tree_of.is_empty() { blank(if p.tree_got.key.is_empty() { p.got } else { p.tree_got }, "", mut v); return }
-        last_commit(s, name, w, mut v)
+        last_commit(s, name, w, BG, mut v)
         seam(mut v, "lr")
         if p.files.rows.is_empty() { blank(p.level_got, "Nothing here", mut v); return }
         tree_rows(s, name, rev, path, w, s.tree_h(), true, mut v)
@@ -181,16 +181,19 @@ pub fn link_base(s: State, name: str, rev: str) -> LinkBase { LinkBase { repo: n
 pub fn card(mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { bg: .Some(rgb(v, PANEL)), radius: 10.0, clip_children: true }) }
 
 /// The newest commit, and how its checks went.
-pub fn last_commit(s: State, name: str, w: f32, mut v: ui.View<Msg>) {
+pub fn last_commit(s: State, name: str, w: f32, ground: u32, mut v: ui.View<Msg>) {
     let .Some(c) = s.page.commit else { return }
     let look = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(v, RAISED)), pad: ui.Insets.xy(16.0, 0.0) })
     v.row("last", ui.Box { h: .Fixed(LAST_H), gap: 8.0, align: .Center, style: look }) { mut v =>
         v.on_click(commit_at(name, c.oid))
         v.describe_click_label("Open the last commit: ${c.headline}")
-        face(s, mut v, "f", c.who(), 18.0)
-        clipped(mut v, "w", c.who(), 150.0, 12.0, ui.FACE_SEMIBOLD, TEXT)
-        let named = std.num.min<f32>(v.measure_text(c.who(), ui.Font.sized(12.0, ui.FACE_SEMIBOLD)), 150.0)
-        titled(mut v, "h", c.headline, w - named - 230.0, 12.0, ui.FACE_REGULAR, MUTED)
+        let (who, by) = (c.makers(), c.made_by())
+        let side = faces_w(who.len(), 18.0)
+        let most = std.num.min<f32>(w * 0.3, 220.0)
+        faces(s, mut v, "f", who, 18.0, side, ground)
+        clipped(mut v, "w", by, most, 12.0, ui.FACE_SEMIBOLD, TEXT)
+        let named = std.num.min<f32>(v.measure_text(by, ui.Font.sized(12.0, ui.FACE_SEMIBOLD)), most)
+        titled(mut v, "h", c.headline, w - named - side - 212.0, 12.0, ui.FACE_REGULAR, MUTED)
         v.space()
         if c.rollup is .Some(r) {
             let (symbol, label) = checks_look(r.state)

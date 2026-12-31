@@ -30,12 +30,15 @@ const DAY_H: f32 = 34.0
 /// Commits under the day they were made.
 pub fn commit_rows(s: State, mut seen: Sight, name: str, path: str, list: Vec<Commit>, mut v: ui.View<Msg>) {
     let day: str = ""
+    // As wide for each, so the titles line up.
+    let most: u64 = 1
+    for c in list { most = std.num.max<u64>(most, c.makers().len()) }
     // The day over a commit, unless it's the one before's.
     let days: Vec<str> = []
     for c in list { let on = day_of(c.at, s.zone); days.push(if on == day { "" } else { on.clone() }); day = on }
     rows(mut seen, mut v, [COMMIT_ROW_H + (if d.is_empty() { 0.0 } else { DAY_H }) for d in days]) { i, mut v =>
         if !days[i].is_empty() { v.row("day$i", ui.Box { h: .Fixed(DAY_H), align: .End, pad: ui.Insets { left: 18.0, bottom: 6.0 } }) { mut v => say(mut v, "t", days[i], 12.0, ui.FACE_SEMIBOLD, MUTED) } }
-        commit_row(s, i, name, path, list[i], mut v)
+        commit_row(s, i, name, path, list[i], faces_w(most, 24.0), mut v)
     }
 }
 
@@ -53,15 +56,15 @@ priv fn oid_button(mut v: ui.View<Msg>, oid: str) {
     tip(mut v, "Copy the commit hash", "")
 }
 
-priv fn commit_row(s: State, i: u64, name: str, path: str, c: Commit, mut v: ui.View<Msg>) {
-    let room = s.main_w() - 240.0
+priv fn commit_row(s: State, i: u64, name: str, path: str, c: Commit, side: f32, mut v: ui.View<Msg>) {
+    let room = s.main_w() - 216.0 - side
     v.row_ix(i, ui.Box { h: .Fixed(COMMIT_ROW_H), gap: 12.0, align: .Center, style: v.style(row_style(v, false, 18.0)) }) { mut v =>
         v.on_click(commit_at(name, c.oid))
         v.describe_click_label(c.headline)
-        face(s, mut v, "f", c.who(), 24.0)
+        faces(s, mut v, "f", c.makers(), 24.0, side, BG)
         v.col("t", ui.Box { gap: 3.0 }) { mut v =>
             titled(mut v, "t", c.headline, room, 13.5, ui.FACE_MEDIUM, TEXT)
-            clipped(mut v, "m", "${c.who()} committed ${ago(s.now, c.at)}", room, 11.5, ui.FACE_REGULAR, MUTED)
+            clipped(mut v, "m", "${c.made_by()} committed ${ago(s.now, c.at)}", room, 11.5, ui.FACE_REGULAR, MUTED)
         }
         if c.rollup is .Some(r) {
             let (symbol, label) = checks_look(r.state)

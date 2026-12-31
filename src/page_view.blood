@@ -371,7 +371,9 @@ priv fn release_pane(s: State, mut seen: Sight, name: str, r: Release, latest: b
         v.row("by", ui.Box { gap: 8.0, align: .Center }) { mut v =>
             icon(mut v, "i", "tag", 11.0, FAINT)
             say(mut v, "g", r.tag_name, 12.0, ui.FACE_MEDIUM, MUTED)
-            say(mut v, "w", "by ${login_of(r.author)}, ${ago(s.now, r.published_at ?? r.created_at)}", 12.0, ui.FACE_REGULAR, FAINT)
+            say(mut v, "b", "by", 12.0, ui.FACE_REGULAR, FAINT)
+            face(s, mut v, "f", login_of(r.author), 18.0)
+            say(mut v, "w", "${login_of(r.author)}, ${ago(s.now, r.published_at ?? r.created_at)}", 12.0, ui.FACE_REGULAR, FAINT)
         }
         if !plain_body(r.body ?? "").is_empty() { markdown(s, mut seen, mut v, r.body ?? "", inner, name, .Here) }
         v.col("files", ui.Box { gap: 1.0, pad: ui.Insets { top: 8.0 } }) { mut v =>

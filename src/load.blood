@@ -282,7 +282,7 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
                 s.page.commit = r.commit.clone()
                 s.page.info = .Some(r.clone())
                 s.note_locks()
-                if r.commit is .Some(c) && c.author is .Some(p) { s.want_face(p.user) }
+                if r.commit is .Some(c) { s.want_makers(c) }
             } else if why.is_empty() { s.page.got.error = UNREAD.clone() }
         }
         .Tree => {
@@ -351,6 +351,7 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
         .Plan => if s.cmp.plan_got.settle(a, why) { s.take_plan(a) }
         .Labels => if s.labels_got.settle(a, why) { s.take_labels(a) }
         .Compare => if s.cmp.got.settle(a, why) { s.take_compare(a, same) }
+        .Authors => if s.cmp.makers_got.settle(a, why) { s.take_authors(a) }
         .Blame => if s.blame.got.settle(a, why) { s.take_blame(a) } else if s.blame.got.key == a.key && !why.is_empty() { s.tell(.Bad, "Couldn't read who changed it: $why") }
         .Commits => if s.page.history_got.settle(a, why) { s.take_history(a, same) }
         .CommitInfo => if s.commit.got.settle(a, why) { s.take_commit(a) }
@@ -398,6 +399,7 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
             if a.out.trim().starts_with("{") {
                 let one = std.json.decode<Release>(a.out) ?? { s.page.rel_got.error = UNREAD.clone(); return }
                 s.page.releases = blend(s.page.releases, [one.clone()], false) { x, y => x.id == y.id }
+                s.want_shippers()
                 return
             }
             let got = std.json.decode<Vec<Release>>(a.out) ?? { s.page.rel_got.error = UNREAD.clone(); return }
@@ -405,6 +407,7 @@ pub fn State.take_page(mut s: State, a: Answer, why: str, same: bool) {
             s.page.rel_more = got.len() >= RUNS_PAGE
             s.page.rel_end = if got.len() > 0 { got[got.len() - 1].created_at.clone() } else { "" }
             s.page.releases = blend(s.page.releases, got, first) { x, y => x.id == y.id }
+            s.want_shippers()
         }
         .Run => {
             if !s.run.got.settle(a, why) { return }

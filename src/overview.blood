@@ -27,7 +27,7 @@ priv fn read_me(s: State, mut seen: Sight, base: LinkBase, w: f32, mut v: ui.Vie
     let name = base.repo
     if p.commit is .None { center("blank", if p.got.busy { "Loading…" } else { "This repository is empty" }, "", mut v); return }
     middle(mut v, "readme", w, 22.0) { mut v =>
-        v.col("top", ui.Box { style: card(mut v) }) { mut v => last_commit(s, name, w, mut v) }
+        v.col("top", ui.Box { style: card(mut v) }) { mut v => last_commit(s, name, w, PANEL, mut v) }
         let error: str = if !p.tree_got.error.is_empty() { p.tree_got.error.clone() } else { p.blob_got.error.clone() }
         if !error.is_empty() {
             v.col("bad", ui.Box { gap: 10.0 }) { mut v => para(mut v, "t", error, 13.0, ui.FACE_REGULAR, RED); push(mut v, "again", "Try again", .Soft, true, .Reload) }
