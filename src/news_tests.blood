@@ -64,19 +64,19 @@ test "oxblood:// links lead where the github.com ones do" {
     send(mut s, [.OpenNote("oxblood://o/r#12")])
     assert s.here() == pr
     send(mut s, [.OpenNote("oxblood://nothing")])
-    assert s.here() == pr && s.notice == "Oxblood has no page for that link"
+    assert s.here() == pr && s.notice() == "Oxblood has no page for that link"
 }
 
 test "a copy that can update itself has a command for the next step, and any other leads to the download" {
     let s = State {}
     assert !labels(s.commands()).contains("Check for a new version")
     s.can_install = true
-    assert find_cmd(s.commands(), "Check for a new version") is .LookForUpdate
-    s.up = Update { stage: .Ready, version: "9.0.0" }
-    assert find_cmd(s.commands(), "Restart into Oxblood 9.0.0") is .Install
+    assert find_cmd(s.commands(), "Check for a new version") is .Update(.Look)
+    send(mut s, [.Update(.Updater { event: .Ready { version: "9.0.0" } })])
+    assert find_cmd(s.commands(), "Restart into the new version") is .Update(.Install)
     s.can_install = false
     s.update = .Some(NewVersion { name: "9.0.0", url: "https://github.com/x" })
     let n = s.outbox.len()
-    send(mut s, [.Install])
+    send(mut s, [.Update(.Install)])
     assert s.outbox.len() == n + 1 && s.outbox[n].args == ["https://github.com/x"] && s.orders.is_empty()
 }

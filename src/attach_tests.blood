@@ -35,20 +35,20 @@ test "a video gets its own paragraph, and a failed one leaves nothing behind" {
     assert s.written(s.box.text) == was
     send(mut s, [shot("w.png")])
     uploaded(mut s, 1, false)
-    assert s.written(s.box.text) == "$was\n" && !s.box_waits() && s.notice == "Couldn't attach w.png: Nope"
+    assert s.written(s.box.text) == "$was\n" && !s.box_waits() && s.notice() == "Couldn't attach w.png: Nope"
 }
 
 test "what GitHub wouldn't take isn't sent" {
     let s = writer()
     send(mut s, [.StartTalk, shot("notes.txt")])
-    assert s.notice.contains("only images")
+    assert s.notice().contains("only images")
     send(mut s, [.Attach([Picked { path: "/tmp/a.png", size: 11 * 1024 * 1024 }])])
-    assert s.notice.contains("10 MB")
+    assert s.notice().contains("10 MB")
     send(mut s, [.Attach([Picked { path: "/tmp/a.png", size: 0 }])])
-    assert s.notice.contains("empty") && asked(s, .Upload) == 0 && s.box.is_blank()
+    assert s.notice().contains("empty") && asked(s, .Upload) == 0 && s.box.is_blank()
     s.rules.permission = .Some("READ")
     send(mut s, [shot("a.png")])
-    assert asked(s, .Upload) == 0 && s.notice.contains("write access")
+    assert asked(s, .Upload) == 0 && s.notice().contains("write access")
 }
 
 test "a review waits for files in its summary and its line comments" {
@@ -72,11 +72,11 @@ test "the description is edited in place, and never over someone else's edit" {
     send(mut s, [.SaveComment])
     assert s.target is .None && s.outbox.is_empty()
     send(mut s, [.EditBody, .Type(.Insert(" there")), .StartReview])
-    assert !s.reviewing && s.notice == REPLY_FIRST
+    assert !s.reviewing && s.notice() == REPLY_FIRST
     let d = s.detail ?? Detail {}
     s.detail = .Some(Detail { body: "Theirs", ..d.clone() })
     send(mut s, [.SaveComment])
-    assert !s.sending && s.notice.contains("changed on GitHub")
+    assert !s.sending && s.notice().contains("changed on GitHub")
     s.detail = .Some(d.clone())
     send(mut s, [.SaveComment])
     let j = s.outbox[s.outbox.len() - 1].clone()

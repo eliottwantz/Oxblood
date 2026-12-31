@@ -28,12 +28,12 @@ test "you can publish your own draft, once" {
     assert last_job(s).args == ["api", "--method", "PATCH", "repos/o/r/releases/5", "-F", "draft=false", "-f", "make_latest=true"] && last_job(s).key.is_empty()
     // It's still a draft when GitHub refuses, and can be tried again.
     hear_publish(mut s, false, "")
-    assert s.page.releases[0].draft && s.mood is .Bad && s.page_items(.Publish_(5)).len() == 2
+    assert s.page.releases[0].draft && s.toasts.get(toast.TOLD) is .Some(t) && t.is_bad && s.page_items(.Publish_(5)).len() == 2
     send(mut s, [.OnPage(.Publish { id: 5, latest: false })])
     assert last_job(s).args[7] == "make_latest=false"
     let infos = asked(s, .Info)
     hear_publish(mut s, true, d.replace("\"draft\":true", "\"draft\":false"))
-    assert !s.page.releases[0].draft && s.notice == "Two is published" && s.page_items(.Publish_(5)).is_empty() && asked(s, .Info) == infos + 1
+    assert !s.page.releases[0].draft && s.notice() == "Two is published" && s.page_items(.Publish_(5)).is_empty() && asked(s, .Info) == infos + 1
 }
 
 test "nobody else's draft can be published, and a pre-release never becomes the latest" {

@@ -23,7 +23,7 @@ test "a sent comment is edited in the box, and never over a newer one" {
     let d = s.detail ?? Detail {}
     s.detail = .Some(Detail { comments: Comments { nodes: [sent_note("IC", "Second")] }, ..d.clone() })
     send(mut s, [.SaveComment])
-    assert !s.sending && s.notice.contains("changed on GitHub")
+    assert !s.sending && s.notice().contains("changed on GitHub")
     s.detail = .Some(d.clone())
     send(mut s, [.SaveComment])
     assert s.sending && last_job(s).stdin.contains("updateIssueComment") && last_job(s).stdin.contains("First!")

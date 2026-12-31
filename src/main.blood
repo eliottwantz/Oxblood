@@ -85,10 +85,10 @@ priv fn tour(step: u64, s: oxblood.State) -> Option<(Vec<oxblood.Msg>, str)> {
         // Twenty lines more after the last change, then every line in two columns.
         23 => .Some((oxblood.grow_tour(s), "grown"))
         24 => .Some(([.Grow { from: 1, to: oxblood.NO_LINE }, .Pref(.Split(true))], "whole"))
-        25 => .Some(([.Pref(.Split(false)), .Tab(0), .Updating(.Found { version: "9.0.0", notes: [updater.Note { version: "9.0.0", text: "- New" }], size: 10 }), .OpenUrl("file:///")], "toast"))
-        26 => .Some(([.Updating(.Getting { got: 42, all: 100 }), .ClearNotice], "getting"))
-        27 => .Some(([.Updating(.Failed { error: .Network { why: "The Internet connection appears to be offline, so the rest of the update has to wait" } }), .StartTalk], "failed"))
-        28 => .Some(([.CancelComment, .Updating(.Ready { version: "9.0.0" })], "ready"))
+        25 => .Some(([.Pref(.Split(false)), .Tab(0), .Update(.Updater { event: .Found { version: "9.0.0", notes: [updater.Note { version: "9.0.0", text: "- New" }], size: 10 } }), .OpenUrl("file:///")], "toast"))
+        26 => .Some(([.Update(.Updater { event: .Getting { got: 42, all: 100 } }), .Toast(.Close { key: toast.TOLD.clone() })], "getting"))
+        27 => .Some(([.Update(.Updater { event: .Failed { error: .Network { why: "The Internet connection appears to be offline, so the rest of the update has to wait" } } }), .StartTalk], "failed"))
+        28 => .Some(([.CancelComment, .Update(.Updater { event: .Ready { version: "9.0.0" } })], "ready"))
         29 => .Some(([.StartTalk, .Type(.Insert("Thanks! cc @"))], "names"))
         30 => .Some((if s.arts.list.len() > 0 { [.CancelComment, .Art(.Open(s.arts.list[0].number))] } else { [] }, "artifact"))
         31 => .Some((if s.arts.list.len() > 1 { [.Art(.Open(s.arts.list[1].number)), .Art(.Live(false))] } else { [] }, "artifact2"))
@@ -211,7 +211,7 @@ priv fn step(
                 let url = std.text.from_utf8_lossy(went[0..m])
                 oxblood.update(mut s, oxblood.link_msg(url, .None) ?? .OpenUrl(url.clone()), mut cmds)
             }
-            if oxblood.Mac.wants_update() == 1 { oxblood.update(mut s, .LookForUpdate, mut cmds) }
+            if oxblood.Mac.wants_update() == 1 { oxblood.update(mut s, .Update(.Look), mut cmds) }
             let item = oxblood.Mac.chosen()
             if item >= 0 { oxblood.update(mut s, .RunBar(item.to_u64()), mut cmds) }
             let times = oxblood.Mac.pinched()
@@ -266,7 +266,7 @@ priv fn step(
         s.save_prefs = false
         if !prefs.is_empty() && !oxblood.save_prefs(prefs, s.prefs) { s.tell(.Bad, "Couldn't save your settings to disk") }
     }
-    s.time_notice(mut cmds)
+    s.toasts.run(mut cmds) { move e => .Toast(move e) }
     if s.badge() != s.badged { s.badged = s.badge(); oxblood.Mac.badge(s.badged.to_u32()) }
     if !idle {
         let bar = s.write_bar()
@@ -381,12 +381,12 @@ pub fn main() -> u8 {
                     if !path.is_empty() { s.stash(); if s.save { s.save = false; let _ = oxblood.save_drafts(path, s.book) } }
                     let why: str = try { u.relaunch(if s.here().repo().is_empty() { [] } else { [s.page_url()] })?; "" } catch { e => e.say() }
                     if why.is_empty() { break }
-                    let _ = r.send(mut s, ui.app.MAIN, .CantRestart(why), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, looks, answers, path, prefs, saved) })
+                    let _ = r.send(mut s, ui.app.MAIN, .Update(.Held { why }), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, looks, answers, path, prefs, saved) })
                 }
                 if !r.is_open(ui.app.MAIN) { continue }
                 loop {
                     let .Ok(e) = events.try_recv() else { break }
-                    let _ = r.send(mut s, ui.app.MAIN, .Updating(e.clone()), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, looks, answers, path, prefs, saved) })
+                    let _ = r.send(mut s, ui.app.MAIN, .Update(.Updater { event: e.clone() }), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, looks, answers, path, prefs, saved) })
                 }
                 let screen: Option<ui.DisplayMetrics> = .None
                 let _ = r.with_window(ui.app.MAIN) { mut w => screen = w.window_display() }

@@ -136,7 +136,7 @@ test "merging a stacked pull request takes the ones below it and follows the mer
     hear(mut s, .Merge, false, "")
     assert s.merging is .Some(_) && s.merge_error.is_empty()
     hear(mut s, .Merge, true, "{\"status\":\"merged\",\"details\":{\"message\":\"m\",\"sha\":\"f\"}}")
-    assert s.merging is .None && !s.merge_open && s.notice == "Merged #6 and #7"
+    assert s.merging is .None && !s.merge_open && s.notice() == "Merged #6 and #7"
     assert s.sections[0].items.len() == 2
 }
 
@@ -148,13 +148,13 @@ test "a refused merge says why, and can be tried again" {
     assert s.outbox[1].call is .Detail
     let t = s.clone()
     hear(mut t, .Detail, true, "{\"data\":{\"repo\":{\"pr\":{\"number\":7,\"head\":\"def\"}}}}")
-    assert !t.merge_open && t.notice.starts_with("Not merged")
+    assert !t.merge_open && t.notice().starts_with("Not merged")
     go(mut s, [.ConfirmMerge])
     assert s.merging is .Some(_)
     // With the panel closed, the reason still reaches you.
     go(mut s, [.CancelMerge])
     hear(mut s, .Merge, false, "")
-    assert s.notice == "#7 wasn't merged: offline"
+    assert s.notice() == "#7 wasn't merged: offline"
 }
 
 test "a merge that can't work isn't offered" {
@@ -232,10 +232,10 @@ test "a status change is followed to its end" {
     go(mut s, [.ToggleStatus, .SetStatus(.Draft), .ToggleStatus])
     assert !s.status_open && s.changing is .Some(_)
     hear(mut s, .Status, false, "")
-    assert s.changing is .None && s.notice == "Couldn't change #7: offline" && s.outbox[1].call is .Detail
+    assert s.changing is .None && s.notice() == "Couldn't change #7: offline" && s.outbox[1].call is .Detail
     go(mut s, [.ToggleStatus, .SetStatus(.Closed)])
     hear(mut s, .Status, true, "{}")
-    assert s.notice == "Closed #7" && s.sections[0].items.len() == 1
+    assert s.notice() == "Closed #7" && s.sections[0].items.len() == 1
 }
 
 test "the status menu offers only what GitHub allows" {
@@ -347,7 +347,7 @@ test "a number that's an issue opens on GitHub and leaves you where you were" {
     assert s.pr == .Some(PrRef { repo: "o/r", number: 7 }) && !s.guess && s.ahead.is_empty() && s.back.is_empty()
     let sent = false
     for j in s.outbox { for a in j.args { if a == "https://github.com/o/r/issues/9" { sent = true } } }
-    assert sent && s.notice.contains("#9")
+    assert sent && s.notice().contains("#9")
 
     // Opened as a pull request, it says what went wrong instead.
     go(mut s, [.OpenPr(PrRef { repo: "o/r", number: 9 })])

@@ -14,14 +14,15 @@ test "a crash is found in what the last run wrote" {
 
 test "the toast of a crash offers its details until you close it" {
     let s = State { crash: TRAP }
-    let .Some(t) = s.crash_toast() else { assert false; return }
+    send(mut s, [.Tick])
+    let .Some(t) = s.toasts.get(CRASH) else { assert false; return }
     let .Some(d) = t.act else { assert false; return }
     assert d.msg is .CopyText { text, .. } && text == TRAP
     send(mut s, [.CopyText { text: "else", what: "it" }])
-    assert s.crash_toast() is .Some(_)
+    assert s.toasts.has(CRASH)
     send(mut s, [d.msg.clone()])
-    assert s.crash_toast() is .None
+    assert !s.toasts.has(CRASH)
     s.crash = TRAP
     send(mut s, [.CloseCrash])
-    assert s.crash_toast() is .None
+    assert !s.toasts.has(CRASH)
 }

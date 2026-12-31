@@ -57,7 +57,7 @@ test "lines being commented on stay the same ones when others come in above" {
     go(mut s, [.CancelComment])
     for i in 0..s.files[0].lines.len() { if s.files[0].lines[i].new == 3 { at = i } }
     go(mut s, [.Press { row: at, extend: false }, .Release])
-    assert s.target is .None && s.notice == NOT_CHANGED
+    assert s.target is .None && s.notice() == NOT_CHANGED
 }
 
 test "hidden lines that can't be read leave the diff as it was" {
@@ -66,7 +66,7 @@ test "hidden lines that can't be read leave the diff as it was" {
     let key = s.files[0].full_key.clone()
     let cmds = ui.Cmds.new<Msg>()
     answer(mut s, Answer { call: .Whole, seq: 0, ok: false, out: "", err: "gh: Not Found (HTTP 404)", key: key.clone() }, mut cmds)
-    assert s.notice.starts_with("Couldn't read the rest of the file") && !s.has_grown() && numbers(s).starts_with("[1-9]")
+    assert s.notice().starts_with("Couldn't read the rest of the file") && !s.has_grown() && numbers(s).starts_with("[1-9]")
     // It can be tried again.
     go(mut s, [.Grow { from: 1, to: 9 }])
     assert s.files[0].full_key == key

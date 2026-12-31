@@ -33,11 +33,9 @@ pub fn last_crash(dir: str) -> str needs { std.sys.Fs } {
     said
 }
 
-pub fn State.crash_toast(s: State) -> Option<Toast> {
-    if s.crash.is_empty() { return .None }
-    .Some(Toast {
-        sign: .Symbol { name: "exclamationmark.triangle.fill", color: RED }, text: "Oxblood closed unexpectedly", ink: RED
-        act: .Some(Deed { label: "Copy details", msg: .CopyText { text: s.crash.clone(), what: "the crash details" } })
-        close: .Some(Deed { label: "Dismiss", msg: .CloseCrash })
-    })
+pub fn State.crash_toast(s: State) -> toast.Toast<Msg> {
+    toast.Toast<Msg> {
+        act: toast.action("Copy details", .CopyText { text: s.crash.clone(), what: "the crash details" }), close: toast.action("Dismiss", .CloseCrash)
+        stay: .Always, ..toast.bad("Oxblood closed unexpectedly")
+    }
 }

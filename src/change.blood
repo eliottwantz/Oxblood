@@ -7,6 +7,7 @@ pub fn update(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     s.sync_art()
     s.sync_text()
     s.sync_box()
+    s.sync_toasts()
 }
 
 priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
@@ -194,17 +195,9 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         // The clipboard is `main`'s.
         .CopyPicked => {}
         .MarkDown { .. } | .MarkMove(_, _) => {}
-        .Install => s.install()
-        .LookForUpdate => s.look_now()
+        .Update(e) => s.on_update(e, mut cmds)
+        .Toast(e) => s.toasts.take(e)
         .Keys(op) => s.key_op(op)
-        .NextUpdate => if s.next_update() is .Some(m) { update(mut s, m.clone(), mut cmds) }
-        .StopUpdate => s.orders.push(.Stop)
-        .PutOffUpdate => s.put_off_update()
-        .SkipUpdate => s.skip_update()
-        .HushUpdate => if !s.up.say.is_empty() { s.up.say = "" } else if s.greeting { s.greeting = false } else { s.up.hidden = true }
-        .ShowNotes(on) => s.noting = on && s.up.notes.len() > 0
-        .CantRestart(why) => s.tell_update(why, true)
-        .Updating(e) => s.take_event(e)
         .MarkUp => s.mark_up()
         .FindText => { s.open_find(); if s.find is .Some(_) { cmds.focus(find_id()) } }
         .FindQuery(q) => s.find_query(q)
@@ -483,7 +476,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             let job = merge_job(pr, s.new_merge(d))
             s.merging = .Some(Merging { pr: pr.clone(), numbers: [p.number for p in s.merge_prs()] })
             s.merge_error = ""
-            s.notice = ""
+            s.hush()
             s.outbox.push(move job)
         }
         .StartPr => s.start_making(mut cmds)
@@ -527,9 +520,6 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.outbox.push(move job)
         }
         .CloseCrash => s.crash = ""
-        .ClearNotice => { s.notice = ""; s.notice_held = false }
-        .EndNotice(seq) => s.end_notice(seq)
-        .HoldNotice(on) => s.hold_notice(on)
         .MacNews => {}
         .WatchRun(on) => s.watch_run(on)
         .OpenNote(link) => s.open_note(link)

@@ -220,9 +220,9 @@ priv fn a_deed(mut seed: u64, s: State) -> Msg {
         11 => .Keys(.Ask("review"))
         12 => .Pref(.Split(!s.prefs.split))
         13 => .Pref(.CodeSize(9 + roll(mut seed) % 14))
-        14 => .Updating(.Found { version: "9.0.0", notes: [updater.Note { version: "9.0.0", text: jumble(mut seed) }], size: 1 })
-        15 => .ShowNotes(true)
-        16 => .Updating(.Getting { got: roll(mut seed) % 9, all: roll(mut seed) % 3 })
+        14 => .Update(.Updater { event: .Found { version: "9.0.0", notes: [updater.Note { version: "9.0.0", text: jumble(mut seed) }], size: 1 } })
+        15 => .Update(.Notes { on: true })
+        16 => .Update(.Updater { event: .Getting { got: roll(mut seed) % 9, all: roll(mut seed) % 3 } })
         17 => .FindText
         18 => .StepThread { down: true }
         19 => .Since(roll(mut seed) % 2 == 0)
@@ -251,7 +251,7 @@ priv fn some_deeds(mut seed: u64) -> Vec<Msg> {
         0 | 1 => [move pr, .Tab(1), .PickFile(0), .Press { row: a, extend: false }, .Drag { row: b }, .Release, .Type(.Insert(move text)), .SaveComment]
         2 => [move pr, .StartReview, .Type(.Insert(move text)), .PickVerdict(.Approve), .SubmitReview]
         3 => [.Go(.Compare { repo: "o/r", from: "", to: "x" }), .StartPr, .PrTitle(text.clone()), .Type(.Insert(move text)), .MakePr]
-        4 => [.Updating(.Found { version: "9.0.0", notes: [updater.Note { version: "9.0.0", text: move text }], size: 10 }), .ShowNotes(true)]
+        4 => [.Update(.Updater { event: .Found { version: "9.0.0", notes: [updater.Note { version: "9.0.0", text: move text }], size: 10 } }), .Update(.Notes { on: true })]
         5 => [move pr, .StartTalk, .Type(.Insert(move text)), .Type(.Insert(" @")), .NameStep { down: true }, .PickName(.None)]
         6 => [move pr, .Tab(1), .PickFile(0), .Grab { row: a, at: TextPos { line: a, at: 0 }, clicks: (b % 4).to_u32(), extend: false }, .Stretch { to: TextPos { line: b, at: 0 }, by: 5.0 }, .Release, .CopyPicked]
         7 => [.Go(repo_place("o/r", .Releases)), .OnPage(.Publish { id: a, latest: b > 4 }), .OnPage(.Publish { id: b, latest: true })]

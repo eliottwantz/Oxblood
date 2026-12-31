@@ -124,7 +124,7 @@ test "a menu runs from the keyboard and the mouse, even over a text box" {
 
     // The box has the keyboard, and the menu takes it from there.
     w.input_with(mut s, .Commit { text: "hi" }, draw, on)
-    s.notice = ""
+    s.hush()
     let _ = on(mut s, .OpenMenu { x: 700.0, y: 300.0, on: .TextBox }, ui.Cmds.new<Msg>())
     show(mut w, s)
     w.input_with(mut s, .Focus { id: menu_id() }, draw, on)

@@ -25,7 +25,7 @@ pub fn State.visit(mut s: State, to: Place, record: bool) -> bool {
     s.place = to.clone()
     s.quiet = false
     // What it says is about the page you leave.
-    s.notice = ""
+    s.hush()
     s.close_pr()
     let repo = to.repo()
     if !(to is .Pr(_)) && !repo.is_empty() && s.page.name != repo { s.page = RepoPage { name: repo.clone() } }

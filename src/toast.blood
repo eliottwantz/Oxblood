@@ -1,5 +1,4 @@
-/// The capsules in the bottom right corner: what the app has to tell you, and above it how an update goes.
-/// Each is an icon, one short text, and at most two things to do beside the ✕.
+/// What the app has to tell you, in the bottom right corner. The `toast` package draws it and has it leave.
 namespace oxblood
 
 /// What a notice is about, which decides its icon and how long it stays.
@@ -15,140 +14,32 @@ pub enum Mood {
 
 /// Tells you something. It takes the place of the notice before it.
 pub fn State.tell(mut s: State, mood: Mood, text: str) {
-    s.notice = text.clone()
-    s.mood = mood
-    s.notice_seq += 1
-    s.notice_late = false
+    s.toasts.tell(match mood { .Done => toast.done(text), .Busy => toast.busy(text), .Hint => toast.hint(text), .Bad => toast.bad(text) })
 }
 
-/// How long a notice stays: long enough to read it twice.
-pub fn stays_ms(mood: Mood, text: str) -> i64 {
-    let read = 2500 + text.len().to_i64() * 50
-    match mood { .Done | .Hint => std.num.clamp(read, 3500, 9000), .Bad => std.num.clamp(read * 2, 8000, 20_000), .Busy => 30_000 }
-}
+/// Takes the notice away.
+pub fn State.hush(mut s: State) { s.toasts.drop(toast.TOLD) }
 
-/// Has the newest notice leave by itself. `main` calls this after everything that can tell something.
-pub fn State.time_notice(mut s: State, mut cmds: ui.Cmds<Msg>) {
-    if s.notice_timed == s.notice_seq { return }
-    s.notice_timed = s.notice_seq
-    if !s.notice.is_empty() { cmds.after(std.time.millis(stays_ms(s.mood, s.notice)), .EndNotice(s.notice_seq)) }
-}
+const CRASH: str = "crash"
+const APP_NEWS: str = "news"
 
-/// Its time is over, unless the pointer is on it: then it leaves with the pointer.
-pub fn State.end_notice(mut s: State, seq: u64) {
-    if seq != s.notice_seq { return }
-    if s.notice_held { s.notice_late = true } else { s.notice = "" }
-}
-
-pub fn State.hold_notice(mut s: State, on: bool) {
-    s.notice_held = on
-    if !on && s.notice_late { s.notice_late = false; s.notice = "" }
-}
-
-/// What's at the start of a toast.
-pub enum Sign {
-    Symbol { name: str, color: u32 }
-    Turning
-    /// A ring that fills, from 0 to 1.
-    Ring(f32)
-}
-
-pub struct Deed { pub label: str, pub msg: Msg }
-
-pub struct Toast {
-    pub sign: Sign
-    pub text: str
-    pub ink: u32 = TEXT
-    /// Fainter, after the text.
-    pub note: str = ""
-    pub more: Option<Deed> = .None
-    pub act: Option<Deed> = .None
-    /// What the ✕ does, and what it's called.
-    pub close: Option<Deed> = .None
-}
-
-pub fn State.notice_toast(s: State) -> Toast {
-    let sign: Sign = match s.mood {
-        .Done => .Symbol { name: "checkmark.circle.fill", color: MUTED }
-        .Busy => .Turning
-        .Hint => .Symbol { name: "info.circle.fill", color: MUTED }
-        .Bad => .Symbol { name: "exclamationmark.triangle.fill", color: RED }
-    }
-    Toast { sign: move sign, text: s.notice.clone(), ink: if s.mood is .Bad { RED } else { TEXT }, close: .Some(Deed { label: "Dismiss", msg: .ClearNotice }) }
-}
-
-const TOAST_TEXT_W: f32 = 400.0
-const TOAST_FONT: f32 = 13.0
-
-/// A touch of an ink, as a background. Light over dark shows more than dark over light.
-priv fn tint(v: ui.View<Msg>, c: u32, much: f32) -> Option<ui.Color> { .Some(rgb(v, c).with_alpha(if in_light(v) { much } else { much * 0.45 })) }
-
-priv fn toast_button(mut v: ui.View<Msg>, key: str, d: Deed, ink: u32, quiet: bool) {
-    let st = ui.Style {
-        font: ui.Font.sized(12.5, ui.FACE_MEDIUM), corners: .Capsule, pad: ui.Insets.xy(11.0, 5.0), color: .Some(rgb(v, ink))
-        bg: if quiet { .Some(ui.Color.clear()) } else { tint(v, ink, 0.16) }, hover_bg: tint(v, ink, if quiet { 0.1 } else { 0.24 }), pressed_bg: tint(v, ink, 0.32)
-    }
-    v.button_styled(key, d.label, v.style(st), d.msg.clone())
-}
-
-priv fn ring(mut v: ui.View<Msg>, part: f32) {
-    let (back, ink) = (rgb(v, TEXT).with_alpha(0.18), rgb(v, GREEN))
-    v.canvas("ring", ui.Size { w: 16.0, h: 16.0 }) { mut c, _ =>
-        let mid = ui.canvas.Pt.new(8.0, 8.0)
-        c.arc(mid, 6.5, 0.0, motion.TAU, ui.canvas.StrokeStyle { width: 2.5, ink: back })
-        // From the top, and never quite empty.
-        let from = 0.0 - motion.TAU / 4.0
-        c.arc(mid, 6.5, from, from + motion.TAU * std.num.clamp<f32>(part, 0.03, 1.0), ui.canvas.StrokeStyle { width: 2.5, ink, caps: ui.CAP_ROUND })
-    }
-    v.decorative()
-}
-
-priv fn toast(t: Toast, key: str, mut v: ui.View<Msg>) {
-    let look = v.style(ui.Style {
-        overlay: true, bg: .Some(rgb(v, TOAST).with_alpha(0.9)), frost: 1.0, border_w: 1.0, border: tint(v, TEXT, 0.13), radius: 20.0
-        shadow_blur: 20.0, shadow_dy: 5.0, shadow_alpha: 0.28, fade_enter: true, enter_dy: 14.0, snap_children: true
-        pad: ui.Insets { left: 13.0, top: 7.0, right: 7.0, bottom: 7.0 }
-    })
-    let wide = v.measure_text(t.text, ui.Font.sized(TOAST_FONT, ui.FACE_MEDIUM)) > TOAST_TEXT_W
-    v.row(key, ui.Box { w: .Hug, gap: 8.0, align: .Center, style: look }) { mut v =>
-        match t.sign {
-            .Symbol { name, color } => v.system_symbol("i", name, 18.0, 15.0, 2, .Color { color: rgb(v, color) })
-            .Turning => turning(mut v, "i", 18.0, "Working")
-            .Ring(part) => v.row("i", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v => ring(mut v, part) }
+/// The toasts that stay for as long as something is so.
+pub fn State.sync_toasts(mut s: State) {
+    if s.crash.is_empty() { s.toasts.drop(CRASH) } else if !s.toasts.has(CRASH) { s.toasts.put(CRASH, s.crash_toast()) }
+    // A copy that can't update itself leads to the page of the new one.
+    let news: Option<NewVersion> = if s.can_install { .None } else { s.news_of_app() }
+    if news is .Some(n) {
+        let text = "Oxblood ${n.name} is out"
+        if !(s.toasts.get(APP_NEWS) is .Some(t) && t.text == text) {
+            s.toasts.put(APP_NEWS, toast.Toast<Msg> { sign: .Symbol { name: "arrow.down.app.fill", ink: .Good }, text, act: toast.action("Get it", .OpenUrl(n.url.clone())), close: toast.action("Not this version", .Pref(.Skip(n.name.clone()))), stay: .Always })
         }
-        if wide {
-            v.col("w", ui.Box { w: .Fixed(TOAST_TEXT_W), pad: ui.Insets.xy(0.0, 3.0) }) { mut v => para(mut v, "t", t.text, TOAST_FONT, ui.FACE_MEDIUM, t.ink) }
-        } else { say(mut v, "t", t.text, TOAST_FONT, ui.FACE_MEDIUM, t.ink) }
-        if !t.note.is_empty() { v.row("n", ui.Box { w: .Fixed(36.0), justify: .End }) { mut v => say(mut v, "t", t.note, TOAST_FONT, ui.FACE_REGULAR, MUTED) } }
-        v.row("do", ui.Box { w: .Hug, h: .Fixed(24.0), gap: 5.0, align: .Center, pad: ui.Insets { left: 4.0 } }) { mut v =>
-            if t.more is .Some(d) { toast_button(mut v, "more", d, MUTED, true) }
-            if t.act is .Some(d) { toast_button(mut v, "act", d, if t.ink == RED { RED } else { GREEN }, false) }
-            if t.close is .Some(d) {
-                let st = v.style(ui.Style { corners: .Circle, bg: tint(v, TEXT, 0.07), hover_bg: tint(v, TEXT, 0.13), pressed_bg: tint(v, TEXT, 0.2) })
-                v.row("x", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center, style: st }) { mut v =>
-                    v.on_click(d.msg.clone())
-                    v.describe(0, d.label)
-                    v.system_symbol("s", "xmark", 14.0, 10.0, 3, .Color { color: rgb(v, MUTED) })
-                }
-                tip(mut v, d.label, d.label)
-            }
-        }
-    }
+    } else { s.toasts.drop(APP_NEWS) }
+    s.up.show(mut s.toasts) { move e => .Update(move e) }
 }
 
 /// Over everything else, in the corner of the page, and above the box you write a comment in.
 pub fn toasts(s: State, mut v: ui.View<Msg>) {
-    let update = s.update_toast()
-    let crash = s.crash_toast()
-    if s.notice.is_empty() && update is .None && crash is .None { return }
+    let look = toast.Look { ground: rgb(v, TOAST), text: rgb(v, TEXT), muted: rgb(v, MUTED), good: rgb(v, GREEN), bad: rgb(v, RED), tip: rgb(v, 0x2D2832), is_light: in_light(v) }
     let up = 14.0 + s.edge() + if s.is_below() { DOCK_H } else { 0.0 }
-    let around = ui.Insets { left: 14.0, top: 14.0, right: 14.0 + s.edge(), bottom: up }
-    v.col("toasts", ui.Box { h: .Fill, justify: .End, align: .End, gap: 8.0, pad: around, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-        if crash is .Some(t) { toast(t, "crash", mut v) }
-        if update is .Some(t) { toast(t, "update", mut v) }
-        if !s.notice.is_empty() {
-            toast(s.notice_toast(), "notice", mut v)
-            v.on_input { move ev => match ev.kind { .Move => .Send(.HoldNotice(true)), .Leave | .Cancel => .Send(.HoldNotice(false)), _ => .Pass } }
-        }
-    }
+    s.toasts.draw(mut v, look, toast.Place { x: 14.0 + s.edge(), y: up }) { move e => .Toast(move e) }
 }

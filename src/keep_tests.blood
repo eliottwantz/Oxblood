@@ -15,7 +15,7 @@ test "a reply you were writing opens again, and a line comment becomes a draft" 
     let t = again(mut s)
     let cmds = ui.Cmds.new<Msg>()
     t.reopen_box(mut cmds)
-    assert t.target is .Some(.Talk) && t.box.text == "half a thou" && !t.notice.is_empty()
+    assert t.target is .Some(.Talk) && t.box.text == "half a thou" && !t.notice().is_empty()
     // Once closed it doesn't come back.
     go(mut t, [.CancelComment])
     assert t.book.open.is_empty() && t.save
@@ -57,7 +57,7 @@ test "Markdown's signs turn into what they mean" {
 
 test "an error stays on the page it's about" {
     let s = browsing()
-    s.notice = "Couldn't do it"
+    s.tell(.Bad, "Couldn't do it")
     send(mut s, [.Go(repo_place("o/r", .Releases))])
-    assert s.notice.is_empty()
+    assert s.notice().is_empty()
 }
