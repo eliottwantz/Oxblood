@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3 - 2027-01-01
+
+- Built with Blood 0.0.30. Everything works as before.
+
 ## 0.5.2 - 2026-12-31
 
 - Scrolling with a mouse wheel glides instead of jumping.
