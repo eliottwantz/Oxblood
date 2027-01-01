@@ -5,7 +5,7 @@
 # Once per Mac, with a paid Apple Developer account:
 # - Put the team's Developer ID Application certificate and its private key in the keychain, from a .p12.
 # - Save a login for Apple's notary service: xcrun notarytool store-credentials notary-profile
-# - For --draft: mise use -g packslip zstd, and Sealwax 0.4 or later, which hands over the update key once you approve.
+# - For --draft: mise use -g packslip zstd, and Sealwax 0.5 or later with its sealed room turned on, which signs once you approve.
 # Installed copies only take updates signed with that key and by that team, so losing either means that people have to
 # download the next version by hand.
 set -euo pipefail
@@ -20,7 +20,7 @@ usage: scripts/release.sh [--draft | --sign | --rehearse]
   --rehearse   does everything but Apple's part and the upload; the DMG isn't for sharing
 
 OXBLOOD_NOTARY_PROFILE   the saved notarization login (default: notary-profile)
-OXBLOOD_KEY_REF          where the private update key is in the Sealwax vault of 1Password
+OXBLOOD_KEY              the name of the private update key in Sealwax (default: Oxblood update key)
 TEXT
 }
 say() { printf '\n==> %s\n' "$*"; }
@@ -46,25 +46,18 @@ OUT=build/release
 APP=$OUT/Oxblood.app
 DMG=$OUT/Oxblood-$VERSION.dmg
 PROFILE=${OXBLOOD_NOTARY_PROFILE:-notary-profile}
-KEY_REF=${OXBLOOD_KEY_REF:-op://Sealwax/Oxblood update key/password}
+KEY=${OXBLOOD_KEY:-Oxblood update key}
 # Installed copies only take updates by the team they know.
 TEAM=$(sed -n 's/^pub const UPDATE_TEAM: str = "\(.*\)"/\1/p' src/updates.blood)
 PROJECT=$(sed -n 's/^pub const HOME_REPO: str = "\(.*\)"/\1/p' src/account.blood)
 # The commit a finished and notarized app was built from. Without it, there's nothing to sign.
 READY=$OUT/ready
 
-# Sealwax asks on your iPhone and this Mac, and gives the key to that one script. It goes on standard input, since other
-# programs can read a running one's environment.
+# Sealwax asks on your iPhone and this Mac, once the files of the update are made, and only for what signs them.
 sign_update() {
-  local tool path=
   command -v sealwax >/dev/null || die "sealwax isn't installed, and it has the update key"
-  # Sealwax runs it with only the system's own folders in PATH.
-  for tool in gh packslip zstd; do
-    command -v "$tool" >/dev/null || die "$tool isn't installed"
-    path+=$(dirname "$(command -v "$tool")"):
-  done
-  say "Signing the update. Approve it in Sealwax, on your iPhone or this Mac, within an hour"
-  sealwax run --stdin "$KEY_REF" --env "PATH=$path/usr/bin:/bin:/usr/sbin:/sbin" -- scripts/sign-update.sh ||
+  say "Making the update, then signing it. Approve that in Sealwax, on your iPhone or this Mac, within an hour"
+  SEALWAX_KEY=$KEY scripts/sign-update.sh ||
     die "the update isn't signed and uploaded. The app is ready, so to try only this part again: mise run release:sign"
   # Signing it twice would make a second draft.
   rm -f "$READY"
