@@ -54,7 +54,9 @@ pub enum Msg {
     MarkMove(f32, f32)
     MarkUp
     /// What happens to an update of the app, and to the toasts.
-    Update(updater_ui.Event)
+    Update(updater_window.Event)
+    /// What changed in this version.
+    WhatsNew
     Toast(toast.Event)
     /// Changes a shortcut.
     Keys(KeyOp)

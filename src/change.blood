@@ -196,7 +196,8 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         // The clipboard is `main`'s.
         .CopyPicked => {}
         .MarkDown { .. } | .MarkMove(_, _) => {}
-        .Update(e) => s.on_update(e, mut cmds)
+        .Update(e) => s.on_update(e)
+        .WhatsNew => s.show_new(mut cmds)
         .Toast(e) => s.toasts.take(e)
         .Keys(op) => s.key_op(op)
         .MarkUp => s.mark_up()

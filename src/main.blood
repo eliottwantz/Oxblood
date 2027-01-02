@@ -85,14 +85,11 @@ priv fn tour(step: u64, s: oxblood.State) -> Option<(Vec<oxblood.Msg>, str)> {
         // Twenty lines more after the last change, then every line in two columns.
         23 => .Some((oxblood.grow_tour(s), "grown"))
         24 => .Some(([.Grow { from: 1, to: oxblood.NO_LINE }, .Pref(.Split(true))], "whole"))
-        25 => .Some(([.Pref(.Split(false)), .Tab(0), .Update(.Updater { event: .Found { version: "9.0.0", notes: [updater.Note { version: "9.0.0", text: "- New" }], size: 10 } }), .OpenUrl("file:///")], "toast"))
-        26 => .Some(([.Update(.Updater { event: .Getting { got: 42, all: 100 } }), .Toast(.Close { key: toast.TOLD.clone() })], "getting"))
-        27 => .Some(([.Update(.Updater { event: .Failed { error: .Network { why: "The Internet connection appears to be offline, so the rest of the update has to wait" } } }), .StartTalk], "failed"))
-        28 => .Some(([.CancelComment, .Update(.Updater { event: .Ready { version: "9.0.0" } })], "ready"))
-        29 => .Some(([.StartTalk, .Type(.Insert("Thanks! cc @"))], "names"))
-        30 => .Some((if s.arts.list.len() > 0 { [.CancelComment, .Art(.Open(s.arts.list[0].number))] } else { [] }, "artifact"))
-        31 => .Some((if s.arts.list.len() > 1 { [.Art(.Open(s.arts.list[1].number)), .Art(.Live(false))] } else { [] }, "artifact2"))
-        32 => .Some(([.Art(.Live(true))], "preview"))
+        25 => .Some(([.Pref(.Split(false)), .Tab(0), .OpenUrl("file:///")], "toast"))
+        26 => .Some(([.Toast(.Close { key: toast.TOLD.clone() }), .StartTalk, .Type(.Insert("Thanks! cc @"))], "names"))
+        27 => .Some((if s.arts.list.len() > 0 { [.CancelComment, .Art(.Open(s.arts.list[0].number))] } else { [] }, "artifact"))
+        28 => .Some((if s.arts.list.len() > 1 { [.Art(.Open(s.arts.list[1].number)), .Art(.Live(false))] } else { [] }, "artifact2"))
+        29 => .Some(([.Art(.Live(true))], "preview"))
         _ => .None
     }
 }
@@ -275,7 +272,7 @@ priv fn step(
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, oxblood.Mac, oxblood.Waker, oxblood.Net, updater.Mac, std.tasks.Tasks = std.tasks.PoolTasks } {
+    provide { std.sys.Host, ui.WindowHost, oxblood.Mac, oxblood.Waker, oxblood.Net, updater.Mac, updater_window.Mac, std.tasks.Tasks = std.tasks.PoolTasks } {
         // First: this may be a start of the program to put an update in place, or of a version that's being undone.
         let u = match move updater.begin(oxblood.update_config(oxblood.support_path())) {
             .Go { updater } => move updater
@@ -350,6 +347,8 @@ pub fn main() -> u8 {
             let early = ui.Cmds.new<oxblood.Msg>()
             for m in first { step(mut s, m.clone(), mut early, 0, jobs, looks, answers, path, prefs, saved) }
             let r = if shots.is_empty() { ui.app.Runner.open<ui.app.Main, oxblood.Msg>() } else { ui.app.Runner.open_headless<ui.app.Main, oxblood.Msg>() }
+            // Readable when a button of the update window was pressed. Pictures don't open that window.
+            let pressed = if shots.is_empty() { updater_window.wake() } else { -1 }
             let host: u64 = 0
             let at: u64 = 0
             let settled: u64 = 0
@@ -368,12 +367,15 @@ pub fn main() -> u8 {
                     sh.window_with(ui.app.MAIN, title, ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size { w: size.0, h: size.1 }, min: .Some(ui.Size { w: oxblood.MIN_W, h: oxblood.MIN_H }), toolbar: .Unified {} }, theme: if s.is_light() { .Light } else { .Dark } })
                     sh.on_change { info => .Resize { w: info.w, h: info.h } }
                     if news >= 0 { sh.fd(news, .MacNews) }
+                    if pressed >= 0 { sh.fd(pressed, .Update(.Wake)) }
                     if s.waiting > 0 || !shots.is_empty() { sh.every("poll", std.time.millis(if news >= 0 { 1000 } else { 50 }), .Tick) } else if s.is_live() || s.now < s.run.watch || s.watched.len() > 0 { sh.every("live", std.time.seconds(2), .Tick) } else if s.trouble is .Some(_) { sh.every("retry", std.time.seconds(oxblood.RETRY_S), .Tick) } else { sh.every("idle", std.time.seconds(30), .Tick) }
                 },
                 { _w, s, mut v => oxblood.draw_in(s, mut sight, mut v) },
                 { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, looks, answers, path, prefs, saved) },
             ) {
                 host = r.window_handle(ui.app.MAIN)
+                // First, since a button can leave an order or a restart for right below.
+                if shots.is_empty() { for e in updater_window.answers() { let _ = r.send(mut s, ui.app.MAIN, .Update(e.clone()), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, looks, answers, path, prefs, saved) }) } }
                 for o in std.mem.take(mut s.orders) { let _ = orders.send(o) }
                 if s.restart {
                     s.restart = false
@@ -388,6 +390,7 @@ pub fn main() -> u8 {
                     let .Ok(e) = events.try_recv() else { break }
                     let _ = r.send(mut s, ui.app.MAIN, .Update(.Updater { event: e.clone() }), { mut s, move msg, mut cmds => step(mut s, move msg, mut cmds, host, jobs, looks, answers, path, prefs, saved) })
                 }
+                if shots.is_empty() { s.up.light = .Some(s.is_light()); s.up.show() }
                 let screen: Option<ui.DisplayMetrics> = .None
                 let _ = r.with_window(ui.app.MAIN) { mut w => screen = w.window_display() }
                 if screen is .Some(d) {

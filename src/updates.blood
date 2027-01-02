@@ -1,5 +1,5 @@
-/// Updating the app. The `updater` package does the work, in a task that `main.blood` starts, and `updater_ui` says how
-/// it goes in a toast. It says what happens with `Msg.Update`, and takes what's in `State.orders`.
+/// Updating the app. The `updater` package does the work, in a task that `main.blood` starts, and `updater_window`
+/// shows how it goes in a window of its own. It says what happens with `Msg.Update`, and takes what's in `State.orders`.
 ///
 /// Nothing is downloaded before you ask: once a version is here, it goes in place when the app quits.
 namespace oxblood
@@ -26,60 +26,47 @@ pub fn State.is_writing(s: State) -> bool {
     (!(s.target is .None) && !s.box.text.trim().is_empty()) || !(s.making is .None) || !(s.titling is .None) || (s.reviewing && !s.summary.text.trim().is_empty())
 }
 
-pub fn State.on_update(mut s: State, e: updater_ui.Event, mut cmds: ui.Cmds<Msg>) {
-    if !s.can_install && (e is .Look || e is .Install || e is .Next) {
+pub fn State.on_update(mut s: State, e: updater_window.Event) {
+    if !s.can_install && (e is .Look || e is .Install) {
         s.outbox.push(open_job(if s.update is .Some(n) { n.url.clone() } else { RELEASES_URL.clone() }))
         return
     }
     for need in s.up.take(e) {
         match need {
             .Send { order } => s.orders.push(order)
-            .Restart => if s.is_writing() { let _ = s.up.take(.Held { why: "Finish or cancel what you're writing first" }) } else { s.restart = true }
-            .Page { version } => cmds.send(.Go(.Repo { name: HOME_REPO, tab: .Releases, rev: "", path: "v$version" }))
+            .Restart => if s.is_writing() { let _ = s.up.take(.Held { why: "Finish or cancel what you're writing first." }) } else { s.restart = true }
+            // The window only asks when `up.auto` is set.
+            .Auto { .. } => {}
         }
     }
 }
 
-/// Remembers that this version ran. `before` is whether another one ever did.
+/// How far an update is, and the button that opens the window about it.
+pub fn State.update_said(s: State) -> (str, str) {
+    match s.up.stage() {
+        .None => ("This is Oxblood $VERSION", "Check now")
+        .Found => ("This is $VERSION. A new version is out.", "Show it")
+        .Getting => ("This is $VERSION. A new version is downloading.", "Show it")
+        .Ready => ("This is $VERSION. A new version is ready.", "Show it")
+    }
+}
+
+/// The toast after an update.
+const GREETING: str = "updated"
+
+/// Remembers that this version ran, and says so if it's a new one. `before` is whether another one ever did.
 pub fn State.greet(mut s: State, before: bool) {
     if s.prefs.ran == VERSION { return }
     // Those up to 0.2.0 didn't leave their number.
-    s.up.greet(if !before { "" } else if s.prefs.ran.is_empty() { "0.2.0" } else { s.prefs.ran.clone() })
+    if before && (s.prefs.ran.is_empty() || updater.newer(VERSION, s.prefs.ran)) {
+        s.toasts.put(GREETING, toast.Toast<Msg> { sign: .Symbol { name: "checkmark.circle.fill", ink: .Good }, text: "Updated to $VERSION", act: toast.action("What's new", .WhatsNew), stay: .Always })
+    }
     s.prefs.ran = VERSION.clone()
     s.save_prefs = true
 }
 
-const NOTES_W: f32 = 520.0
-
-/// About how high the notes are, so that short ones get a small panel. Longer ones scroll.
-priv fn notes_h(all: Vec<updater.Note>) -> f32 {
-    let h: f32 = 0.0
-    for n in all {
-        h += 42.0
-        for l in n.text.lines() { h += 20.0 * (1 + l.len() / 80).to_f32() }
-    }
-    h
-}
-
-/// The notes of every version since this one.
-pub fn notes_panel(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
-    small_panel(mut v, "whatsnew", NOTES_W + 44.0, .Update(.Notes { on: false }), .Update(.Notes { on: false })) { mut v =>
-        if s.key("update") is .Some((k, mods)) { on_shortcut(mut v, (k, mods), .Update(.Next)) }
-        say(mut v, "t", "What's new in Oxblood", 16.0, ui.FACE_SEMIBOLD, TEXT)
-        let notes = s.up.notes_of()
-        v.scroll("all", ui.Box { h: .Fixed(std.num.min<f32>(notes_h(notes), std.num.clamp<f32>(s.h - 300.0, 160.0, 380.0))) }) { mut v =>
-            for i in 0..notes.len() {
-                let n = notes[i]
-                v.col_ix(i, ui.Box { gap: 6.0, pad: ui.Insets { bottom: 16.0 } }) { mut v =>
-                    say(mut v, "v", n.version, 13.5, ui.FACE_SEMIBOLD, TEXT)
-                    markdown(s, mut seen, mut v, n.text, NOTES_W - 14.0, HOME_REPO, .Here)
-                }
-            }
-        }
-        v.row("act", ui.Box { gap: 8.0 }) { mut v =>
-            if s.up.stage() is .Found || s.up.stage() is .Ready { push(mut v, "get", s.up.button().label, .Strong, true, .Update(.Install)) }
-            push(mut v, "no", "Close", .Quiet, true, .Update(.Notes { on: false }))
-            if s.up.stage() is .Found { v.space(); push(mut v, "skip", "Skip this version", .Quiet, true, .Update(.Skip)) }
-        }
-    }
+/// Goes to the release of this version.
+pub fn State.show_new(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.toasts.drop(GREETING)
+    cmds.send(.Go(.Repo { name: HOME_REPO, tab: .Releases, rev: "", path: "v$VERSION" }))
 }

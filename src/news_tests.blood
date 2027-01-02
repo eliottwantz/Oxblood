@@ -73,7 +73,7 @@ test "a copy that can update itself has a command for the next step, and any oth
     s.can_install = true
     assert find_cmd(s.commands(), "Check for a new version") is .Update(.Look)
     send(mut s, [.Update(.Updater { event: .Ready { version: "9.0.0" } })])
-    assert find_cmd(s.commands(), "Restart into the new version") is .Update(.Install)
+    assert find_cmd(s.commands(), "Show the new version") is .Update(.Look)
     s.can_install = false
     s.update = .Some(NewVersion { name: "9.0.0", url: "https://github.com/x" })
     let n = s.outbox.len()

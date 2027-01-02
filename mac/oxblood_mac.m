@@ -76,9 +76,16 @@ static BOOL drag_drop(id self, SEL cmd, id<NSDraggingInfo> drag) {
     return YES;
 }
 
+// The window that Blood draws. The one about updates isn't.
+static bool is_ours(NSWindow *w) {
+    Class drawn = NSClassFromString(@"UiMetalView");
+    for (NSView *v in w.contentView.subviews) if (drawn && [v isKindOfClass:drawn]) return true;
+    return false;
+}
+
 static void take_drops(NSWindow *w) {
     Class c = object_getClass(w.delegate);
-    if (!c || [w isKindOfClass:NSPanel.class]) return;
+    if (!c || !is_ours(w)) return;
     class_addMethod(c, @selector(draggingEntered:), (IMP)drag_over, "Q@:@");
     class_addMethod(c, @selector(performDragOperation:), (IMP)drag_drop, "B@:@");
     [w registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
@@ -231,7 +238,7 @@ int32_t ox_start(void) {
     center().delegate = g_listener;
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskMagnify handler:^NSEvent *(NSEvent *e) {
         NSView *view = e.window.contentView;
-        if (!view || e.magnification == 0) return e;
+        if (!view || e.magnification == 0 || !is_ours(e.window)) return e;
         NSPoint at = [view convertPoint:e.locationInWindow fromView:nil];
         g_pinch_at = NSMakePoint(at.x, view.isFlipped ? at.y : view.bounds.size.height - at.y);
         g_pinch *= fmaxf(1.0f + (float)e.magnification, 0.1f);

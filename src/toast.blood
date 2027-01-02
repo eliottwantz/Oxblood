@@ -34,7 +34,6 @@ pub fn State.sync_toasts(mut s: State) {
             s.toasts.put(APP_NEWS, toast.Toast<Msg> { sign: .Symbol { name: "arrow.down.app.fill", ink: .Good }, text, act: toast.action("Get it", .OpenUrl(n.url.clone())), close: toast.action("Not this version", .Pref(.Skip(n.name.clone()))), stay: .Always })
         }
     } else { s.toasts.drop(APP_NEWS) }
-    s.up.show(mut s.toasts) { move e => .Update(move e) }
 }
 
 /// Over everything else, in the corner of the page, and above the box you write a comment in.

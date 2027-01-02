@@ -232,12 +232,7 @@ pub fn State.app_cmds(s: State) -> Vec<Cmd> {
     out.push(Cmd { label: if s.prefs.side_hidden { "Show the sidebar" } else { "Hide the sidebar" }, key: s.key("sidebar"), msg: .Pref(.Side) })
     out.push(Cmd { label: "Refresh the sidebar", msg: .Refresh })
     out.push(Cmd { label: if s.is_light() { "Use dark colors" } else { "Use light colors" }, msg: .Pref(.Colors(if s.is_light() { .Dark } else { .Light })) })
-    if s.can_install {
-        let label = match s.up.stage() { .None => "Check for a new version", .Found => "Download the new version", .Getting => "Stop the download of the new version", .Ready => "Restart into the new version" }
-        // The shortcut never stops a download, and brings back a toast you closed before anything else.
-        let same = s.up.stage() is .None || s.up.toast_now() is .Some(_) && !(s.up.stage() is .Getting)
-        out.push(Cmd { label, key: if same { s.key("update") } else { .None }, msg: .Update(s.up.button().msg.clone()) })
-    }
+    if s.can_install { out.push(Cmd { label: if s.up.stage() is .None { "Check for a new version" } else { "Show the new version" }, key: s.key("update"), msg: .Update(.Look) }) }
     if s.pr is .None && s.place is .Settings { out.push(Cmd { label: "Close settings", key: .Some((.Escape, ui.Mods {})), msg: if s.back.is_empty() { .Go(.Home) } else { .Back } }) } else { out.push(Cmd { label: "Settings", key: s.key("settings"), msg: .Go(.Settings) }) }
     out
 }

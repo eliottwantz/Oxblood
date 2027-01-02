@@ -11,9 +11,10 @@ test "a toast keeps the mouse from what's below it, and leaves the keyboard alon
     w.prefer(.Instant)
     show(mut w, s)
     s.tell(.Done, "Updated")
-    send(mut s, [.Update(.Updater { event: .Found { version: "9.0.0", notes: [], size: 1 } })])
+    s.prefs.ran = "0.0.1"
+    s.greet(true)
     show(mut w, s)
-    for key in [updater_ui.TOAST, toast.TOLD] {
+    for key in [GREETING, toast.TOLD] {
         let r = w.rect_of(ui.key("root").child("toasts").child(key)) ?? { assert false; return }
         // On its sign, away from the buttons.
         w.input_with(mut s, .Move { x: r.x + 20.0, y: r.y + r.h / 2.0 }, draw, on)
@@ -25,7 +26,7 @@ test "a toast keeps the mouse from what's below it, and leaves the keyboard alon
     w.input_with(mut s, .Key { key: .Char { ch: ',' }, mods: ui.Mods { cmd: true } }, draw, on)
     assert s.place is .Settings
     send(mut s, [.Go(.Home)])
-    send(mut s, [.Update(.Later)])
+    send(mut s, [.Toast(.Close { key: GREETING.clone() })])
     s.hush()
     show(mut w, s)
     click(mut w, mut s, r.x + 20.0, r.y + r.h / 2.0)

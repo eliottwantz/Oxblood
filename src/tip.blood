@@ -61,7 +61,7 @@ pub fn State.hush_tip(mut s: State, msg: Msg) {
     let .Some(t) = s.tip else { return }
     if t.hushed { return }
     match msg {
-        .Tick | .KeepSize { .. } | .Poll | .PollMerge | .Refresh | .MacNews | .CloseCrash | .Toast(_) | .Update(.Updater { .. }) | .Icons(_) | .Drawn { .. } | .Pictured { .. } | .Point { .. } | .Unpoint { .. } | .ShowTip(_) => {}
+        .Tick | .KeepSize { .. } | .Poll | .PollMerge | .Refresh | .MacNews | .CloseCrash | .Toast(_) | .Update(.Updater { .. }) | .Update(.Wake) | .Icons(_) | .Drawn { .. } | .Pictured { .. } | .Point { .. } | .Unpoint { .. } | .ShowTip(_) => {}
         _ => s.tip = .Some(Tip { hushed: true, ..t.clone() })
     }
 }
