@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 - 2027-01-02
+
+- Swipe with two fingers on the trackpad to go back and forward. An arrow follows your fingers and turns red once letting go changes the page. It follows **Swipe between pages** in System Settings.
+- The sidebar and the page meet in a straight line, without round corners or a gap, and the sidebar has red artwork at the top.
+- The title bar is simpler: the sidebar's button, the app's name, then back and forward. Click the name to go to all repositories. The commands are still on `⌘K`, with **Refresh the sidebar** among them, and the settings on `⌘,`.
+- Fixed: the pointer now changes shape over the sidebar's edge, where you can drag it.
+
 ## 0.6.0 - 2027-01-01
 
 **Install this version by hand.** Oxblood 0.5.4 and older can't update to it. Download the DMG below and replace the app in Applications. Your settings and drafts stay. From then on, Oxblood updates itself.
