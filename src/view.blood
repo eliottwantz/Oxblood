@@ -618,6 +618,7 @@ pub fn draw_in(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
         // While you drag the edge, the pointer can get ahead of it.
         if s.edge_held is .Some(_) { v.cursor(.ResizeEW) }
         title_bar(s, mut v)
+        if s.dev { dev_pill(s, mut v) }
         if !s.prefs.side_hidden { side_edge(s, mut v) }
         swipe_view(s, mut v)
         if s.zoom is .Some(z) { zoom_view(s, z, mut v) }

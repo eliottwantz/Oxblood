@@ -46,6 +46,18 @@ priv fn app_name(s: State, mut v: ui.View<Msg>) {
     tip(mut v, "All repositories", "All repositories")
 }
 
+/// At the top right of the name, in a development build. It lies over the bar, so the buttons stay where they are.
+pub fn dev_pill(s: State, mut v: ui.View<Msg>) {
+    let name = v.measure_text("Oxblood", ui.Font.sized(14.0, ui.FACE_SEMIBOLD))
+    let (white, orange) = (ui.Color.from_rgb(0xFFFFFF, 1.0), ui.Color.from_rgb(0xB84A05, 1.0))
+    let (bg, ink) = if s.on_paper() { (white, orange) } else { (orange, white) }
+    v.row("dev", ui.Box { h: .Fixed(kin.TOP_H), align: .Start, pad: ui.Insets { left: LIGHTS_W + 28.0 + 6.0 + name - 6.0, top: 3.5 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        v.row("pill", ui.Box { w: .Hug, h: .Fixed(13.0), align: .Center, pad: ui.Insets.xy(5.0, 0.0), style: v.style(ui.Style { bg: .Some(bg), corners: .Capsule, blocks_input: false }) }) { mut v =>
+            v.text("t", "dev", v.style(ui.Style { font: ui.Font.sized(9.5, ui.FACE_SEMIBOLD), color: .Some(ink) }))
+        }
+    }
+}
+
 priv fn name_text(mut v: ui.View<Msg>, text: str, room: f32) {
     titled(mut v, "t", text, room, 14.0, ui.FACE_SEMIBOLD, TEXT)
     v.describe_heading()

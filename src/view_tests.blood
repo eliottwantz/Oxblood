@@ -411,17 +411,26 @@ test "the title bar has the sidebar, the name, then back and forward, and all fi
         for k in ["side", "home", "back", "on"] { let r = w.rect_of(own.child(k)) ?? return; assert r.x >= at; at = r.x + r.w }
         assert at <= (if hidden { BUTTONS_W } else { SIDE_MIN })
     }
+    // A development build says so above the name, and its pill takes no click from what's below.
+    s.dev = true
+    show(mut w, s)
+    let root = ui.key("root")
+    let (pill, back) = (w.rect_of(root.child("dev").child("pill")) ?? return, w.rect_of(root.child("bar").child("own").child("back")) ?? return)
+    assert pill.y + pill.h < kin.TOP_H / 2.0 - 5.0 && pill.x + pill.w < back.x + back.w + 4.0
+    let n = s.back.len()
+    click(mut w, mut s, back.x + 8.0, pill.y + pill.h - 1.0)
+    assert s.back.len() + 1 == n
 }
 
-test "the sidebar's paper is red in a release and blue in a development build" {
+test "the sidebar's paper is red in a release and orange in a development build" {
     let s = browsing()
     assert s.on_paper()
-    for light in [false, true] { for paper in [Paper.Red, Paper.Blue] {
+    for light in [false, true] { for paper in [Paper.Red, Paper.Orange] {
         let p = svg.render(std.bytes.of_str(paper_svg(paper, light)), PAPER_W, PAPER_H)?
         assert p.width == PAPER_W && p.height == PAPER_H
         // In a corner that has nothing but paper.
         let at = (70 * PAPER_W + 12) * 4
-        assert (p.pixels[at] > p.pixels[at + 2]) == (paper is .Red)
+        assert p.pixels[at] > p.pixels[at + 2] && (p.pixels[at + 1] > p.pixels[at + 2] + 20) == (paper is .Orange)
     } }
     // What's drawn below takes no click from the buttons.
     s.papers = [ui.ImageId.none(), ui.ImageId.none()]
