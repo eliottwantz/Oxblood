@@ -16,7 +16,6 @@ BIN=$OUT/oxblood
 VERSION=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
 # What's in the program has to be what the scripts go by.
 grep -q "^pub const VERSION: str = \"$VERSION\"" src/account.blood || { echo "package: VERSION in src/account.blood isn't $VERSION, the one in package.blood" >&2; exit 1; }
-grep -qF "$(tail -n 1 assets/update-key.pub)" src/updates.blood || { echo "package: UPDATE_KEY in src/updates.blood isn't the key in assets/update-key.pub" >&2; exit 1; }
 ID=$(sed -n 's/^pub const BUNDLE_ID: str = "\(.*\)"/\1/p' src/updates.blood)
 
 mkdir -p build "$OUT"
@@ -31,15 +30,12 @@ if [[ ! -f assets/icon.icns ]]; then
   iconutil -c icns "$set_dir" -o assets/icon.icns
 fi
 
-UPDATER=$(scripts/updater.sh)
 blood build --release -o "$BIN"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Oxblood"
 cp assets/icon.icns "$APP/Contents/Resources/icon.icns"
 cp assets/pierre-icons/LICENSE.md "$APP/Contents/Resources/pierre-icons-license.md"
-# It has code by others in it.
-cp "$UPDATER/updater/lib/LICENSES.txt" "$APP/Contents/Resources/updater-licenses.txt"
 MIN=$(otool -l "$BIN" | awk '/minos/ {print $2; exit}')
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -65,6 +61,16 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
+# Only an app that's told where its updates are has Sparkle. Any other would replace itself with the released one.
+if [[ -n ${OXBLOOD_FEED:-} ]]; then
+  scripts/sparkle.sh --into "$APP"
+  # It looks every hour, and never takes a list or an app that isn't signed with the key.
+  for entry in "SUFeedURL string $OXBLOOD_FEED" "SUPublicEDKey string ${OXBLOOD_FEED_KEY:-$(<assets/update-key.pub)}" "SUEnableAutomaticChecks bool true" \
+    "SUScheduledCheckInterval integer 3600" "SURequireSignedFeed bool true" "SUVerifyUpdateBeforeExtraction bool true" "SUSignedFeedFailureExpirationInterval integer 0"; do
+    /usr/libexec/PlistBuddy -c "Add :$entry" "$APP/Contents/Info.plist"
+  done
+  scripts/sparkle.sh --sign "$APP" --sign -
+fi
 codesign --force --sign - "$APP"
 echo "Built $APP"
 if $INSTALL; then

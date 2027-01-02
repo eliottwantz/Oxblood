@@ -72,7 +72,6 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.prefs.change(op)
             s.save_prefs = true
             if op is .Pin { .. } { s.note_locks() }
-            if s.can_install && (op is .Updates || op is .Reset) { s.orders.push(.Change { habits: s.habits() }) }
             // Lines wrap to the room they have.
             if op is .Calm(_) || op is .Reset {
                 for f in mut s.files { f.parsed = false }
@@ -196,7 +195,8 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         // The clipboard is `main`'s.
         .CopyPicked => {}
         .MarkDown { .. } | .MarkMove(_, _) => {}
-        .Update(e) => s.on_update(e)
+        .LookForUpdate => s.ask_for_update()
+        .UpdateWaits => s.wait_to_restart()
         .WhatsNew => s.show_new(mut cmds)
         .Toast(e) => s.toasts.take(e)
         .Keys(op) => s.key_op(op)

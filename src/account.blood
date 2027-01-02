@@ -81,7 +81,7 @@ pub fn is_newer(name: str, than: str) -> bool {
 }
 
 /// Looks for a newer version now and then, unless you've turned that off. A copy that can update itself
-/// has the updater for it.
+/// has Sparkle for it.
 pub fn State.look_for_update(mut s: State) {
     if s.can_install || !s.prefs.updates || (s.update_at > 0 && s.now - s.update_at < UPDATE_EVERY_S) { return }
     s.update_at = s.now

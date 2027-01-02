@@ -59,3 +59,12 @@ uint32_t ox_web(uint64_t run, const uint8_t *html, size_t n, float x, float y, f
 size_t ox_followed(uint8_t *out, size_t cap);
 /// Takes the keyboard from it, if it has it.
 void ox_leave_web(void);
+
+/// Starts Sparkle, if the app is packed with it. 1 when it's on, so this copy can update itself. In `oxblood_sparkle.m`.
+uint32_t ox_updates_start(void);
+/// Looks for an update, in Sparkle's window.
+void ox_updates_look(void);
+/// Whether it looks by itself, and whether a restart has to wait. One that waited goes on once it doesn't.
+void ox_updates_set(uint32_t looks, uint32_t busy);
+/// Whether you asked for a restart that has to wait. Taking it forgets it. News.
+uint32_t ox_updates_wait(void);

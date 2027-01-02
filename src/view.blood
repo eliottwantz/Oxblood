@@ -604,7 +604,7 @@ pub fn draw_in(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)), color: .Some(rgb(v, TEXT)) }) }) { mut v =>
         if !s.is_covered() {
             // Also in a copy that can't update itself, which has no command for it.
-            if s.key("update") is .Some((k, mods)) { on_shortcut(mut v, (k, mods), .Update(.Look)) }
+            if s.key("update") is .Some((k, mods)) { on_shortcut(mut v, (k, mods), .LookForUpdate) }
             for c in s.commands() { if c.key is .Some((k, mods)) { on_shortcut(mut v, (k, mods), c.msg.clone()) } }
             if s.key("commands") is .Some((k, mods)) { on_shortcut(mut v, (k, mods), .OpenPicker) }
             v.key(.Space, none, .Page { down: true })

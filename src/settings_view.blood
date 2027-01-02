@@ -41,9 +41,7 @@ priv fn arrange_list(s: State, key: str, title: str, group: Group, mut v: ui.Vie
 }
 
 priv fn update_about(s: State) -> str {
-    if s.can_install { return s.update_said().0 }
-    let more: str = if s.update is .Some(n) { "${n.name} is out. ${s.blocked}" } else { s.blocked.clone() }
-    "This is Oxblood $VERSION. $more".trim()
+    if !s.can_install && s.update is .Some(n) { "This is Oxblood $VERSION. ${n.name} is out." } else { "This is Oxblood $VERSION." }
 }
 
 pub fn settings_page(s: State, mut v: ui.View<Msg>) {
@@ -69,7 +67,7 @@ pub fn settings_page(s: State, mut v: ui.View<Msg>) {
             }
             seam(mut v, "r9")
             setting(mut v, "update", "Tell me about new versions", update_about(s)) { mut v =>
-                if s.can_install { push(mut v, "look", s.update_said().1, .Soft, true, .Update(.Look)) } else if s.update is .Some(n) { get_button(n, mut v) }
+                if s.can_install { push(mut v, "look", "Check now", .Soft, true, .LookForUpdate) } else if s.update is .Some(n) { get_button(n, mut v) }
                 toggle(mut v, "Tell me about new versions", p.updates, .Pref(.Updates))
             }
         }

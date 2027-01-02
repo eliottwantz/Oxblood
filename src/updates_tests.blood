@@ -1,48 +1,25 @@
-/// What the app does with an update. The rest is tested in `updater_window`.
+/// What the app does around an update. Sparkle does the update itself.
 namespace oxblood
 
-priv fn heard(e: updater.Event) -> Msg { .Update(.Updater { event: e.clone() }) }
-priv fn found(version: str) -> Msg { heard(.Found { version: version.clone(), notes: [updater.Note { version: version.clone(), text: "- New" }], size: 10 }) }
 /// The text of the toast after an update, or "".
 priv fn says(s: State) -> str { if s.toasts.get(GREETING) is .Some(t) { t.text.clone() } else { "" } }
 
-test "an update is downloaded when you ask, and then restarts the app" {
+test "a copy with Sparkle leaves looking to it" {
     let s = State { can_install: true, now: 1_000_000 }
     send(mut s, [.Poll])
-    // The updater looks, so the app itself doesn't.
-    assert asked(s, .Update) == 0 && s.habits() == updater.Habits { looks: true, installs: false, at_open: true, every_s: 3600, first_s: 2 }
-    send(mut s, [found("9.0.0")])
-    assert s.up.is_open() && s.up.stage() is .Found && s.orders.is_empty() && s.toasts.is_empty()
-    send(mut s, [.Update(.Install)])
-    assert s.orders == [updater.Order.Install] && s.up.stage() is .Getting
-    send(mut s, [heard(.Ready { version: "9.0.0" })])
-    assert !s.restart
-    send(mut s, [.Update(.Install)])
-    assert s.restart
+    assert asked(s, .Update) == 0 && !s.looks
+    send(mut s, [.LookForUpdate])
+    assert s.looks && s.outbox.is_empty()
 }
 
-test "a restart waits for what you're writing" {
+test "a restart waits for what you're writing, and says so" {
     let s = State { can_install: true, making: .Some(Making {}) }
-    send(mut s, [heard(.Ready { version: "9.0.0" }), .Update(.Install)])
-    assert !s.restart && s.up.is_open()
+    assert s.is_writing()
+    send(mut s, [.UpdateWaits])
+    assert s.toasts.has(WAITING)
     s.making = .None
-    send(mut s, [.Update(.Close), .Update(.Install)])
-    assert s.restart
-}
-
-test "the settings say how far an update is, and lead to its window" {
-    let s = State { can_install: true }
-    assert s.update_said() == ("This is Oxblood $VERSION", "Check now")
-    send(mut s, [heard(.Ready { version: "9.0.0" })])
-    assert !s.up.is_open() && s.update_said() == ("This is $VERSION. A new version is ready.", "Show it")
-    send(mut s, [.Update(.Look)])
-    assert s.up.is_open()
-}
-
-test "turning it off reaches the updater" {
-    let s = State { can_install: true }
-    send(mut s, [.Pref(.Updates)])
-    assert s.orders == [updater.Order.Change { habits: updater.Habits { looks: false, installs: false, at_open: true, every_s: 3600, first_s: 2 } }]
+    send(mut s, [.Tick])
+    assert !s.is_writing() && !s.toasts.has(WAITING)
 }
 
 test "the first start of a newer version says so once, and leads to its release" {

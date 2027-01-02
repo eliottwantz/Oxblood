@@ -5,7 +5,7 @@
 # Once per Mac, with a paid Apple Developer account:
 # - Put the team's Developer ID Application certificate and its private key in the keychain, from a .p12.
 # - Save a login for Apple's notary service: xcrun notarytool store-credentials notary-profile
-# - For --draft: mise use -g packslip zstd, and Sealwax 0.5 or later with its sealed room turned on, which signs once you approve.
+# - For --draft: Sealwax 0.5 or later with its sealed room turned on, which signs once you approve.
 # Installed copies only take updates signed with that key and by that team, so losing either means that people have to
 # download the next version by hand.
 set -euo pipefail
@@ -47,7 +47,7 @@ APP=$OUT/Oxblood.app
 DMG=$OUT/Oxblood-$VERSION.dmg
 PROFILE=${OXBLOOD_NOTARY_PROFILE:-notary-profile}
 KEY=${OXBLOOD_KEY:-Oxblood update key}
-# Installed copies only take updates by the team they know.
+# Installed copies only take updates by the team that signed them.
 TEAM=$(sed -n 's/^pub const UPDATE_TEAM: str = "\(.*\)"/\1/p' src/updates.blood)
 PROJECT=$(sed -n 's/^pub const HOME_REPO: str = "\(.*\)"/\1/p' src/account.blood)
 # The commit a finished and notarized app was built from. Without it, there's nothing to sign.
@@ -80,10 +80,8 @@ if $DRAFT; then
   COMMIT=$(git rev-parse HEAD)
   REPO=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || die "gh can't find this repository on GitHub"
   [[ $REPO == "$PROJECT" ]] || die "this is $REPO, but the app looks for updates in $PROJECT"
-  for tool in packslip zstd sealwax; do command -v "$tool" >/dev/null || die "$tool isn't installed. The top of scripts/release.sh says what a release needs"; done
-  grep -qE "^## \[?$VERSION\]?( |$)" CHANGELOG.md 2>/dev/null || die "CHANGELOG.md has no notes for $VERSION. Draft them with: mise run notes"
-  # Oxblood 0.2.0 and older close when they show notes with this in them, and an update shows the notes of every version since.
-  ! grep -qF -e '<!--' CHANGELOG.md || die "CHANGELOG.md has the start of an HTML comment, which closes Oxblood 0.2.0 and older. Say it in words"
+  command -v sealwax >/dev/null || die "sealwax isn't installed. The top of scripts/release.sh says what a release needs"
+  scripts/notes.sh --print "$VERSION" >/dev/null || die "CHANGELOG.md has no notes for $VERSION. Draft them with: mise run notes"
   gh api "repos/$REPO/commits/$COMMIT" --silent 2>/dev/null || die "push commit ${COMMIT:0:12} to $REPO first"
   # Lists drafts too, which looking a release up by its tag wouldn't find.
   TAGS=$(gh api --paginate "repos/$REPO/releases" --jq '.[].tag_name') || die "can't read the releases of $REPO"
@@ -97,8 +95,8 @@ blood lint
 
 say "Building $VERSION"
 rm -f "$READY"
-scripts/package.sh --out "$OUT"
-if $DRAFT; then scripts/updater.sh --build >/dev/null; fi
+# Where installed copies look for updates: always the latest release.
+OXBLOOD_FEED=https://github.com/$PROJECT/releases/latest/download/appcast.xml scripts/package.sh --out "$OUT"
 
 TMP=$(mktemp -d)
 DONE=false
@@ -127,12 +125,14 @@ rm -f "$DMG" "$DMG.sha256"
 # Apple only notarizes apps with the hardened runtime.
 if $REHEARSE; then
   DMG=$OUT/Oxblood-$VERSION-rehearsal.dmg
+  scripts/sparkle.sh --sign "$APP" --options runtime --sign -
   codesign --force --options runtime --sign - "$APP"
 else
+  scripts/sparkle.sh --sign "$APP" --options runtime --timestamp --sign "$ID"
   codesign --force --options runtime --timestamp --sign "$ID" "$APP"
 fi
 if ! $REHEARSE; then
-  codesign --verify --strict -R "=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists \
+  codesign --verify --deep --strict -R "=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists \
       and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = $TEAM" "$APP" ||
     die "the app isn't signed with the team's Developer ID"
 fi
@@ -161,7 +161,7 @@ if ! $REHEARSE; then codesign --timestamp --sign "$ID" "$DMG"; fi
 
 # What people will copy out of it has to be intact.
 hdiutil attach -quiet -readonly -nobrowse -mountpoint "$TMP/mount" "$DMG"
-codesign --verify --strict "$TMP/mount/Oxblood.app" || die "the app inside the DMG has a broken signature"
+codesign --verify --deep --strict "$TMP/mount/Oxblood.app" || die "the app inside the DMG has a broken signature"
 hdiutil detach -quiet "$TMP/mount"
 
 if $REHEARSE; then

@@ -72,12 +72,8 @@ pub struct State {
     pub inbox_error: str = ""
     /// Nothing works until this is fixed, and the page says how.
     pub trouble: Option<Trouble> = .None
-    /// How an update of this copy goes, what the updater is to do, and whether to restart into it.
-    pub up: updater_window.Updates = updater_window.Updates.new("Oxblood", VERSION)
-    pub orders: Vec<updater.Order> = []
-    pub restart: bool = false
-    /// Why this copy can't update itself.
-    pub blocked: str = ""
+    /// Have Sparkle look for a new version: `main` does.
+    pub looks: bool = false
     /// A newer version, for a copy that can't update itself, and when it was last looked for.
     pub update: Option<NewVersion> = .None
     pub update_at: i64 = 0

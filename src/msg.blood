@@ -53,8 +53,10 @@ pub enum Msg {
     MarkDown { doc: MarkDoc, at: (f32, f32), clicks: u32, extend: bool }
     MarkMove(f32, f32)
     MarkUp
-    /// What happens to an update of the app, and to the toasts.
-    Update(updater_window.Event)
+    /// Look for a new version of the app.
+    LookForUpdate
+    /// You asked for the restart into a new version while you were writing something.
+    UpdateWaits
     /// What changed in this version.
     WhatsNew
     Toast(toast.Event)
