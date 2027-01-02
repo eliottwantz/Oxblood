@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.4 - 2027-01-01
+
+- Updates have a window of their own, as in other Mac apps. It shows what's new, and you choose to install the update, skip that version or be reminded later.
+- Open that window from the settings, or with **Check for a new version** in `⌘K`.
+
 ## 0.5.3 - 2027-01-01
 
 - Built with Blood 0.0.30. Everything works as before.
