@@ -17,6 +17,6 @@ Package {
     ]
     ffi: Ffi {
         symbols: ["ox_*"]
-        macos: Link { c_sources: ["mac/oxblood_mac.m", "mac/oxblood_net.m", "mac/oxblood_web.m", "mac/oxblood_sparkle.m"], include_dirs: ["mac"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit", "UserNotifications", "UniformTypeIdentifiers", "WebKit"] }
+        macos: Link { c_sources: ["mac/oxblood_mac.m", "mac/oxblood_net.m", "mac/oxblood_web.m", "mac/oxblood_sparkle.m", "mac/oxblood_swipe.m"], include_dirs: ["mac"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit", "UserNotifications", "UniformTypeIdentifiers", "WebKit"] }
     }
 }

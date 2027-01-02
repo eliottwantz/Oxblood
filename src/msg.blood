@@ -151,6 +151,8 @@ pub enum Msg {
     Go(Place)
     Back
     Forward
+    /// How far two fingers are on their way back, or forward below 0: see `State.swipe`.
+    Swipe(f32)
     CloseCompare
     /// Asks again about what's still running.
     Poll

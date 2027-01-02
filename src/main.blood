@@ -206,6 +206,10 @@ priv fn step(
             if item >= 0 { oxblood.update(mut s, .RunBar(item.to_u64()), mut cmds) }
             let times = oxblood.Mac.pinched()
             if times != 1.0 { oxblood.update(mut s, .Zoom(.By { times, at: .Some((oxblood.Mac.pinch_x(), oxblood.Mac.pinch_y())) }), mut cmds) }
+            let to = oxblood.Mac.swiped()
+            if to != 0 { oxblood.update(mut s, if to > 0 { .Back } else { .Forward }, mut cmds) }
+            let part = oxblood.Mac.swiping()
+            if part != s.swipe { oxblood.update(mut s, .Swipe(part), mut cmds) }
             let files = picked_files()
             if files.len() > 0 { oxblood.update(mut s, .Attach(move files), mut cmds) }
         }
@@ -352,6 +356,10 @@ pub fn main() -> u8 {
                 if s.can_install {
                     if s.looks { s.looks = false; oxblood.Mac.updates_look() }
                     oxblood.Mac.updates_set(if s.prefs.updates { 1 } else { 0 }, if s.is_writing() { 1 } else { 0 })
+                }
+                if news >= 0 {
+                    let (back, ahead) = s.swipes()
+                    oxblood.Mac.swipe_set(if back { 1 } else { 0 }, if ahead { 1 } else { 0 })
                 }
                 if !r.is_open(ui.app.MAIN) { continue }
                 let screen: Option<ui.DisplayMetrics> = .None

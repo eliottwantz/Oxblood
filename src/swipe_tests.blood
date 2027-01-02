@@ -1,0 +1,35 @@
+namespace oxblood
+
+test "a swipe goes only where there's a page, and not under something that's open" {
+    let s = State { now: 1000 }
+    assert s.swipes() == (false, false)
+    send(mut s, [.Go(repo_place("o/r", .Releases)), .Go(.Home)])
+    assert s.swipes() == (true, false)
+    send(mut s, [.Back])
+    assert s.swipes() == (true, true)
+    send(mut s, [.OpenPicker])
+    assert s.swipes() == (false, false)
+}
+
+test "the arrow follows the fingers at its edge, and turns no page by itself" {
+    let s = State { now: 1000 }
+    send(mut s, [.Go(repo_place("o/r", .Releases)), .Go(.Home), .Back])
+    let was = s.here()
+    let w = ui.Scene.open<Msg>(8192, s.w, s.h)
+    w.prefer(.Instant)
+    let id = ui.key("root").child("swipe").child("o")
+    show(mut w, s)
+    assert w.rect_of(id) is .None
+    send(mut s, [.Swipe(0.5)])
+    show(mut w, s)
+    let half = (w.rect_of(id) ?? return).x
+    send(mut s, [.Swipe(1.0)])
+    show(mut w, s)
+    assert (w.rect_of(id) ?? return).x > half && half >= s.side_w()
+    send(mut s, [.Swipe(0.0 - 1.0)])
+    show(mut w, s)
+    assert (w.rect_of(id) ?? return).x > s.w - 100.0
+    send(mut s, [.Swipe(0.0)])
+    show(mut w, s)
+    assert w.rect_of(id) is .None && s.here() == was
+}

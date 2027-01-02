@@ -214,6 +214,8 @@ pub struct State {
     /// A status change GitHub hasn't answered yet.
     pub changing: Option<(PrRef, Status)> = .None
 
+    /// How far two fingers are on their way back, or forward below 0. At 1, letting go turns the page.
+    pub swipe: f32 = 0.0
     /// The picture that's open over the window.
     pub zoom: Option<Zoom> = .None
     pub picker: Option<Picker> = .None

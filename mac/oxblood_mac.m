@@ -245,6 +245,7 @@ int32_t ox_start(void) {
         tell();
         return e;
     }];
+    ox_swipe_start();
     read_settings();
     return g_pipe[0];
 }

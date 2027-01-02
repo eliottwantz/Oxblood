@@ -64,6 +64,7 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Go(p) => { let _ = s.visit(p, true) }
         .Back => s.retrace(true)
         .Forward => s.retrace(false)
+        .Swipe(part) => s.swipe = part
         .CloseCompare => s.close_compare()
         .Poll => { s.poll(); s.poll_watched(); s.look_for_update() }
         .OnPage(op) => { s.page_op(op); s.sync_pics() }

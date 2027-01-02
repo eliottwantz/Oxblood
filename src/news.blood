@@ -28,6 +28,12 @@ pub extern service Mac {
     fn pinched() -> f32 = "ox_pinched"
     fn pinch_x() -> f32 = "ox_pinch_x"
     fn pinch_y() -> f32 = "ox_pinch_y"
+    /// Whether two fingers sideways go back, and forward.
+    fn swipe_set(back: u32, ahead: u32) = "ox_swipe_set"
+    /// How far they are: 1 turns the page back once they let go, and -1 turns it forward.
+    fn swiping() -> f32 = "ox_swiping"
+    /// 1 when they went back, and -1 forward. Taking it forgets it.
+    fn swiped() -> i32 = "ox_swiped"
     /// Has page `run` in a web view at these points of the window, loading `html` when it's another one than before. No
     /// `run` takes it away. 1 when the web view came or went, so the window has to be drawn again.
     fn web(run: u64, html: [u8], x: f32, y: f32, w: f32, h: f32) -> u32 = "ox_web"

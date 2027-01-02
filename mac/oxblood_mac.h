@@ -52,6 +52,15 @@ float ox_pinched(void);
 float ox_pinch_x(void);
 float ox_pinch_y(void);
 
+/// Has two fingers sideways go back and forward. In `oxblood_swipe.m`.
+void ox_swipe_start(void);
+/// Whether there's a page to go back to, and one to go forward to.
+void ox_swipe_set(uint32_t back, uint32_t ahead);
+/// How far the fingers are, from 0 to 1 and a bit more, or below 0 on the way forward. From 1 on, letting go turns the page. News.
+float ox_swiping(void);
+/// 1 when they went back, -1 when they went forward, or 0. Taking it forgets it. News.
+int32_t ox_swiped(void);
+
 /// Has the preview of an artifact over these points of the window, counted from its top left. Another `run` than before
 /// loads `html`, and 0 takes it away. 1 when a web view came or went. In `oxblood_web.m`.
 uint32_t ox_web(uint64_t run, const uint8_t *html, size_t n, float x, float y, float w, float h);

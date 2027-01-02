@@ -1,0 +1,29 @@
+/// Going back and forward with two fingers on the trackpad: see `mac/oxblood_swipe.m`.
+namespace oxblood
+
+/// Whether a swipe goes back, and forward. Not with something open over the page.
+pub fn State.swipes(s: State) -> (bool, bool) {
+    if s.is_covered() { (false, false) } else { (s.back.len() > 0, s.ahead.len() > 0) }
+}
+
+const SWIPE_D: f32 = 44.0
+
+/// An arrow that comes in from the edge with your fingers. Once it's red, letting go turns the page.
+pub fn swipe_view(s: State, mut v: ui.View<Msg>) {
+    if s.swipe == 0.0 { return }
+    let back = s.swipe > 0.0
+    let part = std.num.min<f32>(std.f32.abs(s.swipe), 1.0)
+    let there = part >= 1.0
+    let side = 16.0 * part
+    let pad = if back { ui.Insets { left: (if s.prefs.side_hidden { 0.0 } else { s.side_w() }) + side } } else { ui.Insets { right: s.edge() + side } }
+    v.col("swipe", ui.Box { h: .Fill, justify: .Center, align: if back { .Start } else { .End }, pad, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        let look = ui.Style {
+            bg: .Some(rgb(v, if there { BLOOD } else { RAISED }).with_alpha(0.3 + 0.7 * part)), border_w: 1.0, border: .Some(rgb(v, if there { BLOOD } else { LINE }).with_alpha(part))
+            corners: .Circle, shadow_blur: 16.0, shadow_dy: 4.0, shadow_alpha: 0.3 * part
+        }
+        v.row("o", ui.Box { w: .Fixed(SWIPE_D), h: .Fixed(SWIPE_D), align: .Center, justify: .Center, style: v.style(look) }) { mut v =>
+            v.system_symbol("s", if back { "chevron.left" } else { "chevron.right" }, 20.0, 16.0, 3, .Color { color: rgb(v, if there { SHINE } else { TEXT }).with_alpha(0.3 + 0.7 * part) })
+        }
+        v.decorative()
+    }
+}
