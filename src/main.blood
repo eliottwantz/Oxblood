@@ -290,7 +290,7 @@ pub fn main() -> u8 {
             oxblood.Mac.keep_log(std.bytes.of_str("$logs/last.log"))
         }
         let news = if shots.is_empty() { oxblood.Mac.start() } else { -1 }
-        if news >= 0 { s.can_install = oxblood.Mac.updates_start() == 1; s.mac_light = oxblood.Mac.light() == 1; s.notes_state = oxblood.NotesState.of(oxblood.Mac.notes()) }
+        if news >= 0 { let on = oxblood.Mac.updates_start(); s.can_install = on == 1; s.dev = on == 0; s.mac_light = oxblood.Mac.light() == 1; s.notes_state = oxblood.NotesState.of(oxblood.Mac.notes()) }
         if !path.is_empty() { s.book = oxblood.load_drafts(if std.sys.Fs.exists(path) ?? false { path } else { oxblood.old_drafts_path() }) }
         let prefs = if shots.is_empty() { oxblood.prefs_path() } else { "" }
         if !prefs.is_empty() {
@@ -393,8 +393,14 @@ pub fn main() -> u8 {
                     again = (moved || waits) && !again || waits && !web.is_none()
                     if again { r.wake_now() }
                 }
-                let shape: ui.PointerCursor = if s.on_edge() { .ResizeEW } else { .Default }
-                let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.set_cursor(shape) }
+                if s.papers.is_empty() {
+                    let _ = r.with_window(ui.app.MAIN) { mut w => for light in [false, true] {
+                        let id = ui.ImageId.none()
+                        if (try svg.render(std.bytes.of_str(oxblood.paper_svg(s.paper(), light)), oxblood.PAPER_W * 2, oxblood.PAPER_H * 2)) is .Ok(p) { id = w.upload_image(p.pixels, p.width, p.height) }
+                        s.papers.push(id)
+                    } }
+                    r.invalidate(ui.app.MAIN)
+                }
                 if s.icons.is_empty() {
                     let ids: Vec<ui.ImageId> = []
                     let _ = r.with_window(ui.app.MAIN) { mut w =>

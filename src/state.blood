@@ -56,7 +56,6 @@ pub struct State {
     pub w: f32 = 1360.0
     pub h: f32 = 860.0
     /// The pointer is over the sidebar's edge, and how far from it the edge was when you grabbed it.
-    pub edge_over: bool = false
     pub edge_held: Option<f32> = .None
     /// The window fills the screen, which isn't a size to open at.
     pub full: bool = false
@@ -260,6 +259,10 @@ pub struct State {
     pub watched: Vec<Watch> = []
     pub watch_at: i64 = 0
     pub save_prefs: bool = false
+    /// Made on this Mac, not a release.
+    pub dev: bool = false
+    /// What's behind the top of the sidebar, in a dark window and in a light one. Empty until they're ready.
+    pub papers: Vec<ui.ImageId> = []
     /// The file icons, in the order of `ICONS`. Empty until they're ready.
     pub icons: Vec<ui.ImageId> = []
     /// Bytes the cache holds, measured when Settings opens.

@@ -170,7 +170,7 @@ test "⌘B hides the sidebar and gives the page its room, even while you write a
     let (wide, cols) = (s.diff_w(), s.code_cols())
     w.input_with(mut s, .Key { key: .Char { ch: 'b' }, mods: ui.Mods { cmd: true } }, draw, on)
     show(mut w, s)
-    assert s.prefs.side_hidden && s.save_prefs && s.diff_w() == wide + SIDE_W + kin.GAP && s.code_cols() > cols
+    assert s.prefs.side_hidden && s.save_prefs && s.diff_w() == wide + SIDE_W && s.code_cols() > cols
 
     // What's drawn moved with it: the diff's fourth row opens the comment box.
     click(mut w, mut s, FILES_W + 200.0, kin.TOP_H + HEAD_H + 1.0 + BAR_H + 28.0 + ROW_H * 2.5)
@@ -240,8 +240,7 @@ test "the title bar holds the page's buttons, and Escape leaves Settings" {
     key(mut w, mut s, .Char { ch: 'x' }, ui.Mods {})
     go(mut s, [.CloseMenu])
     show(mut w, s)
-    // The gear is the last of the sidebar's buttons.
-    click(mut w, mut s, SIDE_W - 25.0, 16.0)
+    key(mut w, mut s, .Char { ch: ',' }, ui.Mods { cmd: true })
     assert s.place is .Settings
     key(mut w, mut s, .Escape, ui.Mods {})
     assert s.place == repo_place("o/r", .Code)
@@ -277,15 +276,8 @@ test "a button says what it does once the pointer rests on it, and not after a c
     assert s.here() == Place.Home && s.tip is .Some(t) && t.hushed
 }
 
-test "the refresh button turns while the sidebar refreshes, and the page's mark skips the app's own checks" {
+test "a page's busy mark skips the app's own checks" {
     let s = browsing()
-    go(mut s, [.Refresh])
-    assert s.inbox_busy
-    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
-    w.prefer(.Instant)
-    show(mut w, s)
-    w.input_with(mut s, .Move { x: SIDE_W - 53.0, y: kin.TOP_H / 2.0 }, draw, on)
-    assert s.tip is .Some(t) && t.text == "Refreshing the sidebar…"
     go(mut s, [.Reload])
     assert s.page_busy()
     s.quiet = true
@@ -294,13 +286,13 @@ test "the refresh button turns while the sidebar refreshes, and the page's mark 
     assert s.page_busy()
 }
 
-test "the house in the title bar goes to all repositories in one click" {
+test "the app's name in the title bar goes to all repositories in one click" {
     let s = browsing()
     go(mut s, [.OpenPr(PrRef { repo: "o/r", number: 7 })])
     let w = ui.Scene.open<Msg>(4096, s.w, s.h)
     w.prefer(.Instant)
     show(mut w, s)
-    // It's the second button, after the sidebar's.
+    // It's after the sidebar's button.
     click(mut w, mut s, LIGHTS_W + 28.0 + 14.0, kin.TOP_H / 2.0)
     assert s.here() == Place.Home && s.pr is .None
     // Home is a move like any other, so Back returns to the pull request.
@@ -356,14 +348,16 @@ test "dragging the sidebar's edge resizes it, and a double-click brings its widt
     show(mut w, s)
     let (wide, y) = (s.diff_w(), 400.0f32)
     w.input_with(mut s, .Move { x: SIDE_W + 1.0, y }, draw, on)
-    assert s.on_edge() && s.side_w() == SIDE_W
+    show(mut w, s)
+    assert w.cursor() == ui.PointerCursor.ResizeEW && s.side_w() == SIDE_W
     w.input_with(mut s, .Down { x: SIDE_W + 1.0, y }, draw, on)
     // It stays under the pointer, wherever on it you took it, and past the edge's own reach.
     w.input_with(mut s, .Move { x: SIDE_W + 61.0, y }, draw, on)
     show(mut w, s)
     assert s.side_w() == SIDE_W + 60.0 && s.diff_w() == wide - 60.0 && !s.save_prefs
     w.input_with(mut s, .Move { x: 20.0, y }, draw, on)
-    assert s.side_w() == SIDE_MIN
+    show(mut w, s)
+    assert s.side_w() == SIDE_MIN && w.cursor() == ui.PointerCursor.ResizeEW
     w.input_with(mut s, .Move { x: 1300.0, y }, draw, on)
     assert s.side_w() == SIDE_MAX
     w.input_with(mut s, .Up { x: 1300.0, y }, draw, on)
@@ -401,4 +395,39 @@ test "the arrow on a hunk's header asks for the lines above it" {
     show(mut w, s)
     click(mut w, mut s, SIDE_W + FILES_W + 25.0, kin.TOP_H + HEAD_H + 1.0 + BAR_H + 14.0)
     assert asked(s, .Whole) == 1 && s.target is .None
+}
+
+test "the title bar has the sidebar, the name, then back and forward, and all fit beside the page" {
+    let s = browsing()
+    go(mut s, [.Go(.Home)])
+    s.prefs.side_w = SIDE_MIN.to_u64()
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    for hidden in [false, true] {
+        s.prefs.side_hidden = hidden
+        show(mut w, s)
+        let own = ui.key("root").child("bar").child("own")
+        let at = LIGHTS_W
+        for k in ["side", "home", "back", "on"] { let r = w.rect_of(own.child(k)) ?? return; assert r.x >= at; at = r.x + r.w }
+        assert at <= (if hidden { BUTTONS_W } else { SIDE_MIN })
+    }
+}
+
+test "the sidebar's paper is red in a release and blue in a development build" {
+    let s = browsing()
+    assert s.on_paper()
+    for light in [false, true] { for paper in [Paper.Red, Paper.Blue] {
+        let p = svg.render(std.bytes.of_str(paper_svg(paper, light)), PAPER_W, PAPER_H)?
+        assert p.width == PAPER_W && p.height == PAPER_H
+        // In a corner that has nothing but paper.
+        let at = (70 * PAPER_W + 12) * 4
+        assert (p.pixels[at] > p.pixels[at + 2]) == (paper is .Red)
+    } }
+    // What's drawn below takes no click from the buttons.
+    s.papers = [ui.ImageId.none(), ui.ImageId.none()]
+    let w = ui.Scene.open<Msg>(4096, s.w, s.h)
+    w.prefer(.Instant)
+    show(mut w, s)
+    click(mut w, mut s, LIGHTS_W + 14.0, kin.TOP_H / 2.0)
+    assert s.prefs.side_hidden && !s.on_paper()
 }

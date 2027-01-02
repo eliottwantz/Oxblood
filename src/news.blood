@@ -41,7 +41,8 @@ pub extern service Mac {
     fn followed(mut out: [u8]) -> u64 = "ox_followed"
     /// Takes the keyboard back from it.
     fn leave_web() = "ox_leave_web"
-    /// Starts Sparkle, which updates the app in a window of its own. 1 when this copy can update itself.
+    /// Starts Sparkle, which updates the app in a window of its own. 1 when this copy can update itself, 0 in a
+    /// development build, and 2 when Sparkle didn't start.
     fn updates_start() -> u32 = "ox_updates_start"
     fn updates_look() = "ox_updates_look"
     /// Whether it looks by itself, and whether a restart has to wait.

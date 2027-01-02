@@ -175,7 +175,7 @@ pub fn State.tree_h(s: State) -> f32 { if s.beside() || s.page.commit is .None {
 /// The height of the open file and an open log.
 pub fn State.file_h(s: State) -> f32 {
     let head = if s.place is .Run { .. } { HEAD_H } else { TABS_H }
-    std.num.max<f32>(s.h - s.edge() - kin.TOP_H - head - BAR_H - 2.0 - s.find_h(), 60.0)
+    std.num.max<f32>(s.h - kin.TOP_H - head - BAR_H - 2.0 - s.find_h(), 60.0)
 }
 pub fn State.log_cols(s: State) -> u64 { std.num.max<u64>(((s.main_w() - FILES_W - 90.0) / s.mono_w()).to_u64(), 20) }
 

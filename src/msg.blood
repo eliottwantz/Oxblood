@@ -4,7 +4,6 @@ namespace oxblood
 /// What happens to the sidebar's edge. Places are counted from the window's left.
 @derive(Copy, Eq)
 pub enum EdgeOp {
-    Over(bool)
     Grab(f32)
     To(f32)
     Done

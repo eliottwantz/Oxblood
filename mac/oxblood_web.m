@@ -92,9 +92,6 @@ uint32_t ox_web(uint64_t run, const uint8_t *html, size_t n, float x, float y, f
     g_web.UIDelegate = g_web;
     g_web.allowsMagnification = YES;
     g_web.allowsLinkPreview = NO;
-    g_web.wantsLayer = YES;
-    g_web.layer.cornerRadius = 8;
-    g_web.layer.masksToBounds = YES;
     [under.superview addSubview:g_web positioned:NSWindowAbove relativeTo:under];
     [g_web loadHTMLString:[[NSString alloc] initWithBytes:html length:n encoding:NSUTF8StringEncoding] ?: @"" baseURL:nil];
     return 1;

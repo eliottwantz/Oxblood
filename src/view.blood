@@ -566,11 +566,9 @@ priv fn review_panel(s: State, mut v: ui.View<Msg>) {
 pub fn center(key: str, title: str, detail: str, mut v: ui.View<Msg>) { kin.blank(mut v, key, title, detail, skin(v)) }
 
 priv fn main_pane(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
-    // Beside the sidebar it's a card with round corners, which cut off what's in it.
-    let card = !s.prefs.side_hidden
-    v.col("main", ui.Box { h: .Fill, style: v.style(skin(v).page_style(card)) }) { mut v =>
+    v.col("main", ui.Box { h: .Fill, style: v.style(skin(v).page_style(false)) }) { mut v =>
         // Under the title bar.
-        v.rect("top", ui.Box { h: .Fixed(if card { kin.TOP_H - kin.GAP } else { kin.TOP_H }), style: v.style(ui.Style { bg: .Some(rgb(v, BG)) }) })
+        v.rect("top", ui.Box { h: .Fixed(kin.TOP_H), style: v.style(ui.Style { bg: .Some(rgb(v, BG)) }) })
         if s.trouble is .Some(t) && !(s.here() is .Settings) { sign_in(s, t, mut v); return }
         let .Some(pr) = s.pr else { page(s, mut seen, mut v); if s.find is .Some(f) { find_bar(f, mut v) }; return }
         if !s.error.is_empty() { problem(s, s.error, mut v) }
@@ -601,7 +599,8 @@ pub fn draw_in(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
     seen.start(s)
     let none = ui.Mods {}
     mark_light(mut v, s.is_light())
-    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, BG)), color: .Some(rgb(v, TEXT)) }) }) { mut v =>
+    v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, SIDE)), color: .Some(rgb(v, TEXT)) }) }) { mut v =>
+        paper(s, mut v)
         if !s.is_covered() {
             // Also in a copy that can't update itself, which has no command for it.
             if s.key("update") is .Some((k, mods)) { on_shortcut(mut v, (k, mods), .LookForUpdate) }
@@ -612,11 +611,12 @@ pub fn draw_in(s: State, mut seen: Sight, mut v: ui.View<Msg>) {
             if s.key("file2") is .Some((k, mods)) && !s.here().repo().is_empty() { on_shortcut(mut v, (k, mods), .PickIn(.Files)) }
             v.key(.Space, ui.Mods { shift: true }, .Page { down: false })
         }
-        let around = if s.prefs.side_hidden { ui.Insets {} } else { ui.Insets { top: kin.GAP, right: kin.GAP, bottom: kin.GAP } }
-        v.row("app", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, SIDE)), pad: around }) }) { mut v =>
+        v.row("app", ui.Box { h: .Fill }) { mut v =>
             if !s.prefs.side_hidden { sidebar(s, mut v) }
             main_pane(s, mut seen, mut v)
         }
+        // While you drag the edge, the pointer can get ahead of it.
+        if s.edge_held is .Some(_) { v.cursor(.ResizeEW) }
         title_bar(s, mut v)
         if !s.prefs.side_hidden { side_edge(s, mut v) }
         swipe_view(s, mut v)

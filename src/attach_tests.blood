@@ -111,7 +111,7 @@ test "a preview is drawn, stepped over, clicked away and brought back" {
     let w = ui.Scene.open<Msg>(4096, s.w, s.h)
     w.prefer(.Instant)
     show(mut w, s)
-    let (x, y) = (s.side_w() + 26.0, s.h - s.edge() - DOCK_H + 46.0)
+    let (x, y) = (s.side_w() + 26.0, s.h - DOCK_H + 46.0)
     click(mut w, mut s, x + 400.0, y + 18.0 * 5.5)
     assert s.box.caret == s.box.text.len()
     click(mut w, mut s, x + 60.0, y + 18.0 * 3.0)

@@ -15,7 +15,7 @@ pub fn swipe_view(s: State, mut v: ui.View<Msg>) {
     let part = std.num.min<f32>(std.f32.abs(s.swipe), 1.0)
     let there = part >= 1.0
     let side = 16.0 * part
-    let pad = if back { ui.Insets { left: (if s.prefs.side_hidden { 0.0 } else { s.side_w() }) + side } } else { ui.Insets { right: s.edge() + side } }
+    let pad = if back { ui.Insets { left: (if s.prefs.side_hidden { 0.0 } else { s.side_w() }) + side } } else { ui.Insets { right: side } }
     v.col("swipe", ui.Box { h: .Fill, justify: .Center, align: if back { .Start } else { .End }, pad, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
         let look = ui.Style {
             bg: .Some(rgb(v, if there { BLOOD } else { RAISED }).with_alpha(0.3 + 0.7 * part)), border_w: 1.0, border: .Some(rgb(v, if there { BLOOD } else { LINE }).with_alpha(part))

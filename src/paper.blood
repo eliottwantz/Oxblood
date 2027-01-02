@@ -1,0 +1,100 @@
+/// The top of the sidebar: a drawing of a drop and a merge, on red paper. A development build has it on blue, like a
+/// blueprint, which tells it from a release.
+namespace oxblood
+
+/// One sheet of it. They go on beside each other without a seam.
+pub const PAPER_W: u64 = 640
+pub const PAPER_H: u64 = 80
+/// Where it starts to fade into the sidebar.
+const PAPER_FADE: f32 = 16.0
+/// Above it, the fade is over, so that there's no edge.
+const PAPER_END: f32 = 70.0
+
+/// Whether the sidebar has it.
+pub fn State.on_paper(s: State) -> bool { !s.prefs.side_hidden }
+
+/// A dashed line across, because the renderer has no dashes.
+priv fn dashes(mut d: str, from: u64, to: u64, y: u64) { let x = from; while x + 4 <= to { d.push("M$x ${y}h4"); x += 7 } }
+
+@derive(Copy, Eq)
+pub enum Paper { Red, Blue }
+
+/// What this copy has.
+pub fn State.paper(s: State) -> Paper { if s.dev { .Blue } else { .Red } }
+
+/// The sheet, for dark windows or light ones.
+pub fn paper_svg(paper: Paper, light: bool) -> str {
+    let (deep, high): (str, str) = match (paper, light) {
+        (.Blue, true) => ("#1D4FD8", "#3E93F0")
+        (.Blue, false) => ("#12297A", "#2C68C4")
+        (.Red, true) => ("#A8152D", "#E04A60")
+        (.Red, false) => ("#4E0A18", "#A51D35")
+    }
+    // The drawing, its grid, and the light from above.
+    let (ink, line, glow): (str, str, str) = if paper is .Blue { ("#F2FAFF", "#E6F4FF", "#BFE6FF") } else { ("#FFF5F6", "#FFE8EB", "#FFC9D0") }
+    let fine: str = ""
+    for i in 0u64..PAPER_W / 8 { fine.push("M${i * 8} 0V$PAPER_H") }
+    for i in 0u64..PAPER_H / 8 { fine.push("M0 ${i * 8}H$PAPER_W") }
+    let wide: str = ""
+    for i in 0u64..PAPER_W / 32 { wide.push("M${i * 32} 0V$PAPER_H") }
+    for i in 0u64..PAPER_H / 32 + 1 { wide.push("M0 ${i * 32}H$PAPER_W") }
+    let ruler: str = ""
+    for i in 0u64..PAPER_W / 8 { ruler.push("M${i * 8 + 4} 0v${if i % 4 == 2 { 4u64 } else { 2u64 }}") }
+    let marks: str = ""
+    // How wide the drop is, and how far apart the commits are.
+    dashes(mut marks, 256, 284, 50)
+    dashes(mut marks, 312, 440, 50)
+    dashes(mut marks, 556, 626, 20)
+    let knots: str = ""
+    for x in [312u64, 344, 408, 440] { knots.push("<circle cx=\"$x\" cy=\"36\" r=\"4\"/>") }
+    for x in [360u64, 388] { knots.push("<circle cx=\"$x\" cy=\"16\" r=\"4\"/>") }
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 $PAPER_W $PAPER_H\" fill=\"none\">
+<defs>
+<linearGradient id=\"p\" x1=\"0\" y1=\"0\" x2=\"$PAPER_W\" y2=\"0\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0\" stop-color=\"$deep\"/><stop offset=\"0.5\" stop-color=\"$high\"/><stop offset=\"1\" stop-color=\"$deep\"/></linearGradient>
+<linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"$PAPER_H\" gradientUnits=\"userSpaceOnUse\"><stop offset=\"0\" stop-color=\"$glow\" stop-opacity=\"0.16\"/><stop offset=\"1\" stop-color=\"$glow\" stop-opacity=\"0\"/></linearGradient>
+</defs>
+<rect width=\"$PAPER_W\" height=\"$PAPER_H\" fill=\"url(#p)\"/>
+<rect width=\"$PAPER_W\" height=\"$PAPER_H\" fill=\"url(#g)\"/>
+<path d=\"$fine\" stroke=\"$line\" stroke-width=\"0.5\" stroke-opacity=\"0.12\"/>
+<path d=\"$wide\" stroke=\"$line\" stroke-width=\"0.6\" stroke-opacity=\"0.22\"/>
+<path d=\"$ruler\" stroke=\"$line\" stroke-width=\"0.6\" stroke-opacity=\"0.5\"/>
+<g stroke=\"$line\" stroke-width=\"0.7\" stroke-opacity=\"0.5\">
+<path d=\"$marks\"/>
+<path d=\"M256 47v6M284 47v6M312 47v6M440 47v6M556 17v6M626 17v6\"/>
+<circle cx=\"270\" cy=\"30\" r=\"14\"/><circle cx=\"440\" cy=\"36\" r=\"12\"/><circle cx=\"590\" cy=\"40\" r=\"12\"/>
+<path d=\"M270 6v42M252 30h36M590 35v10M585 40h10M480 18h6M483 15v6M30 40l5 5M35 40l-5 5\"/>
+</g>
+<g stroke=\"$ink\" stroke-width=\"1.2\" stroke-opacity=\"0.8\">
+<path d=\"M270 11C275 19 280 25 280 31A10 10 0 0 1 260 31C260 25 265 19 270 11Z\"/>
+<path d=\"M316 36h24M348 36h56M412 36h24M347 33C351 28 351 16 356 16M364 16h20M392 16C399 16 399 28 405 33\"/>
+$knots
+</g>
+<circle cx=\"440\" cy=\"36\" r=\"1.8\" fill=\"$ink\" fill-opacity=\"0.9\"/>
+</svg>"
+}
+
+/// Below everything else in the window. It ends where the page starts.
+pub fn paper(s: State, mut v: ui.View<Msg>) {
+    if !s.on_paper() || s.papers.len() < 2 { return }
+    let sheet = s.papers[if in_light(v) { 1 } else { 0 }]
+    if sheet.is_none() { return }
+    let (w, h) = (PAPER_W.to_f32(), PAPER_END)
+    let all = s.side_w()
+    let side = rgb(v, SIDE)
+    let none = side.with_alpha(0.0)
+    v.stack("paper", ui.Box { w: .Fixed(all), h: .Fixed(h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        v.row("sheets", ui.Box { w: .Hug, h: .Fixed(h) }) { mut v => for i in 0u64..(all / w).to_u64() + 1 { v.row_ix(i, ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Start }) { mut v => v.image("i", ui.Size { w, h: PAPER_H.to_f32() }, sheet) } } }
+        // Over a dark ground one fade stays bright until just before its end, so there are more of them.
+        let times: u64 = if in_light(v) { 1 } else { 3 }
+        v.col("fade", ui.Box { h: .Fixed(h) }) { mut v =>
+            v.spacer("top", .Fill, .Fixed(PAPER_FADE))
+            v.stack("g", ui.Box { h: .Fixed(h - PAPER_FADE) }) { mut v => for i in 0..times { v.row_ix(i, ui.Box { h: .Fixed(h - PAPER_FADE), style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: none, to: side, vertical: true }) }) }) { _v => } } }
+        }
+    }
+}
+
+/// How the buttons look that lie on it.
+pub fn paper_skin(v: ui.View<Msg>) -> kin.Theme {
+    let white = ui.Color.from_rgb(0xFFFFFF, 1.0)
+    kin.Theme { muted: white.with_alpha(0.92), text: white, raised: white.with_alpha(0.16), pressed: white.with_alpha(0.26), ..skin(v) }
+}

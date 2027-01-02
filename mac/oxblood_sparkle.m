@@ -40,10 +40,10 @@ uint32_t ox_updates_start(void) {
     if (![app objectForInfoDictionaryKey:@"SUFeedURL"]) return 0;
     NSBundle *sparkle = [NSBundle bundleWithPath:[app.privateFrameworksPath stringByAppendingPathComponent:@"Sparkle.framework"]];
     NSError *e = nil;
-    if (![sparkle loadAndReturnError:&e]) { NSLog(@"Sparkle didn't load: %@", e); return 0; }
+    if (![sparkle loadAndReturnError:&e]) { NSLog(@"Sparkle didn't load: %@", e); return 2; }
     OxUpdates *u = [OxUpdates new];
     u.controller = [(id<OxUpdaterController>)[NSClassFromString(@"SPUStandardUpdaterController") alloc] initWithStartingUpdater:NO updaterDelegate:u userDriverDelegate:nil];
-    if (![u.controller.updater startUpdater:&e]) { NSLog(@"Sparkle didn't start: %@", e); return 0; }
+    if (![u.controller.updater startUpdater:&e]) { NSLog(@"Sparkle didn't start: %@", e); return 2; }
     g_updates = u;
     return 1;
 }

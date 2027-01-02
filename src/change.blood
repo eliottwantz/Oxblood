@@ -31,7 +31,6 @@ priv fn State.change(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Edge(op) => {
             let was = s.side_w()
             match op {
-                .Over(on) => s.edge_over = on
                 .Grab(x) => s.edge_held = .Some(was - x)
                 .To(x) => if s.edge_held is .Some(d) { s.prefs.side_w = std.f32.round(s.side_fit(x + d)).to_u64() }
                 .Usual => { s.edge_held = .None; s.prefs.side_w = SIDE_W.to_u64(); s.save_prefs = true }

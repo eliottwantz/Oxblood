@@ -110,7 +110,7 @@ priv fn State.art_w(s: State) -> f32 { s.main_w() - s.arts_side() }
 /// The height of its code.
 pub fn State.art_h(s: State) -> f32 {
     let dock = if s.is_below() { DOCK_H } else { 0.0 }
-    std.num.max<f32>(s.h - s.edge() - kin.TOP_H - HEAD_H - BAR_H - 2.0 - dock - s.find_h(), 60.0)
+    std.num.max<f32>(s.h - kin.TOP_H - HEAD_H - BAR_H - 2.0 - dock - s.find_h(), 60.0)
 }
 
 /// Its page on GitHub, while an artifact is open, or the open page's.
@@ -306,8 +306,8 @@ pub fn artifacts_tab(s: State, mut seen: Sight, pr: PrRef, d: Detail, mut v: ui.
                 let w = std.num.min<f32>(s.art_w() - 56.0, 860.0)
                 middle(mut v, "text:${x.number}:${s.arts.version}", w, 0.0) { mut v => markdown(s, mut seen, mut v, s.arts.body, w, pr.repo, .Here) }
             } else if s.arts.live {
-                v.col("web", ui.Box { h: .Fill, pad: ui.Insets { left: kin.GAP, right: kin.GAP, bottom: kin.GAP } }) { mut v =>
-                    v.rect("page", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)), radius: 8.0 }) })
+                v.col("web", ui.Box { h: .Fill }) { mut v =>
+                    v.rect("page", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(v, PANEL)) }) })
                 }
             } else { doc_view(s, s.arts.doc, s.art_h(), false, mut v) }
         }

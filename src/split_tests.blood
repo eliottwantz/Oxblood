@@ -50,7 +50,7 @@ test "an edit side by side knows its rows on each side, and a place in the file 
     let w = ui.Scene.open<Msg>(16384, s.w, s.h)
     w.prefer(.Instant)
     show(mut w, s)
-    click(mut w, mut s, s.w - s.edge() - 8.0, s.h - s.edge() - s.diff_h() * 0.5)
+    click(mut w, mut s, s.w - 8.0, s.h - s.diff_h() * 0.5)
     show(mut w, s)
     let at = ui.engine.points(s.list.offset())
     assert at > 2000.0 && at < 3500.0

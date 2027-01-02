@@ -41,7 +41,8 @@ priv fn arrange_list(s: State, key: str, title: str, group: Group, mut v: ui.Vie
 }
 
 priv fn update_about(s: State) -> str {
-    if !s.can_install && s.update is .Some(n) { "This is Oxblood $VERSION. ${n.name} is out." } else { "This is Oxblood $VERSION." }
+    let this = "This is Oxblood $VERSION${if s.dev { ", a dev build that doesn't update itself" } else { "" }}."
+    if !s.can_install && s.update is .Some(n) { "$this ${n.name} is out." } else { move this }
 }
 
 pub fn settings_page(s: State, mut v: ui.View<Msg>) {

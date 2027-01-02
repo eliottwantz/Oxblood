@@ -1,32 +1,24 @@
-/// The title bar: the window's buttons and the sidebar's, then the page's name and what it can do.
+/// The title bar: the window's buttons, the sidebar's and the app's name, then the page's name and what it can do.
 namespace oxblood
 
 /// Where the bar's own buttons start, right of close, minimize and zoom.
 const LIGHTS_W: f32 = 84.0
 /// The bar's buttons without the sidebar under them.
-const BUTTONS_W: f32 = 294.0
+const BUTTONS_W: f32 = 246.0
 
 /// The room the page's name and buttons have.
-pub fn State.head_w(s: State) -> f32 { s.w - (if s.prefs.side_hidden { BUTTONS_W } else { s.side_w() }) - s.edge() - 52.0 }
+pub fn State.head_w(s: State) -> f32 { s.w - (if s.prefs.side_hidden { BUTTONS_W } else { s.side_w() }) - 52.0 }
 
 pub fn title_bar(s: State, mut v: ui.View<Msg>) {
     let hidden = s.prefs.side_hidden
     v.row("bar", ui.Box { h: .Fixed(kin.TOP_H), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-        v.row("own", ui.Box { w: .Fixed(if hidden { BUTTONS_W } else { s.side_w() }), h: .Fixed(kin.TOP_H), align: .Center, pad: ui.Insets { left: LIGHTS_W, right: 8.0 } }) { mut v =>
-            symbol_button(mut v, "side", "sidebar.left", if hidden { "Show the sidebar" } else { "Hide the sidebar" }, true, .Pref(.Side))
-            symbol_button(mut v, "home", "house", "All repositories", !(s.here() is .Home), .Go(.Home))
-            symbol_button(mut v, "back", "chevron.left", "Back", s.back.len() > 0, .Back)
-            symbol_button(mut v, "on", "chevron.right", "Forward", s.ahead.len() > 0, .Forward)
-            v.space()
-            // A narrow sidebar has no room for all of them. ⌘K opens the commands, and refreshing is one of those.
-            if hidden || s.side_w() >= BUTTONS_W { symbol_button(mut v, "cmds", "command", "Commands", true, .OpenPicker) }
-            if !hidden && s.side_w() < BUTTONS_W - 28.0 {} else if s.inbox_busy {
-                turning(mut v, "re", 28.0, "Refreshing the sidebar")
-                tip(mut v, "Refreshing the sidebar…", "")
-            } else { symbol_button(mut v, "re", "arrow.clockwise", "Refresh the sidebar", true, .Refresh) }
-            symbol_button(mut v, "set", "gearshape", "Settings", !(s.here() is .Settings), .Go(.Settings))
+        v.row("own", ui.Box { w: .Fixed(if hidden { BUTTONS_W } else { s.side_w() }), h: .Fixed(kin.TOP_H), align: .Center, pad: ui.Insets { left: LIGHTS_W } }) { mut v =>
+            bar_button(s, mut v, "side", "sidebar.left", if hidden { "Show the sidebar" } else { "Hide the sidebar" }, true, .Pref(.Side))
+            app_name(s, mut v)
+            bar_button(s, mut v, "back", "chevron.left", "Back", s.back.len() > 0, .Back)
+            bar_button(s, mut v, "on", "chevron.right", "Forward", s.ahead.len() > 0, .Forward)
         }
-        v.row("page", ui.Box { h: .Fixed(kin.TOP_H), align: .Center, gap: 8.0, pad: ui.Insets { left: 16.0, top: if hidden { 0.0 } else { 4.0 }, right: 10.0 + s.edge() } }) { mut v =>
+        v.row("page", ui.Box { h: .Fixed(kin.TOP_H), align: .Center, gap: 8.0, pad: ui.Insets { left: 16.0, right: 10.0 } }) { mut v =>
             match s.here() {
                 .Home => home_title(s, mut v)
                 .Pr(pr) => pr_title(s, pr, mut v)
@@ -36,6 +28,22 @@ pub fn title_bar(s: State, mut v: ui.View<Msg>) {
             }
         }
     }
+}
+
+/// Its colors: white on the blueprint, where the window's own wouldn't show.
+priv fn bar_skin(s: State, v: ui.View<Msg>) -> kin.Theme { if s.on_paper() { paper_skin(v) } else { skin(v) } }
+
+priv fn bar_button(s: State, mut v: ui.View<Msg>, key: str, symbol: str, label: str, on: bool, move msg: Msg) {
+    kin.tool(mut v, key, symbol, label, kin.Tool { on }, bar_skin(s, v), move msg)
+    tip(mut v, label, label)
+}
+
+/// Leads to all repositories.
+priv fn app_name(s: State, mut v: ui.View<Msg>) {
+    let t = bar_skin(s, v)
+    let st = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(t.text), radius: 6.0, pad: ui.Insets.xy(6.0, 4.0), bg: .Some(ui.Color.clear()), hover_bg: .Some(t.raised), pressed_bg: .Some(t.pressed) })
+    v.button_styled("home", "Oxblood", st, .Go(.Home))
+    tip(mut v, "All repositories", "All repositories")
 }
 
 priv fn name_text(mut v: ui.View<Msg>, text: str, room: f32) {
@@ -91,7 +99,7 @@ priv fn repo_title(s: State, name: str, mut v: ui.View<Msg>) {
     let on = s.pinned(name)
     push(mut v, "pin", if on { "Unpin" } else { "Pin" }, .Soft, true, .Pref(.Pin { repo: name.clone(), on: !on }))
     tip(mut v, if on { "Take it out of the sidebar" } else { "Keep it in the sidebar" }, if on { "Unpin repository" } else { "Pin repository" })
-    push(mut v, "clone", "Clone", .Strong, true, .OpenMenu { x: s.w - s.edge() - MENU_W - 10.0, y: kin.TOP_H, on: .Clone(name.clone()) })
+    push(mut v, "clone", "Clone", .Strong, true, .OpenMenu { x: s.w - MENU_W - 10.0, y: kin.TOP_H, on: .Clone(name.clone()) })
     tip(mut v, "Copy a command that clones it", "")
 }
 
@@ -107,5 +115,5 @@ priv fn run_title(s: State, repo: str, mut v: ui.View<Msg>) {
         lit_button(mut v, "bell", if on { "bell.fill" } else { "bell" }, if on { "Don't tell me when it ends" } else { "Tell me when it ends" }, on, .WatchRun(!on))
     }
     if !s.can_write() { return }
-    if r.is_done() { push(mut v, "re", "Run again", .Soft, s.now >= s.run.watch, .OpenMenu { x: s.w - s.edge() - MENU_W - 10.0, y: kin.TOP_H, on: .Again }) } else { push(mut v, "stop", "Cancel run", .Soft, true, .OnPage(.Act { what: "cancel" })) }
+    if r.is_done() { push(mut v, "re", "Run again", .Soft, s.now >= s.run.watch, .OpenMenu { x: s.w - MENU_W - 10.0, y: kin.TOP_H, on: .Again }) } else { push(mut v, "stop", "Cancel run", .Soft, true, .OnPage(.Act { what: "cancel" })) }
 }
