@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 - 2027-01-01
+
+**Install this version by hand.** Oxblood 0.5.4 and older can't update to it. Download the DMG below and replace the app in Applications. Your settings and drafts stay. From then on, Oxblood updates itself.
+
+- Updates now come with [Sparkle](https://sparkle-project.org), which many Mac apps use. It shows what's new in a window, and you choose to install the update, skip that version or be reminded later.
+- An update you've started waits for you to finish or cancel what you're writing before it restarts Oxblood.
+
 ## 0.5.4 - 2027-01-01
 
 - Updates have a window of their own, as in other Mac apps. It shows what's new, and you choose to install the update, skip that version or be reminded later.

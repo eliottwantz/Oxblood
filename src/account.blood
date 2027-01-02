@@ -2,7 +2,7 @@
 namespace oxblood
 
 /// The version in `package.blood`. `scripts/bump.sh` raises both, and `scripts/package.sh` compares them.
-pub const VERSION: str = "0.5.4"
+pub const VERSION: str = "0.6.0"
 
 /// What keeps every request from working.
 @derive(Copy, Eq, Show)
